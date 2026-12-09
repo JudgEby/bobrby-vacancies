@@ -53,9 +53,12 @@ function render(overrides: Partial<VacancySummary> = {}): string {
 }
 
 describe("VacancyCard", () => {
-  it("shows the title as a link to the site and the formatted date", () => {
+  it("opens the vacancy's own page and offers the original listing beside it", () => {
     const html = render();
+    expect(html).toContain('<a href="/vacancy/1">');
+    expect(html).toContain("Продавец");
     expect(html).toContain('href="https://bobr.by/job/vacancy/1"');
+    expect(html).toContain("на сайте");
     expect(html).toContain("9 декабря, 18:45");
     expect(html).toContain("ООО Тест");
   });

@@ -90,8 +90,15 @@ export function VacancyCard({ vacancy, now }: { vacancy: VacancySummary; now: Da
       ) : null}
 
       <h2 className="card-title">
-        <a href={vacancy.url} target="_blank" rel="noreferrer">
-          {vacancy.title}
+        <a href={`/vacancy/${vacancy.id}`}>{vacancy.title}</a>
+        <a
+          className="card-source"
+          href={vacancy.url}
+          target="_blank"
+          rel="noreferrer"
+          title="Открыть объявление на bobr.by"
+        >
+          на сайте ↗
         </a>
       </h2>
 
