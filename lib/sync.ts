@@ -75,6 +75,7 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
   log(`sync run ${run.id} started`);
 
   const cards = new Map<string, VacancyCard>();
+  const failedPages: number[] = [];
 
   const firstPage = parseListingPage(
     await fetchPage(pageUrlOf(baseUrl, 1)),
@@ -89,16 +90,26 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
 
   for (let page = 2; page <= pagesTotal; page += 1) {
     await sleep(PAGE_DELAY_MS);
-    const listing = parseListingPage(
-      await fetchPage(pageUrlOf(baseUrl, page)),
-      baseUrl,
-      startedAt,
-    );
-    for (const card of listing.cards) cards.set(card.externalId, card);
-    pagesDone += 1;
+    try {
+      const listing = parseListingPage(
+        await fetchPage(pageUrlOf(baseUrl, page)),
+        baseUrl,
+        startedAt,
+      );
+      for (const card of listing.cards) cards.set(card.externalId, card);
+      pagesDone += 1;
+    } catch (error) {
+      failedPages.push(page);
+      log(`page ${page}/${pagesTotal} failed: ${(error as Error).message}`);
+    }
     updateSyncRun(db, run.id, { pagesDone, found: cards.size }, now());
     log(`page ${page}/${pagesTotal}: ${cards.size} vacancies`);
   }
+
+  // A page that never answered leaves a hole in the section: the run is
+  // `partial` and nothing is archived, so the hole never looks like a removal.
+  const status: "ok" | "partial" = failedPages.length > 0 ? "partial" : "ok";
+  const error = failedPages.length > 0 ? `page ${failedPages.join(", ")} failed` : null;
 
   let inserted = 0;
   let updated = 0;
@@ -114,17 +125,17 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
   finishSyncRun(
     db,
     run.id,
-    "ok",
-    { pagesDone, found: cards.size, inserted, updated, archived: 0, error: null },
+    status,
+    { pagesDone, found: cards.size, inserted, updated, archived: 0, error },
     now(),
   );
   log(
-    `sync run ${run.id} ok: ${pagesDone}/${pagesTotal} pages, ${cards.size} found, ` +
+    `sync run ${run.id} ${status}: ${pagesDone}/${pagesTotal} pages, ${cards.size} found, ` +
       `${inserted} inserted, ${updated} updated`,
   );
 
   return {
-    status: "ok",
+    status,
     runId: run.id,
     pagesTotal,
     pagesDone,
@@ -132,6 +143,6 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
     inserted,
     updated,
     archived: 0,
-    error: null,
+    error,
   };
 }

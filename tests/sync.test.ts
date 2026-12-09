@@ -1,8 +1,10 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { upsertVacancy } from "../lib/repository";
 import { runSync } from "../lib/sync";
 import { getLastSyncRun } from "../lib/sync-runs";
+import { makeCard } from "./helpers/card";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 import { startSiteServer, type SiteServer } from "./helpers/site-server";
 
@@ -53,5 +55,30 @@ describe("runSync: a complete pass", () => {
     expect(second.inserted).toBe(0);
     expect(second.updated).toBe(949);
     expect(countVacancies()).toBe(949);
+  });
+});
+
+describe("runSync: a lost page", () => {
+  it("finishes partial and archives nothing", async () => {
+    server = await startSiteServer({ failures: { 7: Infinity } });
+    upsertVacancy(
+      db,
+      makeCard({ externalId: "15_999999" }),
+      new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000),
+    );
+
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+
+    expect(result.status).toBe("partial");
+    expect(result.pagesDone).toBe(18);
+    expect(result.found).toBe(899);
+    expect(result.error).toContain("page 7");
+    expect(result.archived).toBe(0);
+    expect(countVacancies()).toBe(900);
+    const kept = db
+      .prepare("SELECT removed_at FROM vacancies WHERE external_id = '15_999999'")
+      .get() as { removed_at: string | null };
+    expect(kept.removed_at).toBeNull();
+    expect(getLastSyncRun(db)?.status).toBe("partial");
   });
 });
