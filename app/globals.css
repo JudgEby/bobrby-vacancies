@@ -4,7 +4,14 @@
   --muted: #6b6357;
   --line: #ddd6c9;
   --paper: #fbf8f2;
+  --card: #fffdf8;
   --accent: #2f6f4f;
+  --accent-soft: #e4efe6;
+  --vip: #a8631b;
+  --warn: #9b2c2c;
+  --warn-soft: #f7e7e4;
+  --radius: 10px;
+  --display: Georgia, "Times New Roman", serif;
 }
 
 * {
@@ -19,18 +26,329 @@ body {
   line-height: 1.5;
 }
 
+a {
+  color: var(--accent);
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.9em;
+  background: var(--accent-soft);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
 .shell {
   max-width: 72rem;
   margin: 0 auto;
-  padding: 3rem 1.5rem;
+  padding: 2.5rem 1.5rem 4rem;
+}
+
+/* Header: the title, the count, and the stamp of when the data was checked. */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 2px solid var(--ink);
 }
 
 h1 {
-  font-size: 1.75rem;
-  margin: 0 0 1rem;
+  font-family: var(--display);
+  font-size: 1.9rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0;
 }
 
-p {
-  max-width: 42rem;
+.page-sub {
+  margin: 0.25rem 0 0;
   color: var(--muted);
+  font-size: 0.95rem;
+}
+
+/* The one loud element: a rubber-stamp date, the way old classifieds are marked. */
+.sync-stamp {
+  margin: 0;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--accent);
+  font-family: var(--display);
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  transform: rotate(-1.2deg);
+  background: var(--accent-soft);
+}
+
+.notice {
+  margin: 1rem 0 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 6px;
+  background: var(--card);
+  font-size: 0.95rem;
+}
+
+.notice-error {
+  border-left-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.notice-hint {
+  color: var(--muted);
+}
+
+/* Tabs: plain links, so the whole list works without JavaScript. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 1.25rem 0 1.5rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.6rem;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 0.95rem;
+}
+
+.tab:hover {
+  border-color: var(--line);
+}
+
+.tab.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.tab-count {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+/* Two columns while 22rem fits twice; one column on a narrow window. */
+.cards {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
+  align-items: start;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.1rem 1.2rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.card-badges {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.badge {
+  padding: 0.1rem 0.45rem;
+  border-radius: 3px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+.badge-vip {
+  background: var(--vip);
+}
+
+.badge-new {
+  background: var(--accent);
+}
+
+.card-title {
+  font-family: var(--display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 0;
+}
+
+.card-title a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.card-title a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.card-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.card-salary {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-contact-name {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.card-contacts {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0.6rem 0 0;
+  border-top: 1px dashed var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.contact {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+}
+
+.contact-kind {
+  width: 1.1rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.contact-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.contact-value {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.contact-note {
+  color: var(--warn);
+  font-size: 0.78rem;
+}
+
+.copy-button {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 4px;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.copy-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.card-caption {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+}
+
+.card-note {
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  background: var(--accent-soft);
+  border-radius: 5px;
+  font-size: 0.88rem;
+}
+
+.card-text {
+  margin: 0;
+  color: #3a352e;
+  font-size: 0.92rem;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.card-text.is-open {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+
+.card-text-block {
+  margin-top: 0.15rem;
+}
+
+.link-button {
+  margin-top: 0.3rem;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 0.82rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.empty {
+  padding: 3rem 1.5rem;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+
+.empty h2 {
+  font-family: var(--display);
+  color: var(--ink);
+  font-size: 1.2rem;
+  margin: 0 0 0.5rem;
+}
+
+.empty p {
+  max-width: 34rem;
+  margin: 0 auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }

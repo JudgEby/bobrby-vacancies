@@ -266,6 +266,10 @@ export interface VacancySummary {
   publishedAt: string;
   publishedRaw: string;
   city: string | null;
+  /** Who to ask for, as printed on the card. */
+  contactName: string | null;
+  /** Plain-text description, clamped on the card and shown whole on the detail page. */
+  descriptionText: string;
   isVip: boolean;
   /** First seen within the last three days: drives the «новое» badge. */
   isNew: boolean;
@@ -277,8 +281,6 @@ export interface VacancySummary {
 
 export interface VacancyDetail extends VacancySummary {
   descriptionHtml: string;
-  descriptionText: string;
-  contactName: string | null;
   companyUrl: string | null;
   unp: string | null;
   firstSeenAt: string;
@@ -307,12 +309,13 @@ const TAB_PREDICATE: Record<VacancyTab, string> = {
 const SUMMARY_COLUMNS = `
   v.id, v.external_id, v.url, v.title,
   v.salary_raw, v.contact_name, v.company, v.company_url, v.unp, v.city,
+  v.description_text,
   v.published_raw, v.published_at, v.is_vip, v.first_seen_at, v.last_seen_at,
   v.removed_at, COALESCE(s.status, 'none') AS status, s.note
 `;
 
-/** The detail page is the only place that needs the full description text. */
-const DETAIL_COLUMNS = `${SUMMARY_COLUMNS}, v.description_html, v.description_text`;
+/** The detail page is the only place that needs the description markup. */
+const DETAIL_COLUMNS = `${SUMMARY_COLUMNS}, v.description_html`;
 
 interface VacancyDbRow {
   id: number;
@@ -325,6 +328,7 @@ interface VacancyDbRow {
   company_url: string | null;
   unp: string | null;
   city: string | null;
+  description_text: string;
   published_raw: string;
   published_at: string;
   is_vip: number;
@@ -337,7 +341,6 @@ interface VacancyDbRow {
 
 interface VacancyDetailDbRow extends VacancyDbRow {
   description_html: string;
-  description_text: string;
 }
 
 interface ContactDbRow {
@@ -399,6 +402,8 @@ function toSummary(
     publishedAt: row.published_at,
     publishedRaw: row.published_raw,
     city: row.city,
+    contactName: row.contact_name,
+    descriptionText: row.description_text,
     isVip: row.is_vip === 1,
     isNew: row.first_seen_at >= newestFirstSeen,
     status: row.status,
@@ -484,8 +489,6 @@ export function getVacancy(
       new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString(),
     ),
     descriptionHtml: row.description_html,
-    descriptionText: row.description_text,
-    contactName: row.contact_name,
     companyUrl: row.company_url,
     unp: row.unp,
     firstSeenAt: row.first_seen_at,

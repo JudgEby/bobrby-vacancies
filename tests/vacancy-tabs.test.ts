@@ -135,6 +135,12 @@ describe("listVacancies", () => {
     const rows = listVacancies(db, "new", NOW);
     expect(rows[0].contacts.map((contact) => contact.operator)).toEqual(["velcom", "mts"]);
   });
+
+  it("carries the description text and the contact name for the card", () => {
+    const rows = listVacancies(db, "new", NOW);
+    expect(rows[0].descriptionText).toBe("Работа в магазине у дома.");
+    expect(rows[0].contactName).toBe("Иван");
+  });
 });
 
 describe("getVacancy", () => {
