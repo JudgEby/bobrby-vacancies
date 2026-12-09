@@ -135,7 +135,7 @@ export function createEngine(): OcrEngine {
   };
 }
 
-/** How many contact rows one call of `runOcrPass` may touch at once. */
+/** One `ocr_cache` row of the current engine version. */
 interface CacheRow {
   imageHash: string;
   kind: ContactKind;
@@ -166,6 +166,9 @@ export interface OcrPassResult {
   /** The last engine error, when any; the pass never throws. */
   error: string | null;
 }
+
+/** How many times a bad recognition is retried before it is left alone. */
+const MAX_ATTEMPTS = 3;
 
 /** Stops the pass when a broken engine fails this many images in a row. */
 const ABORT_AFTER_FAILURES = 3;
@@ -218,9 +221,9 @@ export async function runOcrPass(
 
   /** A freshly recognised image: its cache entry is written and counted. */
   function writeResult(imageHash: string, kind: ContactKind, text: string): void {
-    const { valid } = validateContact(kind, text);
+    const { value, valid } = validateContact(kind, text);
     cacheUpsert.run(imageHash, engineVersion, kind, text, valid ? 1 : 0, createdAt);
-    writeContact(imageHash, kind, text);
+    contactUpdate.run(value, text, valid ? 1 : 0, imageHash, value, text, valid ? 1 : 0);
   }
 
   let done = 0;
@@ -244,7 +247,7 @@ export async function runOcrPass(
         `SELECT DISTINCT c.image_hash AS imageHash, c.kind AS kind
          FROM vacancy_contacts c
          LEFT JOIN ocr_cache k ON k.image_hash = c.image_hash AND k.engine = ?
-         WHERE k.image_hash IS NULL OR (k.valid = 0 AND k.attempts < ${ABORT_AFTER_FAILURES})
+         WHERE k.image_hash IS NULL OR (k.valid = 0 AND k.attempts < ${MAX_ATTEMPTS})
          ORDER BY c.image_hash`,
       )
       .all(engineVersion) as Array<{ imageHash: string; kind: ContactKind }>;
@@ -264,7 +267,8 @@ export async function runOcrPass(
         if (candidate === undefined) return;
 
         try {
-          const text = await engine.recognise(options.images.get(candidate.imageHash) as Buffer, candidate.kind);
+          const bytes = options.images.get(candidate.imageHash) as Buffer;
+          const text = await engine.recognise(bytes, candidate.kind);
           // A write failure is the database's problem, not the engine's: let it
           // out and report it like any other image failure.
           db.transaction(() => writeResult(candidate.imageHash, candidate.kind, text))();
