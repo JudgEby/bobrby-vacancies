@@ -6,16 +6,13 @@ addresses that the site draws as images, and keeps the owner's marks: favourite,
 answered with a note, not interesting. Next.js (App Router, TypeScript) serves
 the UI; a detached Node process does the crawl; nothing leaves the machine.
 
-Status: **Phase 6 done** — the card parser (`lib/parser.ts`), the SQLite schema
-(`lib/schema.ts`), the database opener (`lib/db.ts`), the repositories
-(`lib/repository.ts`, `lib/sync-runs.ts`), the crawl (`lib/sync.ts`), the
-contact recognition (`lib/ocr.ts`, `lib/ocr-validate.ts`), the list screen
-(`app/page.tsx`, `lib/list-page.ts`, `lib/format.ts`) and the marks, notes and
-employer hiding (`lib/state.ts`, `app/api/state/route.ts`,
-`app/_components/vacancy-actions.tsx`) are implemented and covered by
-`npm test`; the detail page and the sync button are still planned. The approved
-design is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is described
-in `docs/architecture/`. Next phase: `docs/ROADMAP.md`.
+Status: **Phase 7 done**. Everything through the detail page is implemented and
+covered by `npm test`: the parser, the database and its repositories, the crawl,
+the contact recognition, the list screen with marks, notes and employer hiding,
+and `/vacancy/[id]` with the contact pictures the crawl stores. The sync button
+and its progress bar are still planned. The approved design is
+`DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is described in
+`docs/architecture/`, and the next phase is in `docs/ROADMAP.md`.
 
 ## Workflow
 
@@ -56,8 +53,8 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | Next.js App Router: `layout.tsx`, `page.tsx` (the list screen), `_components/` (card, copy button), `globals.css`; route handlers planned |
-| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies and marks), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `format.ts` (Russian dates and counters) |
+| `app/` | Next.js App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail page), `not-found.tsx`, `_components/` (card, detail view, actions, copy button), `globals.css`, `api/state/route.ts` |
+| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, contact images), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `detail-page.ts` (the detail screen's data), `format.ts` (Russian dates and counters) |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
@@ -124,6 +121,7 @@ committed.
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` (`listVacancies`, `getVacancy`) | `npm test` (vacancy-tabs tests) |
 | change a tab, a card or a screen | `ui-and-api.md` | `app/page.tsx`, `app/_components/`, `lib/list-page.ts` | `npm test` (list-page and format tests), `npm run build`, check in the browser |
+| change the detail page or its contact images | `ui-and-api.md` (Detail), `data-model.md` (`contact_images`) | `app/vacancy/[id]/page.tsx`, `lib/detail-page.ts`, `app/_components/vacancy-detail.tsx`, `readContactImages` | `npm test` (detail-page, vacancy-detail, contact-images), `npm run build`, `/vacancy/<id>` and a bad id in the browser |
 | change a mark, the note, hiding or restoring | `ui-and-api.md` (card actions, route), `data-model.md` (read model, hiding) | `lib/state.ts`, `app/api/state/route.ts`, `app/_components/vacancy-actions.tsx` | `npm test` (state-command, state-route, vacancy-card, vacancy-tabs tests), `npm run build` |
 | add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | the route rejects a bad body with 400, `npm test` (state-route), `npm run typecheck` |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |

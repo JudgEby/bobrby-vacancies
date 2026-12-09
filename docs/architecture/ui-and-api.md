@@ -7,8 +7,8 @@ a mark, the note or employer hiding, or wiring a new request between the page an
 the database.
 
 Status: the **list screen is implemented** (Phase 5) with **marks, notes and
-employer hiding** (Phase 6). The detail page (Phase 7) and the sync route with
-polling (Phase 8) are `Planned (not implemented)`.
+employer hiding** (Phase 6), and the **detail page** (Phase 7). The sync route
+with polling (Phase 8) is `Planned (not implemented)`.
 
 ## Screens
 
@@ -49,7 +49,8 @@ never disagree with the list behind it.
 | Скрытые | `hidden` | `status = 'hidden'` or `unp IN employer_hidden` |
 
 A card (`VacancyCard` in `app/_components/vacancy-card.tsx`) shows: VIP and
-«новое» badges, the title linking to the original listing in a new tab,
+«новое» badges, the title linking to the vacancy's own page at `/vacancy/<id>`
+with a small «на сайте ↗» link to the original listing in a new tab,
 company · city · publication date, salary, the contact name, every recognised
 phone and e-mail as a `tel:`/`mailto:` link with its own copy button, the note
 when the owner wrote one, and the description. A description longer than
@@ -83,16 +84,41 @@ toggle is `<details>` + `<summary>`, so the list reads and every card's text is
 readable without JavaScript; only copying and the marks, the note and the
 employer actions need it.
 
-### Detail — `/vacancy/[id]` — Planned (not implemented)
+### Detail — `/vacancy/[id]`
 
-Full description, all collected fields, a link to the original, contact images
-next to their recognised text, the status switch, a note field that saves after
-a pause in typing, and the employer-hide action. A vacancy with `removed_at`
-shows a banner «снято с сайта» with the date.
+`VacancyPage` in `app/vacancy/[id]/page.tsx` is a server component with
+`export const dynamic = "force-dynamic"`. It awaits `params`, calls
+`buildDetailPage` in `lib/detail-page.ts`, and calls `notFound()` when the
+builder returns `null`, so a hand-typed or stale address lands on
+`app/not-found.tsx` («Вакансия не найдена», link back to the list) with a 404.
 
-**Open:** the database keeps only the image hash, not the PNG bytes, so «image
-next to text» needs a decision in Phase 7 — re-fetch the image from the site on
-demand, or show the recognised text alone.
+`buildDetailPage(db, rawId, now)` is the pure part, tested without a browser:
+`parseVacancyId` accepts a plain run of ASCII digits only (`abc`, ` 12`, `-1`,
+`0`, `12.5`, `1e3` are all `null`), then `getVacancy` supplies the row and
+`readContactImages` supplies the stored PNGs in one query for the whole card.
+Each contact comes back as `DetailPageContact` — the `VacancyContactRow` plus
+`imageUrl`, a `data:` URL or `null` when the bytes were never stored.
+
+`VacancyDetail` in `app/_components/vacancy-detail.tsx` renders it: «← ко всем
+вакансиям», the badges and the mark, the title (link to the site), the company
+(link to the company page) · city, the publication date · contact name, the
+salary, the contacts block, the whole description and the actions.
+
+- Contacts are the same list as on a card — every phone and e-mail as a
+  `tel:`/`mailto:` link with its own copy button — plus the picture the site
+  drew (`img.detail-image`, `alt` naming the kind) under a contact whose bytes
+  are in `contact_images`. The caption says «распознано автоматически — рядом
+  показана картинка с сайта, сверьте цифры», and an invalid one keeps
+  «распознано приблизительно».
+- The description is `descriptionText` split on its line breaks into
+  paragraphs, shown whole: no `<details>`, no clamp. The site's
+  `description_html` is never injected as markup.
+- A vacancy with `removed_at` gets a «снято с сайта» strip with the date; its
+  contacts and note are still shown.
+- The actions are the list's `VacancyActions` island in `variant="detail"`: the
+  note editor is open from the first render (six rows) and the «Заметка»
+  toggle is absent, everything else — the three status buttons, the employer
+  action, the 800 ms save — behaves as on a card.
 
 ### Empty and error states
 

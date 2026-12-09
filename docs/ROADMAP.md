@@ -124,7 +124,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 7 — The detail page
 
-- [ ] **Goal:** one vacancy, in full, with its note.
+- [x] **Goal:** one vacancy, in full, with its note.
 - **Build:** `/vacancy/[id]` — full description, all fields, original link,
   contact images next to recognised text, status switch, note editor that saves
   after a pause, «снято с сайта» banner for archived rows.

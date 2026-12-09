@@ -64,6 +64,12 @@ CREATE TABLE employer_hidden (
   created_at        TEXT NOT NULL
 );
 
+CREATE TABLE contact_images (
+  image_hash        TEXT PRIMARY KEY,          -- sha256 of the PNG bytes, same key as ocr_cache
+  bytes             BLOB NOT NULL,             -- the PNG itself, shown beside the recognised text
+  created_at        TEXT NOT NULL
+);
+
 CREATE TABLE sync_runs (
   id                INTEGER PRIMARY KEY,
   pid               INTEGER,
@@ -128,6 +134,13 @@ Database settings: WAL mode, foreign keys on.
   is stable across syncs; the URL is derived from it.
 - **`removed_at` only grows on a complete pass.** A sync that could not read
   every page finishes as `partial` and archives nothing.
+- **`contact_images` keeps the picture, the cache keeps the reading.** A row is
+  written once per image hash by `upsertVacancy`, only for a real data-URI PNG
+  (`INSERT OR IGNORE`, so a re-crawl changes nothing). The detail page reads the
+  bytes through `readContactImages` and shows them as a `data:` URL next to the
+  recognised text, so a doubtful digit can be checked without opening the site.
+  A vacancy collected before this table existed simply has no image until the
+  next sync; the recognised text is still there.
 - **`ocr_cache` is keyed by image bytes plus engine version.** Re-running the
   same image costs nothing; changing the preprocessing invalidates every entry
   at once. An entry with `valid = 0` is retried by later syncs until
