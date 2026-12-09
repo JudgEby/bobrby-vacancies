@@ -11,6 +11,9 @@ export const DEFAULT_BASE_URL = "https://bobr.by/job/vacancy/";
 /** Politeness: one request at a time, this far apart. */
 export const PAGE_DELAY_MS = 1200;
 
+/** Attempts after the first, and how long to wait before each. */
+export const RETRY_DELAYS_MS = [2000, 5000, 10000];
+
 /** A single page must answer within this time, or it counts as a failure. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -54,6 +57,32 @@ async function fetchPageFromSite(url: string): Promise<string> {
 }
 
 /**
+ * One attempt, then one retry per entry of `RETRY_DELAYS_MS`, waiting the
+ * matching delay before each. The last error is thrown when every try failed.
+ */
+async function fetchWithRetries(
+  url: string,
+  fetchPage: (url: string) => Promise<string>,
+  sleep: (ms: number) => Promise<void>,
+  log: (line: string) => void,
+): Promise<string> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    if (attempt > 0) {
+      const delay = RETRY_DELAYS_MS[attempt - 1];
+      log(`retry ${attempt}/${RETRY_DELAYS_MS.length} for ${url} in ${delay} ms`);
+      await sleep(delay);
+    }
+    try {
+      return await fetchPage(url);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+/**
  * Fills the database from the section, one page at a time.
  *
  * Takes the run lock, reads page 1 to learn how many pages the section claims,
@@ -78,7 +107,7 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
   const failedPages: number[] = [];
 
   const firstPage = parseListingPage(
-    await fetchPage(pageUrlOf(baseUrl, 1)),
+    await fetchWithRetries(pageUrlOf(baseUrl, 1), fetchPage, sleep, log),
     baseUrl,
     startedAt,
   );
@@ -92,7 +121,7 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
     await sleep(PAGE_DELAY_MS);
     try {
       const listing = parseListingPage(
-        await fetchPage(pageUrlOf(baseUrl, page)),
+        await fetchWithRetries(pageUrlOf(baseUrl, page), fetchPage, sleep, log),
         baseUrl,
         startedAt,
       );

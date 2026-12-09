@@ -82,3 +82,32 @@ describe("runSync: a lost page", () => {
     expect(getLastSyncRun(db)?.status).toBe("partial");
   });
 });
+
+describe("runSync: retries", () => {
+  it("retries a failing page and still finishes ok", async () => {
+    server = await startSiteServer({ failures: { 3: 2 } });
+    const delays: number[] = [];
+
+    const result = await runSync(db, {
+      baseUrl: server.url,
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      now: () => NOW,
+    });
+
+    expect(result.status).toBe("ok");
+    expect(result.found).toBe(949);
+    expect(server.requests.filter((request) => request.page === 3)).toHaveLength(3);
+    expect(delays).toContain(2000);
+    expect(delays).toContain(5000);
+  });
+
+  it("gives up on a page after the third retry", async () => {
+    server = await startSiteServer({ failures: { 3: Infinity } });
+
+    await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+
+    expect(server.requests.filter((request) => request.page === 3)).toHaveLength(4);
+  });
+});
