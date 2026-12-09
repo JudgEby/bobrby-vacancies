@@ -2,8 +2,8 @@ import type Database from "better-sqlite3";
 
 import type { VacancyCard } from "./types";
 import { parseListingPage } from "./parser";
-import { upsertVacancy } from "./repository";
-import { finishSyncRun, startSyncRun, updateSyncRun } from "./sync-runs";
+import { archiveMissing, upsertVacancy } from "./repository";
+import { finishSyncRun, startSyncRun, SyncLockedError, updateSyncRun } from "./sync-runs";
 
 /** The section the crawl reads; every page lives under it. */
 export const DEFAULT_BASE_URL = "https://bobr.by/job/vacancy/";
@@ -103,7 +103,25 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
   const pid = deps.pid === undefined ? process.pid : deps.pid;
   const startedAt = now();
 
-  const run = startSyncRun(db, pid, startedAt);
+  let run;
+  try {
+    run = startSyncRun(db, pid, startedAt);
+  } catch (error) {
+    // Another crawl holds the lock: go home before the site sees a request.
+    if (!(error instanceof SyncLockedError)) throw error;
+    log(`sync refused: ${error.message}`);
+    return {
+      status: "locked",
+      runId: error.currentRunId,
+      pagesTotal: null,
+      pagesDone: 0,
+      found: 0,
+      inserted: 0,
+      updated: 0,
+      archived: 0,
+      error: error.message,
+    };
+  }
   log(`sync run ${run.id} started`);
 
   const cards = new Map<string, VacancyCard>();
@@ -180,12 +198,16 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
 
   let inserted = 0;
   let updated = 0;
+  let archived = 0;
   const write = db.transaction(() => {
     for (const card of cards.values()) {
       const result = upsertVacancy(db, card, now());
       if (result.inserted) inserted += 1;
       else updated += 1;
     }
+    // Only a complete pass may archive: a partial one saw a subset of the
+    // section, so an absent vacancy proves nothing.
+    if (status === "ok") archived = archiveMissing(db, startedAt, now());
   });
   write();
 
@@ -193,12 +215,12 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
     db,
     run.id,
     status,
-    { pagesDone, found: cards.size, inserted, updated, archived: 0, error },
+    { pagesDone, found: cards.size, inserted, updated, archived, error },
     now(),
   );
   log(
     `sync run ${run.id} ${status}: ${pagesDone}/${pagesTotal} pages, ${cards.size} found, ` +
-      `${inserted} inserted, ${updated} updated`,
+      `${inserted} inserted, ${updated} updated, ${archived} archived`,
   );
 
   return {
@@ -209,7 +231,7 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
     found: cards.size,
     inserted,
     updated,
-    archived: 0,
+    archived,
     error,
   };
 }

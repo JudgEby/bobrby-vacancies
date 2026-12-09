@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { upsertVacancy } from "../lib/repository";
 import { runSync } from "../lib/sync";
-import { getLastSyncRun } from "../lib/sync-runs";
+import { getLastSyncRun, startSyncRun } from "../lib/sync-runs";
 import { makeCard } from "./helpers/card";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 import { startSiteServer, type SiteServer } from "./helpers/site-server";
@@ -135,5 +135,42 @@ describe("runSync: broken markup", () => {
     expect(result.error).toContain("page 5");
     expect(countVacancies()).toBe(0);
     expect(getLastSyncRun(db)?.status).toBe("failed");
+  });
+});
+
+describe("runSync: the lock and the archive", () => {
+  it("refuses to crawl while another run holds the lock", async () => {
+    server = await startSiteServer();
+    const active = startSyncRun(db, process.pid, NOW);
+
+    const result = await runSync(db, {
+      baseUrl: server.url,
+      sleep: noDelay,
+      now: () => new Date(NOW.getTime() + 60_000),
+    });
+
+    expect(result.status).toBe("locked");
+    expect(result.runId).toBe(active.id);
+    expect(result.error).toContain("in progress");
+    expect(server.requests).toHaveLength(0);
+    expect((db.prepare("SELECT COUNT(*) AS n FROM sync_runs").get() as { n: number }).n).toBe(1);
+  });
+
+  it("archives a vacancy the site no longer lists on a complete pass", async () => {
+    server = await startSiteServer();
+    upsertVacancy(
+      db,
+      makeCard({ externalId: "15_999999" }),
+      new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000),
+    );
+
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+
+    expect(result.status).toBe("ok");
+    expect(result.archived).toBe(1);
+    const row = db
+      .prepare("SELECT removed_at FROM vacancies WHERE external_id = '15_999999'")
+      .get() as { removed_at: string | null };
+    expect(row.removed_at).toBe(NOW.toISOString());
   });
 });
