@@ -146,6 +146,20 @@ describe("runOcrPass", () => {
     expect(contactRows().every((row) => row.value === null)).toBe(true);
   });
 
+  it("keeps recognised text when the same card is crawled again", async () => {
+    seed([phoneImage("AAA")]);
+    const engine = fakeEngine("+375 29 6319585");
+    await runOcrPass(db, { images: imagesOf("AAA"), engine });
+
+    // A later sync rewrites the contacts from the card, image by image.
+    seed([phoneImage("AAA")]);
+
+    expect(contactRows()[0]).toEqual({ value: "+375296319585", valueRaw: "+375 29 6319585", valid: 1 });
+    const second = await runOcrPass(db, { images: imagesOf("AAA"), engine });
+    expect(second).toMatchObject({ done: 0, total: 0 });
+    expect(engine.calls).toHaveLength(1);
+  });
+
   it("stops early when every image fails in a row", async () => {
     const labels = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"];
     seed(labels.map(phoneImage));

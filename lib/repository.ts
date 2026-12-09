@@ -55,13 +55,16 @@ export function contentHashOf(card: VacancyCard): string {
   return createHash("sha256").update(parts.join("\u0000")).digest("hex");
 }
 
+/** The PNG bytes behind a contact image; `base64` is null for a plain URL. */
+export function contactBytes(contact: ContactImage): Buffer {
+  return contact.base64 === null
+    ? Buffer.from(contact.src, "utf8")
+    : Buffer.from(contact.base64, "base64");
+}
+
 /** sha256 of the PNG bytes, which is also the `ocr_cache` key. */
 export function imageHashOf(contact: ContactImage): string {
-  const bytes =
-    contact.base64 === null
-      ? Buffer.from(contact.src, "utf8")
-      : Buffer.from(contact.base64, "base64");
-  return createHash("sha256").update(bytes).digest("hex");
+  return createHash("sha256").update(contactBytes(contact)).digest("hex");
 }
 
 interface ExistingVacancy {
@@ -154,11 +157,27 @@ export function upsertVacancy(
       );
     }
 
+    // Contacts are rewritten from the card, but the text a previous OCR pass
+    // recognised is carried over: a re-crawl must not wipe it, and `--no-ocr`
+    // must not lose it either.
+    const remembered = new Map(
+      (
+        db
+          .prepare("SELECT kind, image_hash, value, value_raw, valid FROM vacancy_contacts WHERE vacancy_id = ?")
+          .all(id) as Array<{
+          kind: string;
+          image_hash: string;
+          value: string | null;
+          value_raw: string | null;
+          valid: number;
+        }>
+      ).map((row) => [`${row.kind}\u0000${row.image_hash}`, row]),
+    );
     db.prepare("DELETE FROM vacancy_contacts WHERE vacancy_id = ?").run(id);
     const insertContact = db.prepare(
       `INSERT INTO vacancy_contacts
          (vacancy_id, kind, position, operator, image_hash, value, value_raw, valid)
-       VALUES (?, ?, ?, ?, ?, NULL, NULL, 0)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     // One row per image, not per slot: an image repeated on a card must not
     // break the UNIQUE(vacancy_id, kind, image_hash) key. A plain INSERT is used
@@ -169,7 +188,17 @@ export function upsertVacancy(
       const key = `${contact.kind}\u0000${imageHash}`;
       if (seen.has(key)) return;
       seen.add(key);
-      insertContact.run(id, contact.kind, position, contact.operator, imageHash);
+      const previous = remembered.get(key);
+      insertContact.run(
+        id,
+        contact.kind,
+        position,
+        contact.operator,
+        imageHash,
+        previous?.value ?? null,
+        previous?.value_raw ?? null,
+        previous?.valid ?? 0,
+      );
     });
 
     return { id, inserted, contentUpdated };

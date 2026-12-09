@@ -33,7 +33,7 @@ function countVacancies(): number {
 describe("runSync: a complete pass", () => {
   it("crawls every page and stores each vacancy once", async () => {
     server = await startSiteServer();
-    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, skipOcr: true, now: () => NOW });
 
     expect(result.status).toBe("ok");
     expect(result.error).toBeNull();
@@ -48,8 +48,8 @@ describe("runSync: a complete pass", () => {
 
   it("updates instead of duplicating on a second run", async () => {
     server = await startSiteServer();
-    await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
-    const second = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+    await runSync(db, { baseUrl: server.url, sleep: noDelay, skipOcr: true, now: () => NOW });
+    const second = await runSync(db, { baseUrl: server.url, sleep: noDelay, skipOcr: true, now: () => NOW });
 
     expect(second.status).toBe("ok");
     expect(second.inserted).toBe(0);
@@ -67,7 +67,7 @@ describe("runSync: a lost page", () => {
       new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000),
     );
 
-    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, skipOcr: true, now: () => NOW });
 
     expect(result.status).toBe("partial");
     expect(result.pagesDone).toBe(18);
@@ -93,6 +93,7 @@ describe("runSync: retries", () => {
       sleep: async (ms) => {
         delays.push(ms);
       },
+      skipOcr: true,
       now: () => NOW,
     });
 
@@ -106,7 +107,7 @@ describe("runSync: retries", () => {
   it("gives up on a page after the third retry", async () => {
     server = await startSiteServer({ failures: { 3: Infinity } });
 
-    await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+    await runSync(db, { baseUrl: server.url, sleep: noDelay, skipOcr: true, now: () => NOW });
 
     expect(server.requests.filter((request) => request.page === 3)).toHaveLength(4);
   });
@@ -116,7 +117,7 @@ describe("runSync: coverage", () => {
   it("refuses to archive when the crawl covered less than 90% of the counter", async () => {
     server = await startSiteServer({ totalCount: 5000 });
 
-    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, skipOcr: true, now: () => NOW });
 
     expect(result.status).toBe("partial");
     expect(result.error).toContain("90%");
@@ -129,7 +130,7 @@ describe("runSync: broken markup", () => {
   it("fails without touching vacancies when a page is not a listing", async () => {
     server = await startSiteServer({ overrides: { 5: "<html><body>captcha</body></html>" } });
 
-    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, skipOcr: true, now: () => NOW });
 
     expect(result.status).toBe("failed");
     expect(result.error).toContain("page 5");
@@ -146,6 +147,7 @@ describe("runSync: the lock and the archive", () => {
     const result = await runSync(db, {
       baseUrl: server.url,
       sleep: noDelay,
+      skipOcr: true,
       now: () => new Date(NOW.getTime() + 60_000),
     });
 
@@ -164,7 +166,7 @@ describe("runSync: the lock and the archive", () => {
       new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000),
     );
 
-    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, skipOcr: true, now: () => NOW });
 
     expect(result.status).toBe("ok");
     expect(result.archived).toBe(1);
@@ -195,7 +197,7 @@ describe("runSync: the findings of the final review", () => {
   it("fails when page 1 never answers, since the shape of the section is unknown", async () => {
     server = await startSiteServer({ failures: { 1: Infinity } });
 
-    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, skipOcr: true, now: () => NOW });
 
     expect(result.status).toBe("failed");
     expect(result.error).toContain("page 1");
@@ -211,7 +213,7 @@ describe("runSync: the findings of the final review", () => {
       return (await fetch(target)).text();
     };
 
-    const result = await runSync(db, { baseUrl, fetchPage, sleep: noDelay, now: () => NOW });
+    const result = await runSync(db, { baseUrl, fetchPage, sleep: noDelay, skipOcr: true, now: () => NOW });
 
     expect(result.status).toBe("ok");
     expect(result.found).toBe(899);
@@ -225,7 +227,7 @@ describe("runSync: the findings of the final review", () => {
       overrides: { 3: "<html><body>captcha</body></html>" },
     });
 
-    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, skipOcr: true, now: () => NOW });
 
     expect(result.status).toBe("failed");
     expect(result.error).toContain("page 3");
@@ -237,6 +239,7 @@ describe("runSync: the findings of the final review", () => {
     const result = await runSync(dbThatFailsWrites(), {
       baseUrl: server.url,
       sleep: noDelay,
+      skipOcr: true,
       now: () => NOW,
     });
 
@@ -253,6 +256,7 @@ describe("runSync: the findings of the final review", () => {
     const result = await runSync(db, {
       baseUrl: server.url,
       sleep: noDelay,
+      skipOcr: true,
       now: () => NOW,
       timeoutMs: 100,
     });

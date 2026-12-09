@@ -1,8 +1,9 @@
 import type Database from "better-sqlite3";
 
+import { runOcrPass, type OcrEngine } from "./ocr";
 import type { VacancyCard } from "./types";
 import { parseListingPage } from "./parser";
-import { archiveMissing, upsertVacancy } from "./repository";
+import { archiveMissing, contactBytes, imageHashOf, upsertVacancy } from "./repository";
 import { finishSyncRun, startSyncRun, SyncLockedError, updateSyncRun } from "./sync-runs";
 
 /** The section the crawl reads; every page lives under it. */
@@ -32,6 +33,10 @@ export interface SyncDeps {
   log?: (line: string) => void;
   /** How long one request may take before it counts as failed. */
   timeoutMs?: number;
+  /** Leaves the contact images unread; `npm run sync -- --no-ocr`. */
+  skipOcr?: boolean;
+  /** A test passes its own engine; the default is the real tesseract one. */
+  ocr?: { engine?: OcrEngine; engineVersion?: string };
 }
 
 /** What one crawl ended as, mirroring its `sync_runs` row. */
@@ -44,6 +49,10 @@ export interface SyncResult {
   inserted: number;
   updated: number;
   archived: number;
+  /** Contact images this run recognised. */
+  ocrDone: number;
+  /** Contact images this run set out to recognise. */
+  ocrTotal: number;
   error: string | null;
 }
 
@@ -104,6 +113,7 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
   const log = deps.log ?? ((): void => {});
   const baseUrl = deps.baseUrl ?? DEFAULT_BASE_URL;
   const pid = deps.pid === undefined ? process.pid : deps.pid;
+  const skipOcr = deps.skipOcr ?? false;
   const startedAt = now();
 
   let run;
@@ -122,6 +132,8 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
       inserted: 0,
       updated: 0,
       archived: 0,
+      ocrDone: 0,
+      ocrTotal: 0,
       error: error.message,
     };
   }
@@ -183,6 +195,8 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
       inserted: 0,
       updated: 0,
       archived: 0,
+      ocrDone: 0,
+      ocrTotal: 0,
       error: message,
     };
   }
@@ -205,6 +219,16 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
   let inserted = 0;
   let updated = 0;
   let archived = 0;
+  let ocrDone = 0;
+  let ocrTotal = 0;
+  let ocrError: string | null = null;
+
+  // The contact images travel with the crawl: the database keeps only their
+  // hash, and the pass needs the pixels.
+  const images = new Map<string, Buffer>();
+  for (const card of cards.values()) {
+    for (const contact of card.contacts) images.set(imageHashOf(contact), contactBytes(contact));
+  }
 
   // The write is one transaction: a failure rolls it back whole. The run is
   // still closed `failed`, or the lock would block every sync until the 30
@@ -235,20 +259,48 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
       inserted: 0,
       updated: 0,
       archived: 0,
+      ocrDone: 0,
+      ocrTotal: 0,
       error: message,
     };
   }
+
+  // Contact recognition runs outside the write transaction: it can take
+  // minutes, and a slow pass must not hold the database for writing. A failure
+  // here never changes the run status — the cards are already stored.
+  if (!skipOcr && images.size > 0) {
+    let lastReported = 0;
+    const pass = await runOcrPass(db, {
+      images,
+      engine: deps.ocr?.engine,
+      engineVersion: deps.ocr?.engineVersion,
+      onProgress: (done, total) => {
+        // One write per 25 images keeps the lock alive without hammering the
+        // database with a row update per picture.
+        if (done - lastReported < 25 && done !== total) return;
+        lastReported = done;
+        updateSyncRun(db, run.id, { ocrDone: done, ocrTotal: total }, now());
+      },
+    });
+    ocrDone = pass.done;
+    ocrTotal = pass.total;
+    if (pass.error !== null) ocrError = `ocr: ${pass.error}`;
+    log(`ocr: ${ocrDone}/${ocrTotal} images recognised${pass.failed ? `, ${pass.failed} failed` : ""}`);
+  }
+
+  const runError = [error, ocrError].filter((part): part is string => part !== null).join("; ") || null;
 
   finishSyncRun(
     db,
     run.id,
     status,
-    { pagesDone, found: cards.size, inserted, updated, archived, error },
+    { pagesDone, found: cards.size, inserted, updated, archived, ocrDone, ocrTotal, error: runError },
     now(),
   );
   log(
     `sync run ${run.id} ${status}: ${pagesDone}/${pagesTotal} pages, ${cards.size} found, ` +
-      `${inserted} inserted, ${updated} updated, ${archived} archived`,
+      `${inserted} inserted, ${updated} updated, ${archived} archived, ` +
+      `ocr ${ocrDone}/${ocrTotal}`,
   );
 
   return {
@@ -260,6 +312,8 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
     inserted,
     updated,
     archived,
-    error,
+    ocrDone,
+    ocrTotal,
+    error: runError,
   };
 }
