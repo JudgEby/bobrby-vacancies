@@ -11,11 +11,14 @@
     "sync": "tsx scripts/sync.ts"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "better-sqlite3": "^13.2.0",
     "cheerio": "^1.2.0",
     "next": "16.5.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "sharp": "^0.35.6",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",

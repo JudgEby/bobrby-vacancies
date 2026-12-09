@@ -1,0 +1,12 @@
+[
+  { "file": "phone-01.png", "kind": "phone", "expected": "+375296319585", "width": 140, "height": 28 },
+  { "file": "phone-02.png", "kind": "phone", "expected": "+375296549541", "width": 140, "height": 28 },
+  { "file": "phone-03.png", "kind": "phone", "expected": "+375291321516", "width": 140, "height": 28 },
+  { "file": "phone-04.png", "kind": "phone", "expected": "+375293729440", "width": 140, "height": 28 },
+  { "file": "phone-05.png", "kind": "phone", "expected": "+375296836604", "width": 140, "height": 28 },
+  { "file": "phone-06.png", "kind": "phone", "expected": "+375225724688", "width": 140, "height": 28 },
+  { "file": "email-01.png", "kind": "email", "expected": "ss-innova2@mail.ru", "width": 280, "height": 26 },
+  { "file": "email-02.png", "kind": "email", "expected": "mirmetalloizdeliy@tut.by", "width": 280, "height": 26 },
+  { "file": "email-03.png", "kind": "email", "expected": "tehno_sts@mail.ru", "width": 280, "height": 26 },
+  { "file": "email-04.png", "kind": "email", "expected": "fbuildaa@gmail.com", "width": 280, "height": 26 }
+]
