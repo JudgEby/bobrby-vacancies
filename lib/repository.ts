@@ -219,7 +219,6 @@ export function hideEmployer(
 
 /** The six tabs of the list screen (design §11.1). */
 export type VacancyTab = "all" | "new" | "favorite" | "responded" | "archived" | "hidden";
-
 export interface VacancySummary {
   id: number;
   externalId: string;
@@ -426,4 +425,24 @@ export function getVacancy(
     firstSeenAt: row.first_seen_at,
     lastSeenAt: row.last_seen_at,
   };
+}
+
+/**
+ * Marks as removed every vacancy not seen since the run started. Called only
+ * after a crawl that read every page: a partial run archives nothing, so a
+ * network hiccup never empties the list. Rows archived by an earlier run keep
+ * their original date.
+ */
+export function archiveMissing(
+  db: Database.Database,
+  runStartedAt: Date,
+  now: Date = new Date(),
+): number {
+  const info = db
+    .prepare(
+      `UPDATE vacancies SET removed_at = ?
+       WHERE removed_at IS NULL AND last_seen_at < ?`,
+    )
+    .run(now.toISOString(), runStartedAt.toISOString());
+  return info.changes;
 }
