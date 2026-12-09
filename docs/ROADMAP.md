@@ -111,7 +111,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 6 — Marks and notes
 
-- [ ] **Goal:** the owner's decisions are stored and visible.
+- [x] **Goal:** the owner's decisions are stored and visible.
 - **Build:**
   - `POST /api/state` with body validation; statuses favourite / responded /
     hidden; hiding an employer by UNP; the note field.

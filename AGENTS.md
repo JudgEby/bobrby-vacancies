@@ -6,15 +6,16 @@ addresses that the site draws as images, and keeps the owner's marks: favourite,
 answered with a note, not interesting. Next.js (App Router, TypeScript) serves
 the UI; a detached Node process does the crawl; nothing leaves the machine.
 
-Status: **Phase 5 done** — the card parser (`lib/parser.ts`), the SQLite schema
+Status: **Phase 6 done** — the card parser (`lib/parser.ts`), the SQLite schema
 (`lib/schema.ts`), the database opener (`lib/db.ts`), the repositories
 (`lib/repository.ts`, `lib/sync-runs.ts`), the crawl (`lib/sync.ts`), the
-contact recognition (`lib/ocr.ts`, `lib/ocr-validate.ts`) and the list screen
-(`app/page.tsx`, `lib/list-page.ts`, `lib/format.ts`) are implemented and
-covered by `npm test`; the detail page, the marks and the sync button are still
-planned. The approved design is
-`DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is described in
-`docs/architecture/`. Next phase: `docs/ROADMAP.md`.
+contact recognition (`lib/ocr.ts`, `lib/ocr-validate.ts`), the list screen
+(`app/page.tsx`, `lib/list-page.ts`, `lib/format.ts`) and the marks, notes and
+employer hiding (`lib/state.ts`, `app/api/state/route.ts`,
+`app/_components/vacancy-actions.tsx`) are implemented and covered by
+`npm test`; the detail page and the sync button are still planned. The approved
+design is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is described
+in `docs/architecture/`. Next phase: `docs/ROADMAP.md`.
 
 ## Workflow
 
@@ -123,7 +124,8 @@ committed.
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` (`listVacancies`, `getVacancy`) | `npm test` (vacancy-tabs tests) |
 | change a tab, a card or a screen | `ui-and-api.md` | `app/page.tsx`, `app/_components/`, `lib/list-page.ts` | `npm test` (list-page and format tests), `npm run build`, check in the browser |
-| add or change a request between page and database | `ui-and-api.md` | `app/api/` (planned) | the route rejects a bad body with 400, `npm run typecheck` |
+| change a mark, the note, hiding or restoring | `ui-and-api.md` (card actions, route), `data-model.md` (read model, hiding) | `lib/state.ts`, `app/api/state/route.ts`, `app/_components/vacancy-actions.tsx` | `npm test` (state-command, state-route, vacancy-card, vacancy-tabs tests), `npm run build` |
+| add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | the route rejects a bad body with 400, `npm test` (state-route), `npm run typecheck` |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |
 | Anything not listed above | `overview.md` | — | — |
 
@@ -153,3 +155,21 @@ enough, read the code they point to — never load the entire
   enclosing symbol plus a few words on what to look for. Line numbers shift with
   every edit above them; names survive and are found by search. The `path:line`
   format is for chat replies, not for files in the repo.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

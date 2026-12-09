@@ -1,12 +1,13 @@
 # UI and API
 
-Covers: `app/` (layouts, pages, components, route handlers) and the routes the
-browser calls.
-Read when: adding a screen, changing a tab, changing what a card shows, or
-wiring a new request between the page and the database.
+Covers: `app/` (layouts, pages, components, route handlers), `lib/state.ts` (the
+state commands behind `/api/state`) and the routes the browser calls.
+Read when: adding a screen, changing a tab, changing what a card shows, changing
+a mark, the note or employer hiding, or wiring a new request between the page and
+the database.
 
-Status: the **list screen is implemented** (Phase 5). The detail page
-(Phase 7), the state route and its buttons (Phase 6) and the sync route with
+Status: the **list screen is implemented** (Phase 5) with **marks, notes and
+employer hiding** (Phase 6). The detail page (Phase 7) and the sync route with
 polling (Phase 8) are `Planned (not implemented)`.
 
 ## Screens
@@ -59,13 +60,28 @@ way to read it would be worse than a few extra lines. The contacts block carries
 «распознано автоматически»; a contact that failed validation shows its raw text
 with «распознано приблизительно». An empty description renders nothing at all.
 
-The card has no action buttons yet: marks, notes and employer hiding arrive with
-`POST /api/state` in Phase 6, and a button that changes nothing is worse than no
-button.
+The card's actions live in `VacancyActions` in
+`app/_components/vacancy-actions.tsx`, the second and last client island. Three
+status buttons — «В избранное», «Ответил», «Не интересно» — set one status; the
+current one carries `aria-pressed="true"`, and pressing it again clears the mark
+(`nextStatus` in `lib/state.ts`). On the «Скрытые» tab the third button reads
+«Вернуть». Beside them an employer button appears: «Скрыть работодателя (N)»
+with N = that employer's live listings, and «Вернуть работодателя» when the card
+is hidden only because its employer was. A vacancy without a UNP has no employer
+button at all. «Заметка» / «Изменить заметку» opens a `<textarea>` that saves
+800 ms after the last keystroke and on blur; «сохраняю…» / «сохранено» /
+«не сохранено» sits next to it, and a failure prints a Russian line under the
+row. Every command is one `POST /api/state`; a successful answer calls
+`router.refresh()`, so the counters, the tab a card belongs to and the note
+follow from the server component, and the island keeps no copy of the list. A
+status mark also shows as a `badge badge-mark` — «в избранном» or «ответил» —
+so «Все» tells at a glance what is already handled.
 
-The only client island is `CopyButton` (`app/_components/copy-button.tsx`).
-The tab switch is a plain link and the description toggle is `<details>` +
-`<summary>`, so the list reads without JavaScript; only copying needs it.
+The only client islands are `CopyButton` (`app/_components/copy-button.tsx`) and
+the card's `VacancyActions`. The tab switch is a plain link and the description
+toggle is `<details>` + `<summary>`, so the list reads and every card's text is
+readable without JavaScript; only copying and the marks, the note and the
+employer actions need it.
 
 ### Detail — `/vacancy/[id]` — Planned (not implemented)
 
@@ -88,12 +104,21 @@ demand, or show the recognised text alone.
 
 | Route | Method | Purpose | Status |
 |---|---|---|---|
-| `/api/state` | POST | set a status, save a note, hide an employer | Planned (Phase 6) |
+| `/api/state` | POST | set a status, save a note, hide or restore an employer | Implemented (Phase 6) |
 | `/api/sync` | POST | start a sync (spawns the detached process) | Planned (Phase 8) |
 | `/api/sync/status` | GET | current run for the progress bar | Planned (Phase 8) |
 
-Request bodies will be validated; a rejected body answers 400 and changes
-nothing. There is no authentication: the app is bound to the owner's machine.
+`POST /api/state` takes exactly one command and answers
+`200 {"ok":true}`, `400 {"error":"…"}` for a rejected body, `404` for an id the
+database does not hold and `409` for an employer hide on a vacancy without a
+UNP. The four bodies are `{"action":"status","id","status"}`,
+`{"action":"note","id","note"}`, `{"action":"hide-employer","id"}` and
+`{"action":"unhide-employer","unp"}`. `parseStateCommand` in `lib/state.ts`
+requires precisely the keys of the named action — an extra or missing field is a
+400, so a caller typo never half-writes — checks the type of each value, and
+trims a note (an empty one becomes `null`, more than `NOTE_MAX_LENGTH` = 2000
+characters is rejected). `applyStateCommand` writes through the repository.
+There is no authentication: the app is bound to the owner's machine.
 
 ## Conventions
 

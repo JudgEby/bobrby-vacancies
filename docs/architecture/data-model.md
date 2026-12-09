@@ -2,7 +2,7 @@
 
 Covers: `data/app.db`, the SQLite schema and its invariants: the DDL lives in
 `lib/schema.ts`, the opener in `lib/db.ts`, the queries in `lib/repository.ts`
-and `lib/sync-runs.ts`.
+and `lib/sync-runs.ts`, the owner's writes in `lib/state.ts`.
 Read when: adding a field, writing a query, changing how marks or archive state
 are stored, or wondering why owner data lives in a separate table.
 
@@ -10,7 +10,8 @@ Status: implemented (Phase 2). `lib/db.ts` opens the file, sets WAL and foreign
 keys and applies the DDL on every open; `instrumentation.ts` (project root — the
 only place Next.js picks it up) opens it when the server boots, so a missing
 `data/app.db` is recreated at startup. `data/` is git-ignored except
-`data/.gitkeep`.
+`data/.gitkeep`. The owner's marks, notes and employer hides are written by
+`applyStateCommand` in `lib/state.ts` (Phase 6); no column was added for them.
 
 ## Tables
 
@@ -106,6 +107,17 @@ Database settings: WAL mode, foreign keys on.
 - **Owner data has its own table.** A sync only writes `vacancies` and
   `vacancy_contacts`, so a buggy upsert cannot erase a note or a status.
   Anything that reads a listing together with its mark joins `vacancy_state`.
+- **The read model carries employer facts that are not stored.** `VacancySummary`
+  exposes `unp`, `hiddenByEmployer` (the UNP is in `employer_hidden`) and
+  `employerListings` (that employer's live listings visible in «Все»). All three
+  are computed per query by `employerFacts` in `lib/repository.ts` — one grouped
+  `COUNT(*)`, not one query per card — so hiding an employer needs no change to
+  the vacancy rows.
+- **Hiding is reversible and changes nothing in place.** `hideEmployer` inserts
+  one `employer_hidden` row; `unhideEmployer` deletes it and returns the number
+  of rows removed (0 when nothing was hidden, so a repeat press is harmless). A
+  restored vacancy that was marked `hidden` keeps a harmless
+  `status = 'none'` row in `vacancy_state`, which is the same as no mark.
 - **One status per vacancy.** `none` is the absence of a mark; the list tabs map
   to `status = 'favorite'`, `'responded'`, `'hidden'`. There is no combination
   of marks.

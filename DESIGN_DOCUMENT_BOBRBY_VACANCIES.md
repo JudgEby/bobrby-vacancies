@@ -433,6 +433,16 @@ nothing rather than an empty block.
 - Parser fixtures are fresh copies of the live pages 1 and 2 under
   `tests/fixtures/` (49 and 50 cards, 99 ids); the browser saves in `examples/`
   stay untouched (owner decision, 2026-12-09).
+- The note is written on the card itself: «Заметка» opens a small field that
+  saves after a pause in typing; the detail page (Phase 7) shows the same text
+  in a larger editor (owner decision, 2026-12-09).
+- Hiding is reversible from the list: the «Скрытые» tab offers «вернуть» for a
+  hidden vacancy and «вернуть работодателя» for every listing of a hidden
+  employer (owner decision, 2026-12-09).
+- «Не интересно» and «скрыть работодателя» are two separate actions. The
+  employer action prints how many of that employer's live listings will
+  disappear, e.g. «скрыть работодателя (10)», without a confirmation step, and
+  is absent when the vacancy has no UNP (owner decision, 2026-12-09).
 
 ## 13. Left to the builder
 
