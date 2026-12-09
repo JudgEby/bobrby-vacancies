@@ -1,0 +1,92 @@
+/**
+ * The SQLite schema of `data/app.db`, applied on every open.
+ *
+ * The DDL is a string in this module rather than a sibling `.sql` file: the
+ * Next.js server bundle is built once and a bundled module cannot reliably find
+ * a file next to itself at run time. Every statement is idempotent, so a
+ * database created by an older build keeps its tables and rows.
+ *
+ * Source of truth for the design: `docs/architecture/data-model.md`.
+ */
+export const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS vacancies (
+  id                INTEGER PRIMARY KEY,
+  external_id       TEXT NOT NULL UNIQUE,
+  url               TEXT NOT NULL,
+  title             TEXT NOT NULL,
+  description_html  TEXT NOT NULL,
+  description_text  TEXT NOT NULL,
+  salary_raw        TEXT,
+  contact_name      TEXT,
+  company           TEXT,
+  company_url       TEXT,
+  unp               TEXT,
+  city              TEXT,
+  published_raw     TEXT NOT NULL,
+  published_at      TEXT NOT NULL,
+  is_vip            INTEGER NOT NULL DEFAULT 0,
+  first_seen_at     TEXT NOT NULL,
+  last_seen_at      TEXT NOT NULL,
+  removed_at        TEXT,
+  content_hash      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS vacancy_contacts (
+  id                INTEGER PRIMARY KEY,
+  vacancy_id        INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
+  kind              TEXT NOT NULL,
+  position          INTEGER NOT NULL DEFAULT 0,
+  operator          TEXT,
+  image_hash        TEXT NOT NULL,
+  value             TEXT,
+  value_raw         TEXT,
+  valid             INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (vacancy_id, kind, image_hash)
+);
+
+CREATE TABLE IF NOT EXISTS vacancy_state (
+  vacancy_id        INTEGER PRIMARY KEY REFERENCES vacancies(id) ON DELETE CASCADE,
+  status            TEXT NOT NULL DEFAULT 'none',
+  note              TEXT,
+  updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS employer_hidden (
+  unp               TEXT PRIMARY KEY,
+  company           TEXT,
+  created_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id                INTEGER PRIMARY KEY,
+  pid               INTEGER,
+  started_at        TEXT NOT NULL,
+  finished_at       TEXT,
+  status            TEXT NOT NULL,
+  pages_total       INTEGER,
+  pages_done        INTEGER NOT NULL DEFAULT 0,
+  found             INTEGER NOT NULL DEFAULT 0,
+  inserted          INTEGER NOT NULL DEFAULT 0,
+  updated           INTEGER NOT NULL DEFAULT 0,
+  archived          INTEGER NOT NULL DEFAULT 0,
+  ocr_done          INTEGER NOT NULL DEFAULT 0,
+  ocr_total         INTEGER NOT NULL DEFAULT 0,
+  error             TEXT
+);
+
+CREATE TABLE IF NOT EXISTS ocr_cache (
+  image_hash        TEXT NOT NULL,
+  engine            TEXT NOT NULL,
+  kind              TEXT NOT NULL,
+  text              TEXT NOT NULL,
+  valid             INTEGER NOT NULL,
+  attempts          INTEGER NOT NULL DEFAULT 1,
+  created_at        TEXT NOT NULL,
+  PRIMARY KEY (image_hash, engine)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vac_published ON vacancies(published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_vac_last_seen ON vacancies(last_seen_at DESC);
+CREATE INDEX IF NOT EXISTS idx_vac_removed   ON vacancies(removed_at);
+CREATE INDEX IF NOT EXISTS idx_contact_vac   ON vacancy_contacts(vacancy_id);
+`;
