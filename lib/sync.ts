@@ -108,35 +108,59 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
 
   const cards = new Map<string, VacancyCard>();
   const failedPages: number[] = [];
+  let totalCount = 0;
+  let pagesTotal: number | null = null;
+  let pagesDone = 0;
 
-  const firstPage = parseListingPage(
-    await fetchWithRetries(pageUrlOf(baseUrl, 1), fetchPage, sleep, log),
-    baseUrl,
-    startedAt,
-  );
-  const totalCount = firstPage.totalCount;
-  const pagesTotal = firstPage.lastPage;
-  let pagesDone = 1;
-  for (const card of firstPage.cards) cards.set(card.externalId, card);
-  updateSyncRun(db, run.id, { pagesTotal, pagesDone, found: cards.size }, now());
-  log(`page 1/${pagesTotal}: ${cards.size} vacancies, counter ${totalCount}`);
+  try {
+    const firstPage = parseListingPage(
+      await fetchWithRetries(pageUrlOf(baseUrl, 1), fetchPage, sleep, log),
+      baseUrl,
+      startedAt,
+    );
+    totalCount = firstPage.totalCount;
+    pagesTotal = firstPage.lastPage;
+    pagesDone = 1;
+    for (const card of firstPage.cards) cards.set(card.externalId, card);
+    updateSyncRun(db, run.id, { pagesTotal, pagesDone, found: cards.size }, now());
+    log(`page 1/${pagesTotal}: ${cards.size} vacancies, counter ${totalCount}`);
 
-  for (let page = 2; page <= pagesTotal; page += 1) {
-    await sleep(PAGE_DELAY_MS);
-    try {
-      const listing = parseListingPage(
-        await fetchWithRetries(pageUrlOf(baseUrl, page), fetchPage, sleep, log),
-        baseUrl,
-        startedAt,
-      );
-      for (const card of listing.cards) cards.set(card.externalId, card);
-      pagesDone += 1;
-    } catch (error) {
-      failedPages.push(page);
-      log(`page ${page}/${pagesTotal} failed: ${(error as Error).message}`);
+    for (let page = 2; page <= pagesTotal; page += 1) {
+      await sleep(PAGE_DELAY_MS);
+      let html: string | null = null;
+      try {
+        html = await fetchWithRetries(pageUrlOf(baseUrl, page), fetchPage, sleep, log);
+      } catch (error) {
+        // A page that never answered is a hole, not a change of markup.
+        failedPages.push(page);
+        log(`page ${page}/${pagesTotal} failed: ${(error as Error).message}`);
+      }
+      if (html !== null) {
+        // A page that answered but does not parse is a change of markup: it
+        // throws out of the crawl and fails the whole run.
+        const listing = parseListingPage(html, baseUrl, startedAt);
+        for (const card of listing.cards) cards.set(card.externalId, card);
+        pagesDone += 1;
+      }
+      updateSyncRun(db, run.id, { pagesDone, found: cards.size }, now());
+      log(`page ${page}/${pagesTotal}: ${cards.size} vacancies`);
     }
-    updateSyncRun(db, run.id, { pagesDone, found: cards.size }, now());
-    log(`page ${page}/${pagesTotal}: ${cards.size} vacancies`);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const message = `page ${pagesDone + 1}: ${reason}`;
+    finishSyncRun(db, run.id, "failed", { pagesDone, found: cards.size, error: message }, now());
+    log(`sync run ${run.id} failed: ${message}`);
+    return {
+      status: "failed",
+      runId: run.id,
+      pagesTotal,
+      pagesDone,
+      found: cards.size,
+      inserted: 0,
+      updated: 0,
+      archived: 0,
+      error: message,
+    };
   }
 
   // A page that never answered leaves a hole in the section, and a crawl that

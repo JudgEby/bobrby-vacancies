@@ -124,3 +124,16 @@ describe("runSync: coverage", () => {
     expect(countVacancies()).toBe(949);
   });
 });
+
+describe("runSync: broken markup", () => {
+  it("fails without touching vacancies when a page is not a listing", async () => {
+    server = await startSiteServer({ overrides: { 5: "<html><body>captcha</body></html>" } });
+
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("page 5");
+    expect(countVacancies()).toBe(0);
+    expect(getLastSyncRun(db)?.status).toBe("failed");
+  });
+});
