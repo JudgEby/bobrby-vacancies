@@ -23,6 +23,17 @@ export interface UpsertResult {
   contentUpdated: boolean;
 }
 
+/** One mark per vacancy; `none` is the absence of a mark. */
+export type VacancyStatus = "none" | "favorite" | "responded" | "hidden";
+
+/** Owner data for that vacancy cannot be written because the row is absent. */
+export class UnknownVacancyError extends Error {
+  constructor(public readonly vacancyId: number) {
+    super(`no vacancy with id ${vacancyId}`);
+    this.name = "UnknownVacancyError";
+  }
+}
+
 /**
  * The fields a sync owns, in a fixed order. Owner data (status, note) is not in
  * the hash: it lives in another table and must never look like a content change.
@@ -157,4 +168,51 @@ export function upsertVacancy(
   });
 
   return run();
+}
+
+/**
+ * Writes the owner's mark and/or note. Only the fields present in `patch` are
+ * touched, so setting a status never erases a note and the other way round.
+ */
+export function setVacancyState(
+  db: Database.Database,
+  vacancyId: number,
+  patch: { status?: VacancyStatus; note?: string | null },
+  now: Date = new Date(),
+): void {
+  const exists = db.prepare("SELECT 1 FROM vacancies WHERE id = ?").get(vacancyId);
+  if (exists === undefined) throw new UnknownVacancyError(vacancyId);
+
+  const current = db
+    .prepare("SELECT status, note FROM vacancy_state WHERE vacancy_id = ?")
+    .get(vacancyId) as { status: VacancyStatus; note: string | null } | undefined;
+
+  const status = patch.status ?? current?.status ?? "none";
+  const note = patch.note !== undefined ? patch.note : (current?.note ?? null);
+
+  db.prepare(
+    `INSERT INTO vacancy_state (vacancy_id, status, note, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(vacancy_id) DO UPDATE SET
+       status = excluded.status,
+       note = excluded.note,
+       updated_at = excluded.updated_at`,
+  ).run(vacancyId, status, note, now.toISOString());
+}
+
+/**
+ * Hides every listing of one employer by its UNP. The vacancies themselves stay
+ * untouched: the tab queries read `employer_hidden`, so nothing is lost when the
+ * owner changes their mind.
+ */
+export function hideEmployer(
+  db: Database.Database,
+  unp: string,
+  company: string | null = null,
+  now: Date = new Date(),
+): void {
+  db.prepare(
+    `INSERT INTO employer_hidden (unp, company, created_at) VALUES (?, ?, ?)
+     ON CONFLICT(unp) DO UPDATE SET company = excluded.company`,
+  ).run(unp, company, now.toISOString());
 }

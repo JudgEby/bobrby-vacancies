@@ -1,7 +1,12 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { upsertVacancy } from "../lib/repository";
+import {
+  UnknownVacancyError,
+  hideEmployer,
+  setVacancyState,
+  upsertVacancy,
+} from "../lib/repository";
 import { makeCard, twoPhones } from "./helpers/card";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
@@ -100,5 +105,61 @@ describe("upsertVacancy", () => {
     upsertVacancy(db, makeCard({ externalId: "15_1" }));
     upsertVacancy(db, makeCard({ externalId: "15_2", title: "Вторая" }));
     expect(countVacancies()).toBe(2);
+  });
+});
+
+function readState(id: number): { status: string; note: string | null } | undefined {
+  return db
+    .prepare("SELECT status, note FROM vacancy_state WHERE vacancy_id = ?")
+    .get(id) as { status: string; note: string | null } | undefined;
+}
+
+describe("setVacancyState", () => {
+  it("keeps a mark and its note through a re-upsert", () => {
+    const { id } = upsertVacancy(db, makeCard());
+    setVacancyState(db, id, { status: "favorite", note: "позвонить в пятницу" });
+    upsertVacancy(db, makeCard({ title: "Обновлённое название" }));
+    expect(readState(id)).toEqual({ status: "favorite", note: "позвонить в пятницу" });
+  });
+
+  it("keeps the note when only the status changes", () => {
+    const { id } = upsertVacancy(db, makeCard());
+    setVacancyState(db, id, { note: "ждём ответа" });
+    setVacancyState(db, id, { status: "responded" });
+    expect(readState(id)).toEqual({ status: "responded", note: "ждём ответа" });
+  });
+
+  it("keeps the status when only the note changes", () => {
+    const { id } = upsertVacancy(db, makeCard());
+    setVacancyState(db, id, { status: "favorite" });
+    setVacancyState(db, id, { note: "перезвонить" });
+    expect(readState(id)).toEqual({ status: "favorite", note: "перезвонить" });
+  });
+
+  it("stores the update time", () => {
+    const { id } = upsertVacancy(db, makeCard());
+    setVacancyState(db, id, { status: "favorite" }, new Date("2026-12-09T10:00:00Z"));
+    const row = db
+      .prepare("SELECT updated_at FROM vacancy_state WHERE vacancy_id = ?")
+      .get(id) as { updated_at: string };
+    expect(row.updated_at).toBe("2026-12-09T10:00:00.000Z");
+  });
+
+  it("refuses a mark on a vacancy that does not exist", () => {
+    expect(() => setVacancyState(db, 999, { status: "favorite" })).toThrow(UnknownVacancyError);
+  });
+});
+
+describe("hideEmployer", () => {
+  it("stores one row per UNP and refreshes the company name", () => {
+    const { id } = upsertVacancy(db, makeCard());
+    hideEmployer(db, "100000000", "ООО Тест");
+    hideEmployer(db, "100000000", "ООО Тест-2");
+    const rows = db.prepare("SELECT unp, company FROM employer_hidden").all();
+    expect(rows).toEqual([{ unp: "100000000", company: "ООО Тест-2" }]);
+    const vacancy = db.prepare("SELECT removed_at FROM vacancies WHERE id = ?").get(id) as {
+      removed_at: string | null;
+    };
+    expect(vacancy.removed_at).toBeNull();
   });
 });
