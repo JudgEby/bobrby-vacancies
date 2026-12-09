@@ -436,6 +436,10 @@ nothing rather than an empty block.
 - The note is written on the card itself: «Заметка» opens a small field that
   saves after a pause in typing; the detail page (Phase 7) shows the same text
   in a larger editor (owner decision, 2026-12-09).
+- Contact images are stored in the database (`contact_images`: one row per image
+  hash) and shown on the detail page beside the recognised text, rather than
+  re-fetched from the site on demand, so a doubtful digit can be checked offline
+  and an archived vacancy keeps its pictures (owner decision, 2026-12-09).
 - Hiding is reversible from the list: the «Скрытые» tab offers «вернуть» for a
   hidden vacancy and «вернуть работодателя» for every listing of a hidden
   employer (owner decision, 2026-12-09).
