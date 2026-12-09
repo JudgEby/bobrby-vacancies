@@ -1,0 +1,137 @@
+import type Database from "better-sqlite3";
+
+import type { VacancyCard } from "./types";
+import { parseListingPage } from "./parser";
+import { upsertVacancy } from "./repository";
+import { finishSyncRun, startSyncRun, updateSyncRun } from "./sync-runs";
+
+/** The section the crawl reads; every page lives under it. */
+export const DEFAULT_BASE_URL = "https://bobr.by/job/vacancy/";
+
+/** Politeness: one request at a time, this far apart. */
+export const PAGE_DELAY_MS = 1200;
+
+/** A single page must answer within this time, or it counts as a failure. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
+const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
+
+/** Everything a caller may replace; the defaults talk to the live site. */
+export interface SyncDeps {
+  baseUrl?: string;
+  fetchPage?: (url: string) => Promise<string>;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => Date;
+  pid?: number | null;
+  log?: (line: string) => void;
+}
+
+/** What one crawl ended as, mirroring its `sync_runs` row. */
+export interface SyncResult {
+  status: "ok" | "partial" | "failed" | "locked";
+  runId: number | null;
+  pagesTotal: number | null;
+  pagesDone: number;
+  found: number;
+  inserted: number;
+  updated: number;
+  archived: number;
+  error: string | null;
+}
+
+function pageUrlOf(baseUrl: string, page: number): string {
+  return page === 1 ? baseUrl : `${baseUrl}?page=${page}`;
+}
+
+/** The real fetcher: one page, a browser user agent, a hard timeout. */
+async function fetchPageFromSite(url: string): Promise<string> {
+  const response = await fetch(url, {
+    headers: { "user-agent": USER_AGENT },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+  return response.text();
+}
+
+/**
+ * Fills the database from the section, one page at a time.
+ *
+ * Takes the run lock, reads page 1 to learn how many pages the section claims,
+ * then walks the rest. Cards are collected in memory and written only after the
+ * whole crawl was parsed, so a broken page never leaves half a section in the
+ * database.
+ */
+export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promise<SyncResult> {
+  const now = deps.now ?? ((): Date => new Date());
+  const sleep =
+    deps.sleep ?? ((ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)));
+  const fetchPage = deps.fetchPage ?? fetchPageFromSite;
+  const log = deps.log ?? ((): void => {});
+  const baseUrl = deps.baseUrl ?? DEFAULT_BASE_URL;
+  const pid = deps.pid === undefined ? process.pid : deps.pid;
+  const startedAt = now();
+
+  const run = startSyncRun(db, pid, startedAt);
+  log(`sync run ${run.id} started`);
+
+  const cards = new Map<string, VacancyCard>();
+
+  const firstPage = parseListingPage(
+    await fetchPage(pageUrlOf(baseUrl, 1)),
+    baseUrl,
+    startedAt,
+  );
+  const pagesTotal = firstPage.lastPage;
+  let pagesDone = 1;
+  for (const card of firstPage.cards) cards.set(card.externalId, card);
+  updateSyncRun(db, run.id, { pagesTotal, pagesDone, found: cards.size }, now());
+  log(`page 1/${pagesTotal}: ${cards.size} vacancies, counter ${firstPage.totalCount}`);
+
+  for (let page = 2; page <= pagesTotal; page += 1) {
+    await sleep(PAGE_DELAY_MS);
+    const listing = parseListingPage(
+      await fetchPage(pageUrlOf(baseUrl, page)),
+      baseUrl,
+      startedAt,
+    );
+    for (const card of listing.cards) cards.set(card.externalId, card);
+    pagesDone += 1;
+    updateSyncRun(db, run.id, { pagesDone, found: cards.size }, now());
+    log(`page ${page}/${pagesTotal}: ${cards.size} vacancies`);
+  }
+
+  let inserted = 0;
+  let updated = 0;
+  const write = db.transaction(() => {
+    for (const card of cards.values()) {
+      const result = upsertVacancy(db, card, now());
+      if (result.inserted) inserted += 1;
+      else updated += 1;
+    }
+  });
+  write();
+
+  finishSyncRun(
+    db,
+    run.id,
+    "ok",
+    { pagesDone, found: cards.size, inserted, updated, archived: 0, error: null },
+    now(),
+  );
+  log(
+    `sync run ${run.id} ok: ${pagesDone}/${pagesTotal} pages, ${cards.size} found, ` +
+      `${inserted} inserted, ${updated} updated`,
+  );
+
+  return {
+    status: "ok",
+    runId: run.id,
+    pagesTotal,
+    pagesDone,
+    found: cards.size,
+    inserted,
+    updated,
+    archived: 0,
+    error: null,
+  };
+}
