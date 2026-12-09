@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS vacancy_state (
   updated_at        TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS contact_images (
+  image_hash        TEXT PRIMARY KEY,
+  bytes             BLOB NOT NULL,
+  created_at        TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS employer_hidden (
   unp               TEXT PRIMARY KEY,
   company           TEXT,

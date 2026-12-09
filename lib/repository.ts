@@ -183,11 +183,20 @@ export function upsertVacancy(
     // break the UNIQUE(vacancy_id, kind, image_hash) key. A plain INSERT is used
     // on purpose so any other constraint violation stays a loud failure.
     const seen = new Set<string>();
+    // The PNG itself, not only its hash: the detail page shows the picture next
+    // to the recognised text, so a wrong digit can be checked by eye. One row
+    // per image survives every re-crawl and every `--no-ocr` run.
+    const insertImage = db.prepare(
+      "INSERT OR IGNORE INTO contact_images (image_hash, bytes, created_at) VALUES (?, ?, ?)",
+    );
     card.contacts.forEach((contact, position) => {
       const imageHash = imageHashOf(contact);
       const key = `${contact.kind}\u0000${imageHash}`;
       if (seen.has(key)) return;
       seen.add(key);
+      if (contact.base64 !== null) {
+        insertImage.run(imageHash, contactBytes(contact), nowIso);
+      }
       const previous = remembered.get(key);
       insertContact.run(
         id,
@@ -396,6 +405,27 @@ function contactsByVacancy(
     grouped.set(row.vacancy_id, list);
   }
   return grouped;
+}
+
+/**
+ * The PNG payloads of the given contact images, as base64 without the data-URI
+ * prefix. A hash the database has never stored is simply absent from the map:
+ * a contact recognised before this table existed still shows its text alone.
+ */
+export function readContactImages(
+  db: Database.Database,
+  imageHashes: string[],
+): Map<string, string> {
+  const images = new Map<string, string>();
+  if (imageHashes.length === 0) return images;
+  const placeholders = imageHashes.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT image_hash, bytes FROM contact_images WHERE image_hash IN (${placeholders})`,
+    )
+    .all(...imageHashes) as { image_hash: string; bytes: Buffer }[];
+  for (const row of rows) images.set(row.image_hash, row.bytes.toString("base64"));
+  return images;
 }
 
 /**
