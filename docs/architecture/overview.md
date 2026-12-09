@@ -3,10 +3,10 @@
 Covers: repository root, `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`, `examples/`.
 Read when: starting any task, checking what the project is meant to do, or deciding whether a behaviour is agreed or invented.
 
-Status: **Phase 3 done** — the parser, the database layer and the crawl
-(`lib/sync.ts`) are implemented and covered by `npm test`; the contact
-recognition, the screens and the API routes still describe planned behaviour and
-are marked `Planned (not implemented)`.
+Status: **Phase 4 done** — the parser, the database layer, the crawl
+(`lib/sync.ts`) and the contact recognition (`lib/ocr.ts`) are implemented and
+covered by `npm test`; the screens and the API routes still describe planned
+behaviour and are marked `Planned (not implemented)`.
 
 ## 1. Purpose
 
@@ -91,8 +91,9 @@ Facts verified on 2026-12-09 against the live site and the saved pages in
 - Stack: Next.js (App Router, TypeScript) + SQLite file through
   `better-sqlite3`; the crawl is a separate detached Node process
   (`scripts/sync.mjs`), not a request handler.
-- OCR: `tesseract.js` locally, English model, image preprocessed with `sharp`
-  (fallback `jimp`); no cloud service.
+- OCR: `tesseract.js` locally with the `4.0.0_best_int` English model shipped by
+  `@tesseract.js-data/eng`, images preprocessed with `sharp`; no cloud service.
+  The recipe and its measurement are in `sync-pipeline.md` §Contact recognition.
 - Status model: one status per vacancy (`none`, `favorite`, `responded`,
   `hidden`), not a set of checkboxes.
 - Tabs: Все, Новые, Избранное, Ответил, Архивные, Скрытые.

@@ -81,7 +81,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 4 — Contact recognition
 
-- [ ] **Goal:** phone numbers and e-mail addresses are text in the database.
+- [x] **Goal:** phone numbers and e-mail addresses are text in the database.
 - **Build:**
   - `sharp` (fallback `jimp`), `tesseract.js`, English model shipped locally
     (`@tesseract.js-data/eng`).

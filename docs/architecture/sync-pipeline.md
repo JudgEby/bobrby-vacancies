@@ -1,13 +1,14 @@
 # Sync pipeline
 
-Covers: `lib/sync.ts` (the crawl), `scripts/sync.ts` (`npm run sync`), the
+Covers: `lib/sync.ts` (the crawl), `scripts/sync.ts` (`npm run sync`),
+`lib/ocr.ts` and `lib/ocr-validate.ts` (contact recognition), the
 sync-spawning route under `app/api/sync/` and the progress polling the list page
 does (both planned).
 Read when: changing the crawl, the retrying, the archiving rule, the run lock,
 the OCR pass, or asking why a sync finished as `partial`.
 
-Status: the crawl and the command are `implemented`; the API route, the progress
-bar and the OCR pass are `Planned (not implemented)`.
+Status: the crawl, the command and the OCR pass are `implemented`; the API route
+and the progress bar are `Planned (not implemented)`.
 
 ## Why a separate process
 
@@ -79,20 +80,41 @@ per second.
 
 ## Contact recognition
 
-Planned (Phase 4). The crawl already stores one `vacancy_contacts` row per
-contact image with its `image_hash` and no text:
+`runOcrPass` in `lib/ocr.ts`, called by `runSync` after the write transaction and
+before the run is closed. The crawl keeps the PNG bytes of every contact image in
+memory (they are already parsed into the card), so the database stores only the
+hash and no new column was needed.
 
-- Decode the base64 payload of each contact image; `image_hash = sha256(bytes)`.
-- Preprocess with `sharp`: upscale x4 (nearest neighbour), greyscale, normalise,
-  threshold. Tesseract reads 560x112 comfortably.
-- Recognise with `tesseract.js`, language `eng`, and a per-kind character
-  whitelist: digits and `+()-` for phones, letters, digits and `@._-` for
-  e-mail.
-- Validate: a phone is accepted as `+375XXXXXXXXX`, `80XXXXXXXXX`,
-  `375XXXXXXXXX` or a 9-digit local number and stored normalised to `+375`; an
-  e-mail must match `^[^@\s]+@[^@\s]+\.[a-z]{2,}$`.
-- An invalid result keeps its raw text, is shown as approximate, and is retried
-  by later syncs until three attempts are spent.
+1. **Copy what is already known.** Every `ocr_cache` row of the current engine
+   version is applied to the contact rows that carry its `image_hash`. A vacancy
+   that arrives with an image recognised months ago costs no engine call.
+2. **Read what is missing.** A contact is a candidate when it has no cache entry,
+   or its entry is `valid = 0` with `attempts < 3`. Images whose bytes this run
+   does not hold are counted in `total` and skipped — a later crawl brings them.
+3. **Recognise, once per image.** Up to two workers; each distinct `image_hash` is
+   read once and its text is written to `ocr_cache` and to every contact row
+   with that hash.
+4. **Validate.** `lib/ocr-validate.ts` turns the engine text into a value: a
+   phone becomes `+375XXXXXXXXX`, an e-mail is lowercased and shape-checked. An
+   invalid result keeps its raw text, is stored with `valid = 0` and is retried
+   by later syncs until its third attempt.
+5. **Report.** `ocr_done` and `ocr_total` go onto the run row, updated every 25
+   images so the lock heartbeat stays fresh through a long first pass.
+
+Preprocessing and engine recipe: x4 nearest-neighbour upscale, greyscale,
+`normalise()`, **no threshold** (it destroys thin e-mail glyphs), the
+`4.0.0_best_int` English model from the local `@tesseract.js-data/eng` package,
+PSM 7 (single line) and a per-kind character whitelist. They were measured
+against ten reference images: 10/10 exact; the alternatives scored 5/10 and
+0/10. `OCR_ENGINE` in `lib/ocr.ts` is the cache key and names the engine version,
+the model and the recipe, so changing any of them invalidates the whole cache.
+
+An OCR failure never changes the run status: the cards are already written. The
+reason lands in the run's `error` column (`ocr: …`), one unreadable image is
+counted and skipped, and after three failures in a row the pass stops instead of
+grinding through a thousand images. `npm run sync -- --no-ocr` skips the pass
+entirely; the recognised text already stored is kept, because `upsertVacancy`
+carries it over when the same image comes back.
 
 ## Failure modes
 

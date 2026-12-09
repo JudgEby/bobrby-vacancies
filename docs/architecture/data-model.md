@@ -96,6 +96,7 @@ CREATE INDEX idx_vac_published ON vacancies(published_at DESC);
 CREATE INDEX idx_vac_last_seen ON vacancies(last_seen_at DESC);
 CREATE INDEX idx_vac_removed   ON vacancies(removed_at);
 CREATE INDEX idx_contact_vac   ON vacancy_contacts(vacancy_id);
+CREATE INDEX idx_contact_hash  ON vacancy_contacts(image_hash);
 ```
 
 Database settings: WAL mode, foreign keys on.
@@ -119,6 +120,11 @@ Database settings: WAL mode, foreign keys on.
   same image costs nothing; changing the preprocessing invalidates every entry
   at once. An entry with `valid = 0` is retried by later syncs until
   `attempts = 3`.
+- **Recognised contact text survives a re-crawl.** `upsertVacancy` rewrites the
+  contact rows of a card but carries `value`, `value_raw` and `valid` over from
+  the matching `(kind, image_hash)`, so a sync — with or without `--no-ocr` —
+  never throws away what the engine already read. The OCR pass finds those rows
+  through `idx_contact_hash`.
 - **`published_at` keeps the raw string beside it.** The site prints no year, so
   the inference rule (see `overview.md` §3) can be audited against
   `published_raw`.

@@ -6,11 +6,12 @@ addresses that the site draws as images, and keeps the owner's marks: favourite,
 answered with a note, not interesting. Next.js (App Router, TypeScript) serves
 the UI; a detached Node process does the crawl; nothing leaves the machine.
 
-Status: **Phase 3 done** — the card parser (`lib/parser.ts`), the SQLite schema
+Status: **Phase 4 done** — the card parser (`lib/parser.ts`), the SQLite schema
 (`lib/schema.ts`), the database opener (`lib/db.ts`), the repositories
-(`lib/repository.ts`, `lib/sync-runs.ts`) and the crawl (`lib/sync.ts`, run with
-`npm run sync`) are implemented and covered by `npm test`; contact recognition
-and the screens are still planned. The approved design is
+(`lib/repository.ts`, `lib/sync-runs.ts`), the crawl (`lib/sync.ts`) and the
+contact recognition (`lib/ocr.ts`, `lib/ocr-validate.ts`), all run with
+`npm run sync`, are implemented and covered by `npm test`; the screens are
+still planned. The approved design is
 `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is described in
 `docs/architecture/`. Next phase: `docs/ROADMAP.md`.
 
@@ -41,9 +42,10 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run dev` | start the app on http://localhost:3000 |
 | `npm run build` | production build (also type-checks the app) |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | `vitest run`: the parser, the database, the crawl and the repositories |
+| `npm test` | `vitest run`: the parser, the database, the crawl, the repositories and contact recognition |
 | `npm run start` | serve a finished build |
-| `npm run sync` | crawl the section into the database: exit 0 `ok`, 1 `partial`/`failed`, 2 locked |
+| `npm run sync` | crawl the section and read the contact images into the database: exit 0 `ok`, 1 `partial`/`failed`, 2 locked |
+| `npm run sync -- --no-ocr` | the same crawl without contact recognition (half a minute instead of minutes) |
 
 Every test builds its own SQLite file in a temporary directory: `npm test` never
 touches `data/app.db`.
@@ -53,7 +55,7 @@ touches `data/app.db`.
 | Path | Contents |
 |---|---|
 | `app/` | Next.js App Router: layouts, pages, route handlers |
-| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies and marks), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl); OCR is still planned |
+| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies and marks), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks) |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
@@ -102,6 +104,10 @@ committed.
   and `data-page` sits on prev/next links too, so the last page is the max.
 - **The site hides contacts on purpose.** OCR is best-effort; every recognised
   contact is shown next to its image and labelled automatic.
+- **The OCR model ships in `node_modules`** (`@tesseract.js-data/eng`), not in
+  `data/tessdata/`: after `npm install` recognition needs no network and no
+  extra download. A test that needs the engine reads real images from
+  `tests/fixtures/ocr-samples/`.
 - **`robots.txt`** disallows the site's keyword search and some service filters;
   listing pagination is allowed. Keep one request at a time, 1.2 s apart.
 - `data/` is git-ignored: never commit the database, a WAL file or OCR weights.
@@ -112,7 +118,7 @@ committed.
 |---|---|---|---|
 | parse a card field, or the site markup changed | `overview.md` §3, `parser.md` | `lib/parser.ts`, `tests/fixtures/` | `npm test`, then `npm run typecheck` |
 | change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `lib/sync.ts` (`runSync`), `lib/sync-runs.ts`, `lib/repository.ts` (`archiveMissing`), `scripts/sync.ts` | `npm test` (`tests/sync.test.ts`, sync-runs and archival tests) |
-| change OCR or contact validation | `sync-pipeline.md` | OCR module (planned) | OCR tests, `npm run typecheck` |
+| change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `lib/ocr.ts` (`runOcrPass`, `createEngine`), `lib/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (`tests/ocr-samples.test.ts`, `tests/ocr-pass.test.ts`, `tests/ocr-validate.test.ts`), `npm run typecheck` |
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` (`listVacancies`, `getVacancy`) | `npm test` (vacancy-tabs tests) |
 | change a tab, a card or a screen | `ui-and-api.md` | `app/page.tsx`, `app/vacancy/` (planned) | `npm run build`, check in the browser |
