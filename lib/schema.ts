@@ -90,4 +90,5 @@ CREATE INDEX IF NOT EXISTS idx_vac_published ON vacancies(published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_vac_last_seen ON vacancies(last_seen_at DESC);
 CREATE INDEX IF NOT EXISTS idx_vac_removed   ON vacancies(removed_at);
 CREATE INDEX IF NOT EXISTS idx_contact_vac   ON vacancy_contacts(vacancy_id);
+CREATE INDEX IF NOT EXISTS idx_contact_hash  ON vacancy_contacts(image_hash);
 `;

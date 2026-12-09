@@ -14,10 +14,11 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
+import type Database from "better-sqlite3";
 import sharp from "sharp";
-import { createWorker, type Worker } from "tesseract.js";
+import { PSM, createWorker, type Worker } from "tesseract.js";
 
-import type { ContactKind } from "./ocr-validate";
+import { validateContact, type ContactKind } from "./ocr-validate";
 
 /** How much the image is enlarged before the engine sees it. */
 export const UPSCALE = 4;
@@ -97,7 +98,7 @@ export function createEngine(): OcrEngine {
       }).then(async (created) => {
         await created.setParameters({
           tessedit_char_whitelist: WHITELIST[kind],
-          tessedit_pageseg_mode: "7",
+          tessedit_pageseg_mode: PSM.SINGLE_LINE,
           preserve_interword_spaces: "1",
         });
         return created;
@@ -132,4 +133,159 @@ export function createEngine(): OcrEngine {
       tails.clear();
     },
   };
+}
+
+/** How many contact rows one call of `runOcrPass` may touch at once. */
+interface CacheRow {
+  imageHash: string;
+  kind: ContactKind;
+  text: string;
+  valid: number;
+}
+
+export interface OcrPassOptions {
+  /** PNG bytes by `image_hash`: the crawl keeps them in memory for this pass. */
+  images: Map<string, Buffer>;
+  /** A test passes its own; by default a real engine is created and closed. */
+  engine?: OcrEngine;
+  /** Overrides `OCR_ENGINE`, which is the cache key. */
+  engineVersion?: string;
+  /** Images read at the same time; two is enough for a CPU-bound engine. */
+  concurrency?: number;
+  now?: () => Date;
+  onProgress?: (done: number, total: number) => void;
+}
+
+export interface OcrPassResult {
+  /** Images recognised by the engine in this pass. */
+  done: number;
+  /** Images this pass set out to read. */
+  total: number;
+  /** Images the engine could not read at all. */
+  failed: number;
+  /** The last engine error, when any; the pass never throws. */
+  error: string | null;
+}
+
+/** Stops the pass when a broken engine fails this many images in a row. */
+const ABORT_AFTER_FAILURES = 3;
+
+/**
+ * Fills `vacancy_contacts` with text from the images the crawl collected.
+ *
+ * Runs after the crawl wrote its cards, in three steps: every cache entry of
+ * this engine version is copied onto the contact rows that still lack it (a
+ * vacancy seen for the first time with an already-known image costs nothing),
+ * then every image without a usable cache entry is recognised once, and its
+ * result is written to `ocr_cache` and to every contact row that carries the
+ * same image.
+ *
+ * The pass never throws: a broken engine is reported in `error`, an unreadable
+ * image is counted and retried by a later sync.
+ */
+export async function runOcrPass(
+  db: Database.Database,
+  options: OcrPassOptions,
+): Promise<OcrPassResult> {
+  const engineVersion = options.engineVersion ?? OCR_ENGINE;
+  const owned = options.engine === undefined;
+  const engine = options.engine ?? createEngine();
+  const concurrency = Math.max(1, options.concurrency ?? 2);
+  const createdAt = (options.now ?? ((): Date => new Date()))().toISOString();
+
+  const cacheUpsert = db.prepare(
+    `INSERT INTO ocr_cache (image_hash, engine, kind, text, valid, attempts, created_at)
+     VALUES (?, ?, ?, ?, ?, 1, ?)
+     ON CONFLICT(image_hash, engine) DO UPDATE SET
+       kind = excluded.kind,
+       text = excluded.text,
+       valid = excluded.valid,
+       attempts = attempts + 1,
+       created_at = excluded.created_at`,
+  );
+  // Only rows whose text actually changes are written: a cache that is already
+  // copied onto a thousand contacts costs no writes at all.
+  const contactUpdate = db.prepare(
+    `UPDATE vacancy_contacts SET value = ?, value_raw = ?, valid = ?
+     WHERE image_hash = ?
+       AND (value IS NOT ? OR value_raw IS NOT ? OR valid IS NOT ?)`,
+  );
+
+  function writeContact(imageHash: string, kind: ContactKind, text: string): void {
+    const { value, valid } = validateContact(kind, text);
+    contactUpdate.run(value, text, valid ? 1 : 0, imageHash, value, text, valid ? 1 : 0);
+  }
+
+  /** A freshly recognised image: its cache entry is written and counted. */
+  function writeResult(imageHash: string, kind: ContactKind, text: string): void {
+    const { valid } = validateContact(kind, text);
+    cacheUpsert.run(imageHash, engineVersion, kind, text, valid ? 1 : 0, createdAt);
+    writeContact(imageHash, kind, text);
+  }
+
+  let done = 0;
+  let failed = 0;
+  let error: string | null = null;
+
+  try {
+    // Step 1: what this engine version already knows.
+    const cached = db
+      .prepare("SELECT image_hash AS imageHash, kind, text, valid FROM ocr_cache WHERE engine = ?")
+      .all(engineVersion) as CacheRow[];
+    const fillFromCache = db.transaction(() => {
+      for (const row of cached) writeContact(row.imageHash, row.kind, row.text);
+    });
+    fillFromCache();
+
+    // Step 2: what still needs reading. An invalid result is retried until its
+    // third attempt, so one unlucky pass does not freeze a wrong number.
+    const candidates = db
+      .prepare(
+        `SELECT DISTINCT c.image_hash AS imageHash, c.kind AS kind
+         FROM vacancy_contacts c
+         LEFT JOIN ocr_cache k ON k.image_hash = c.image_hash AND k.engine = ?
+         WHERE k.image_hash IS NULL OR (k.valid = 0 AND k.attempts < ${ABORT_AFTER_FAILURES})
+         ORDER BY c.image_hash`,
+      )
+      .all(engineVersion) as Array<{ imageHash: string; kind: ContactKind }>;
+
+    const queue = candidates.filter((candidate) => options.images.has(candidate.imageHash));
+    const total = queue.length;
+    let next = 0;
+    let consecutiveFailures = 0;
+    let aborted = false;
+
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        if (aborted) return;
+        const index = next;
+        next += 1;
+        const candidate = queue[index];
+        if (candidate === undefined) return;
+
+        try {
+          const text = await engine.recognise(options.images.get(candidate.imageHash) as Buffer, candidate.kind);
+          // A write failure is the database's problem, not the engine's: let it
+          // out and report it like any other image failure.
+          db.transaction(() => writeResult(candidate.imageHash, candidate.kind, text))();
+          consecutiveFailures = 0;
+          done += 1;
+        } catch (thrown) {
+          failed += 1;
+          consecutiveFailures += 1;
+          error = thrown instanceof Error ? thrown.message : String(thrown);
+          // A model that cannot load fails every image; do not grind through a
+          // thousand of them to learn it.
+          if (consecutiveFailures >= ABORT_AFTER_FAILURES) aborted = true;
+        }
+
+        options.onProgress?.(done + failed, total);
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => worker()));
+    return { done, total, failed, error };
+  } finally {
+    if (owned) await engine.close();
+  }
 }
