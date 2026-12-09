@@ -135,6 +135,13 @@ describe("VacancyDetail", () => {
     expect(html).toContain("5 декабря");
   });
 
+  it("keeps the note editor open without a press, with the saved note inside", () => {
+    const html = render({ note: "обещали перезвонить" });
+    expect(html).toContain("<textarea");
+    expect(html).toContain("обещали перезвонить");
+    expect(html).not.toContain("Изменить заметку");
+  });
+
   it("links back to the list and keeps the «ответил» marker visible", () => {
     const html = render({ status: "responded" });
     expect(html).toContain('href="/"');

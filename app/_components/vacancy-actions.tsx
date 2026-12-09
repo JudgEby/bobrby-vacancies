@@ -24,6 +24,12 @@ interface VacancyActionsProps {
   unp: string | null;
   employerListings: number;
   hiddenByEmployer: boolean;
+  /**
+   * `card` puts the note behind a press, to keep the list short; `detail` shows
+   * the editor open from the first render, because that page is where the note
+   * is meant to be written.
+   */
+  variant?: "card" | "detail";
 }
 
 /**
@@ -39,6 +45,7 @@ export function VacancyActions({
   unp,
   employerListings,
   hiddenByEmployer,
+  variant = "card",
 }: VacancyActionsProps) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -48,7 +55,7 @@ export function VacancyActions({
   const savedRef = useRef(saved);
   const [draft, setDraft] = useState(note ?? "");
   const [noteState, setNoteState] = useState<NoteState>("idle");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(variant === "detail");
   const inFlight = useRef(false);
   const queued = useRef<string | null>(null);
 
@@ -165,21 +172,23 @@ export function VacancyActions({
         </button>
       ) : null}
 
-      <button
-        type="button"
-        className="action-button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        {noteLabel}
-      </button>
+      {variant === "detail" ? null : (
+        <button
+          type="button"
+          className="action-button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {noteLabel}
+        </button>
+      )}
 
       {open ? (
         <textarea
           className="note-field"
           aria-label="Заметка к вакансии"
           maxLength={NOTE_MAX_LENGTH}
-          rows={3}
+          rows={variant === "detail" ? 6 : 3}
           value={draft}
           onChange={(event) => {
             setDraft(event.target.value);

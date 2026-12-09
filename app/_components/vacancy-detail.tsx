@@ -145,6 +145,7 @@ export function VacancyDetail({
         unp={vacancy.unp}
         employerListings={vacancy.employerListings}
         hiddenByEmployer={vacancy.hiddenByEmployer}
+        variant="detail"
       />
     </article>
   );
