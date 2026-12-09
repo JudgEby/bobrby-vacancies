@@ -1,0 +1,167 @@
+import type Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { buildListPage, resolveTab, TAB_LABEL, TAB_ORDER } from "../lib/list-page";
+import { hideEmployer, listVacancies, setVacancyState, upsertVacancy } from "../lib/repository";
+import { finishSyncRun, startSyncRun } from "../lib/sync-runs";
+import { makeCard, twoPhones } from "./helpers/card";
+import { createTestDatabase, type TestDatabase } from "./helpers/database";
+
+const NOW = new Date("2026-12-09T12:00:00.000Z");
+const DAY = 24 * 60 * 60 * 1000;
+
+let test: TestDatabase;
+let db: Database.Database;
+const ids: Record<string, number> = {};
+
+function seed(
+  externalId: string,
+  overrides: Parameters<typeof makeCard>[0],
+  seenDaysAgo: number,
+): number {
+  const seen = new Date(NOW.getTime() - seenDaysAgo * DAY);
+  return upsertVacancy(db, makeCard({ externalId, ...overrides }), seen).id;
+}
+
+beforeEach(() => {
+  test = createTestDatabase();
+  db = test.db;
+  ids.fresh = seed(
+    "15_1",
+    { title: "Вакансия 1", publishedAt: "2026-12-09T10:00:00.000Z", contacts: twoPhones },
+    1,
+  );
+  ids.old = seed("15_2", { title: "Вакансия 2", publishedAt: "2026-12-05T10:00:00.000Z" }, 30);
+  ids.favorite = seed("15_3", { title: "Вакансия 3", publishedAt: "2026-12-08T10:00:00.000Z" }, 30);
+  ids.responded = seed("15_4", { title: "Вакансия 4", publishedAt: "2026-12-07T10:00:00.000Z" }, 30);
+  ids.archived = seed("15_5", { title: "Вакансия 5", publishedAt: "2026-12-04T10:00:00.000Z" }, 60);
+  ids.hidden = seed("15_6", { title: "Вакансия 6", publishedAt: "2026-12-03T10:00:00.000Z" }, 30);
+  ids.hiddenEmployer = seed(
+    "15_7",
+    { title: "Вакансия 7", unp: "200000000", publishedAt: "2026-12-02T10:00:00.000Z" },
+    30,
+  );
+
+  setVacancyState(db, ids.favorite, { status: "favorite" });
+  setVacancyState(db, ids.responded, { status: "responded", note: "ждём ответа" });
+  setVacancyState(db, ids.hidden, { status: "hidden" });
+  hideEmployer(db, "200000000", "ООО Скрытое");
+  db.prepare("UPDATE vacancies SET removed_at = ? WHERE id = ?").run(
+    "2026-12-01T00:00:00.000Z",
+    ids.archived,
+  );
+});
+
+afterEach(() => test.close());
+
+describe("resolveTab", () => {
+  it("accepts every tab name", () => {
+    for (const tab of TAB_ORDER) expect(resolveTab(tab)).toBe(tab);
+  });
+
+  it("falls back to the all tab for a missing or unknown value", () => {
+    expect(resolveTab(undefined)).toBe("all");
+    expect(resolveTab("")).toBe("all");
+    expect(resolveTab("bogus")).toBe("all");
+  });
+
+  it("takes the first value when the parameter repeats", () => {
+    expect(resolveTab(["responded", "all"])).toBe("responded");
+  });
+});
+
+describe("buildListPage", () => {
+  it("keeps the six tabs in the design order with Russian labels", () => {
+    expect(buildListPage(db, "all", NOW).tabs.map((tab) => tab.label)).toEqual([
+      TAB_LABEL.all,
+      TAB_LABEL.new,
+      TAB_LABEL.favorite,
+      TAB_LABEL.responded,
+      TAB_LABEL.archived,
+      TAB_LABEL.hidden,
+    ]);
+    expect(buildListPage(db, "all", NOW).tabs.map((tab) => tab.label)).toEqual([
+      "Все",
+      "Новые",
+      "Избранное",
+      "Ответил",
+      "Архивные",
+      "Скрытые",
+    ]);
+  });
+
+  it("counts exactly what each tab lists", () => {
+    const page = buildListPage(db, "all", NOW);
+    expect(page.tabs).toHaveLength(6);
+    for (const tab of page.tabs) {
+      expect(tab.count).toBe(listVacancies(db, tab.tab, NOW).length);
+    }
+  });
+
+  it("returns the rows of the requested tab", () => {
+    const page = buildListPage(db, "responded", NOW);
+    expect(page.tab).toBe("responded");
+    expect(page.vacancies.map((row) => row.title)).toEqual(["Вакансия 4"]);
+  });
+
+  it("falls back to the all tab for an unknown value and still shows data", () => {
+    const page = buildListPage(db, "bogus", NOW);
+    expect(page.tab).toBe("all");
+    expect(page.vacancies.length).toBeGreaterThan(0);
+  });
+
+  it("reports how many vacancies are live in the database", () => {
+    const page = buildListPage(db, "archived", NOW);
+    expect(page.total).toBe(listVacancies(db, "all", NOW).length);
+  });
+
+  it("has no sync information before the first run", () => {
+    const page = buildListPage(db, "all", NOW);
+    expect(page.lastCompletedAt).toBeNull();
+    expect(page.currentRun).toBeNull();
+    expect(page.failure).toBeNull();
+  });
+
+  it("reports the last completed run, a running crawl and a failure", () => {
+    const doneAt = new Date(NOW.getTime() - 3_500_000);
+    const done = startSyncRun(db, null, new Date(NOW.getTime() - 3_600_000));
+    finishSyncRun(db, done.id, "ok", undefined, doneAt);
+
+    let page = buildListPage(db, "all", NOW);
+    expect(page.lastCompletedAt).toBe(doneAt.toISOString());
+    expect(page.currentRun).toBeNull();
+    expect(page.failure).toBeNull();
+
+    const failedAt = new Date(NOW.getTime() - 500_000);
+    const failed = startSyncRun(db, null, new Date(NOW.getTime() - 600_000));
+    finishSyncRun(db, failed.id, "failed", { error: "page 3: 502" }, failedAt);
+
+    page = buildListPage(db, "all", NOW);
+    expect(page.failure).toEqual({ finishedAt: failedAt.toISOString(), error: "page 3: 502" });
+    expect(page.lastCompletedAt).toBe(doneAt.toISOString());
+
+    startSyncRun(db, null, new Date(NOW.getTime() - 60_000));
+    page = buildListPage(db, "all", NOW);
+    expect(page.currentRun?.status).toBe("running");
+  });
+
+  it("treats a partial run as a completed one", () => {
+    const doneAt = new Date(NOW.getTime() - 1_000);
+    const run = startSyncRun(db, null, new Date(NOW.getTime() - 2_000));
+    finishSyncRun(db, run.id, "partial", undefined, doneAt);
+    expect(buildListPage(db, "all", NOW).lastCompletedAt).toBe(doneAt.toISOString());
+  });
+
+  it("returns an empty page for an empty database", () => {
+    const empty = createTestDatabase();
+    try {
+      const page = buildListPage(empty.db, "all", NOW);
+      expect(page.vacancies).toEqual([]);
+      expect(page.total).toBe(0);
+      expect(page.tabs.every((tab) => tab.count === 0)).toBe(true);
+      expect(page.lastCompletedAt).toBeNull();
+    } finally {
+      empty.close();
+    }
+  });
+});

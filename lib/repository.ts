@@ -438,6 +438,29 @@ export function listVacancies(
   return rows.map((row) => toSummary(row, contacts.get(row.id) ?? [], newestFirstSeen));
 }
 
+/**
+ * How many rows a tab holds, by the same `WHERE` its list uses. The counters in
+ * the header and the lists on the screen can therefore never disagree.
+ */
+export function countVacancies(
+  db: Database.Database,
+  tab: VacancyTab,
+  now: Date = new Date(),
+): number {
+  const params: unknown[] = [];
+  if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS count
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE ${TAB_PREDICATE[tab]}`,
+    )
+    .get(...params) as { count: number };
+  return row.count;
+}
+
 /** One vacancy with everything it carries, for the detail page and the marks. */
 export function getVacancy(
   db: Database.Database,

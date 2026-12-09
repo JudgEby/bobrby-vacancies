@@ -201,3 +201,19 @@ export function getLastSyncRun(db: Database.Database): SyncRun | null {
     .get() as SyncRunDbRow | undefined;
   return row === undefined ? null : toSyncRun(row);
 }
+
+/**
+ * The newest run that read the site, whether completely (`ok`) or with failed
+ * pages (`partial`): the header shows its finish time as «сверено», because a
+ * partial pass still refreshed most of the list.
+ */
+export function getLastCompletedSyncRun(db: Database.Database): SyncRun | null {
+  const row = db
+    .prepare(
+      `SELECT ${RUN_COLUMNS} FROM sync_runs WHERE status IN ('ok', 'partial')
+       ORDER BY started_at DESC, id DESC LIMIT 1`,
+    )
+    .get() as SyncRunDbRow | undefined;
+  return row === undefined ? null : toSyncRun(row);
+}
+
