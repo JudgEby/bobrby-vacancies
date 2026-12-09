@@ -111,3 +111,16 @@ describe("runSync: retries", () => {
     expect(server.requests.filter((request) => request.page === 3)).toHaveLength(4);
   });
 });
+
+describe("runSync: coverage", () => {
+  it("refuses to archive when the crawl covered less than 90% of the counter", async () => {
+    server = await startSiteServer({ totalCount: 5000 });
+
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+
+    expect(result.status).toBe("partial");
+    expect(result.error).toContain("90%");
+    expect(result.archived).toBe(0);
+    expect(countVacancies()).toBe(949);
+  });
+});

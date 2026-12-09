@@ -14,6 +14,9 @@ export const PAGE_DELAY_MS = 1200;
 /** Attempts after the first, and how long to wait before each. */
 export const RETRY_DELAYS_MS = [2000, 5000, 10000];
 
+/** A complete pass must collect this share of the counter on page 1. */
+export const MIN_COVERAGE_RATIO = 0.9;
+
 /** A single page must answer within this time, or it counts as a failure. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -111,11 +114,12 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
     baseUrl,
     startedAt,
   );
+  const totalCount = firstPage.totalCount;
   const pagesTotal = firstPage.lastPage;
   let pagesDone = 1;
   for (const card of firstPage.cards) cards.set(card.externalId, card);
   updateSyncRun(db, run.id, { pagesTotal, pagesDone, found: cards.size }, now());
-  log(`page 1/${pagesTotal}: ${cards.size} vacancies, counter ${firstPage.totalCount}`);
+  log(`page 1/${pagesTotal}: ${cards.size} vacancies, counter ${totalCount}`);
 
   for (let page = 2; page <= pagesTotal; page += 1) {
     await sleep(PAGE_DELAY_MS);
@@ -135,10 +139,20 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
     log(`page ${page}/${pagesTotal}: ${cards.size} vacancies`);
   }
 
-  // A page that never answered leaves a hole in the section: the run is
-  // `partial` and nothing is archived, so the hole never looks like a removal.
-  const status: "ok" | "partial" = failedPages.length > 0 ? "partial" : "ok";
-  const error = failedPages.length > 0 ? `page ${failedPages.join(", ")} failed` : null;
+  // A page that never answered leaves a hole in the section, and a crawl that
+  // collected well under the counter covers an empty section: both are
+  // `partial`, and nothing is archived, so a hole never looks like a removal.
+  let status: "ok" | "partial" = "ok";
+  let error: string | null = null;
+  if (failedPages.length > 0) {
+    status = "partial";
+    error = `page ${failedPages.join(", ")} failed`;
+  } else if (cards.size < MIN_COVERAGE_RATIO * totalCount) {
+    status = "partial";
+    error =
+      `collected ${cards.size} of ${totalCount} vacancies, ` +
+      `below ${MIN_COVERAGE_RATIO * 100}% of the counter`;
+  }
 
   let inserted = 0;
   let updated = 0;
