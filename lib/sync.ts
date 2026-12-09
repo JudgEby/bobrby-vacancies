@@ -30,6 +30,8 @@ export interface SyncDeps {
   now?: () => Date;
   pid?: number | null;
   log?: (line: string) => void;
+  /** How long one request may take before it counts as failed. */
+  timeoutMs?: number;
 }
 
 /** What one crawl ended as, mirroring its `sync_runs` row. */
@@ -50,10 +52,10 @@ function pageUrlOf(baseUrl: string, page: number): string {
 }
 
 /** The real fetcher: one page, a browser user agent, a hard timeout. */
-async function fetchPageFromSite(url: string): Promise<string> {
+async function fetchPageFromSite(url: string, timeoutMs: number): Promise<string> {
   const response = await fetch(url, {
     headers: { "user-agent": USER_AGENT },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
   return response.text();
@@ -97,7 +99,8 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
   const now = deps.now ?? ((): Date => new Date());
   const sleep =
     deps.sleep ?? ((ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)));
-  const fetchPage = deps.fetchPage ?? fetchPageFromSite;
+  const timeoutMs = deps.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const fetchPage = deps.fetchPage ?? ((url: string) => fetchPageFromSite(url, timeoutMs));
   const log = deps.log ?? ((): void => {});
   const baseUrl = deps.baseUrl ?? DEFAULT_BASE_URL;
   const pid = deps.pid === undefined ? process.pid : deps.pid;
@@ -129,6 +132,8 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
   let totalCount = 0;
   let pagesTotal: number | null = null;
   let pagesDone = 0;
+  // The page being read right now: a fatal error names it, not a counter.
+  let currentPage = 1;
 
   try {
     const firstPage = parseListingPage(
@@ -144,6 +149,7 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
     log(`page 1/${pagesTotal}: ${cards.size} vacancies, counter ${totalCount}`);
 
     for (let page = 2; page <= pagesTotal; page += 1) {
+      currentPage = page;
       await sleep(PAGE_DELAY_MS);
       let html: string | null = null;
       try {
@@ -165,7 +171,7 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    const message = `page ${pagesDone + 1}: ${reason}`;
+    const message = `page ${currentPage}: ${reason}`;
     finishSyncRun(db, run.id, "failed", { pagesDone, found: cards.size, error: message }, now());
     log(`sync run ${run.id} failed: ${message}`);
     return {
@@ -199,17 +205,39 @@ export async function runSync(db: Database.Database, deps: SyncDeps = {}): Promi
   let inserted = 0;
   let updated = 0;
   let archived = 0;
-  const write = db.transaction(() => {
-    for (const card of cards.values()) {
-      const result = upsertVacancy(db, card, now());
-      if (result.inserted) inserted += 1;
-      else updated += 1;
-    }
-    // Only a complete pass may archive: a partial one saw a subset of the
-    // section, so an absent vacancy proves nothing.
-    if (status === "ok") archived = archiveMissing(db, startedAt, now());
-  });
-  write();
+
+  // The write is one transaction: a failure rolls it back whole. The run is
+  // still closed `failed`, or the lock would block every sync until the 30
+  // minute stale takeover.
+  try {
+    const write = db.transaction(() => {
+      for (const card of cards.values()) {
+        const result = upsertVacancy(db, card, now());
+        if (result.inserted) inserted += 1;
+        else updated += 1;
+      }
+      // Only a complete pass may archive: a partial one saw a subset of the
+      // section, so an absent vacancy proves nothing.
+      if (status === "ok") archived = archiveMissing(db, startedAt, now());
+    });
+    write();
+  } catch (writeError) {
+    const reason = writeError instanceof Error ? writeError.message : String(writeError);
+    const message = `could not write the crawl: ${reason}`;
+    finishSyncRun(db, run.id, "failed", { pagesDone, found: cards.size, error: message }, now());
+    log(`sync run ${run.id} failed: ${message}`);
+    return {
+      status: "failed",
+      runId: run.id,
+      pagesTotal,
+      pagesDone,
+      found: cards.size,
+      inserted: 0,
+      updated: 0,
+      archived: 0,
+      error: message,
+    };
+  }
 
   finishSyncRun(
     db,

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { upsertVacancy } from "../lib/repository";
 import { runSync } from "../lib/sync";
-import { getLastSyncRun, startSyncRun } from "../lib/sync-runs";
+import { getCurrentSyncRun, getLastSyncRun, startSyncRun } from "../lib/sync-runs";
 import { makeCard } from "./helpers/card";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 import { startSiteServer, type SiteServer } from "./helpers/site-server";
@@ -172,5 +172,93 @@ describe("runSync: the lock and the archive", () => {
       .prepare("SELECT removed_at FROM vacancies WHERE external_id = '15_999999'")
       .get() as { removed_at: string | null };
     expect(row.removed_at).toBe(NOW.toISOString());
+  });
+});
+
+/** A handle whose vacancy inserts fail, standing in for a disk or SQLITE_BUSY error. */
+function dbThatFailsWrites(): Database.Database {
+  return new Proxy(db, {
+    get(target, property) {
+      const value = Reflect.get(target, property, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        if (property === "prepare" && String(args[0]).includes("INSERT INTO vacancies")) {
+          throw new Error("disk I/O error");
+        }
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  }) as Database.Database;
+}
+
+describe("runSync: the findings of the final review", () => {
+  it("fails when page 1 never answers, since the shape of the section is unknown", async () => {
+    server = await startSiteServer({ failures: { 1: Infinity } });
+
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("page 1");
+    expect(result.pagesTotal).toBeNull();
+    expect(countVacancies()).toBe(0);
+  });
+
+  it("counts a vacancy once when the site serves the same page twice", async () => {
+    server = await startSiteServer();
+    const baseUrl = server.url;
+    const fetchPage = async (url: string): Promise<string> => {
+      const target = url.includes("page=3") ? url.replace("page=3", "page=2") : url;
+      return (await fetch(target)).text();
+    };
+
+    const result = await runSync(db, { baseUrl, fetchPage, sleep: noDelay, now: () => NOW });
+
+    expect(result.status).toBe("ok");
+    expect(result.found).toBe(899);
+    expect(result.inserted).toBe(899);
+    expect(countVacancies()).toBe(899);
+  });
+
+  it("names the page whose markup broke, not a page that was merely lost", async () => {
+    server = await startSiteServer({
+      failures: { 2: Infinity },
+      overrides: { 3: "<html><body>captcha</body></html>" },
+    });
+
+    const result = await runSync(db, { baseUrl: server.url, sleep: noDelay, now: () => NOW });
+
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("page 3");
+  });
+
+  it("closes the run failed when the write itself breaks, so no lock is left behind", async () => {
+    server = await startSiteServer();
+
+    const result = await runSync(dbThatFailsWrites(), {
+      baseUrl: server.url,
+      sleep: noDelay,
+      now: () => NOW,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("disk I/O error");
+    expect(getLastSyncRun(db)?.status).toBe("failed");
+    expect(getCurrentSyncRun(db)).toBeNull();
+    expect(countVacancies()).toBe(0);
+  });
+
+  it("gives up on a page that accepts the request but never answers", async () => {
+    server = await startSiteServer({ hangs: { 2: true } });
+
+    const result = await runSync(db, {
+      baseUrl: server.url,
+      sleep: noDelay,
+      now: () => NOW,
+      timeoutMs: 100,
+    });
+
+    expect(result.status).toBe("partial");
+    expect(result.error).toContain("page 2");
+    expect(result.pagesDone).toBe(18);
   });
 });

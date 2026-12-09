@@ -15,6 +15,8 @@ export interface SiteServerOptions {
   failures?: Record<number, number>;
   /** Page number → raw HTML served instead of the fixture. */
   overrides?: Record<number, string>;
+  /** Page number → accept the request and never answer it. */
+  hangs?: Record<number, boolean>;
 }
 
 export interface SiteServer {
@@ -69,6 +71,9 @@ export async function startSiteServer(options: SiteServerOptions = {}): Promise<
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const page = Number.parseInt(url.searchParams.get("page") ?? "1", 10);
     requests.push({ page });
+
+    // A page that holds the socket open forever: the crawler must time out.
+    if (options.hangs?.[page]) return;
 
     const left = remainingFailures[page] ?? 0;
     if (left > 0) {
