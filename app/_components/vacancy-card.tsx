@@ -2,6 +2,7 @@ import { formatPublished } from "@/lib/format";
 import type { VacancyContactRow, VacancySummary } from "@/lib/repository";
 
 import { CopyButton } from "./copy-button";
+import { VacancyActions } from "./vacancy-actions";
 
 /** Longer than this is clamped with a toggle; shorter text is always shown whole. */
 const EXPAND_THRESHOLD = 220;
@@ -68,15 +69,15 @@ function Contact({ contact }: { contact: VacancyContactRow }) {
 
 /**
  * One vacancy as the list shows it: everything the site printed, plus the
- * owner's mark when there is one. No actions here — marks and notes arrive with
- * the `/api/state` route in the next phase, and a button that does nothing is
- * worse than no button.
+ * owner's mark when there is one. The marks, the employer hide and the note are
+ * the `VacancyActions` island; everything else here is server-rendered text.
  */
 export function VacancyCard({ vacancy, now }: { vacancy: VacancySummary; now: Date }) {
   const meta = [vacancy.company, vacancy.city, formatPublished(vacancy.publishedAt, now)].filter(
     (part): part is string => part !== null && part !== "",
   );
-  const hasBadges = vacancy.isVip || vacancy.isNew;
+  const mark = vacancy.status === "favorite" ? "в избранном" : vacancy.status === "responded" ? "ответил" : null;
+  const hasBadges = vacancy.isVip || vacancy.isNew || mark !== null;
 
   return (
     <article className="card">
@@ -84,6 +85,7 @@ export function VacancyCard({ vacancy, now }: { vacancy: VacancySummary; now: Da
         <p className="card-badges">
           {vacancy.isVip ? <span className="badge badge-vip">VIP</span> : null}
           {vacancy.isNew ? <span className="badge badge-new">новое</span> : null}
+          {mark !== null ? <span className="badge badge-mark">{mark}</span> : null}
         </p>
       ) : null}
 
@@ -119,6 +121,15 @@ export function VacancyCard({ vacancy, now }: { vacancy: VacancySummary; now: Da
       {vacancy.descriptionText.trim() !== "" ? (
         <Description text={vacancy.descriptionText} />
       ) : null}
+
+      <VacancyActions
+        vacancyId={vacancy.id}
+        status={vacancy.status}
+        note={vacancy.note}
+        unp={vacancy.unp}
+        employerListings={vacancy.employerListings}
+        hiddenByEmployer={vacancy.hiddenByEmployer}
+      />
     </article>
   );
 }

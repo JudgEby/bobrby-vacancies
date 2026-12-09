@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 import { VacancyCard } from "../app/_components/vacancy-card";
 import type { VacancyContactRow, VacancySummary } from "../lib/repository";
@@ -108,5 +110,48 @@ describe("VacancyCard", () => {
     const html = render({ isVip: true, isNew: true });
     expect(html).toContain("VIP");
     expect(html).toContain("новое");
+  });
+
+  it("renders the status actions and the employer action", () => {
+    const html = render();
+    expect(html).toContain("В избранное");
+    expect(html).toContain("Ответил");
+    expect(html).toContain("Не интересно");
+    expect(html).toContain("Скрыть работодателя (1)");
+  });
+
+  it("marks the current status as pressed and shows it as a badge", () => {
+    const html = render({ status: "favorite" });
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain("в избранном");
+  });
+
+  it("offers «Вернуть» instead of «Не интересно» for a hidden vacancy", () => {
+    const html = render({ status: "hidden" });
+    expect(html).toContain("Вернуть");
+    expect(html).not.toContain("Не интересно");
+  });
+
+  it("offers «Вернуть работодателя» for a vacancy hidden through its employer", () => {
+    const html = render({ hiddenByEmployer: true, employerListings: 0 });
+    expect(html).toContain("Вернуть работодателя");
+    expect(html).not.toContain("Скрыть работодателя");
+  });
+
+  it("renders no employer action for a vacancy without UNP", () => {
+    const html = render({ unp: null, employerListings: 0 });
+    expect(html).not.toContain("Скрыть работодателя");
+    expect(html).not.toContain("Вернуть работодателя");
+  });
+
+  it("shows the saved note and the note toggle, but no textarea yet", () => {
+    const html = render({ note: "обещали перезвонить" });
+    expect(html).toContain("Заметка: обещали перезвонить");
+    expect(html).toContain("Изменить заметку");
+    expect(html).not.toContain("<textarea");
+  });
+
+  it("renders the «ответил» badge on the card", () => {
+    expect(render({ status: "responded" })).toContain("ответил");
   });
 });

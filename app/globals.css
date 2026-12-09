@@ -188,6 +188,88 @@ h1 {
   background: var(--accent);
 }
 
+/* A mark is the owner's own note on the card, not the site's label: no uppercase. */
+.badge-mark {
+  background: var(--muted);
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+/* The action row keeps the card's own type; only the note field wraps. */
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.15rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+}
+
+.card-actions button {
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.card-actions button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.card-actions .action-button.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.card-actions button:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.card-actions .employer-action {
+  color: var(--muted);
+}
+
+.card-actions .employer-action:hover:not(:disabled) {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.note-field {
+  flex-basis: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  resize: vertical;
+}
+
+.action-status {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.action-error {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0.35rem 0.55rem;
+  background: var(--warn-soft);
+  border-radius: 5px;
+  color: var(--warn);
+  font-size: 0.8rem;
+}
+
 .card-title {
   font-family: var(--display);
   font-size: 1.1rem;
