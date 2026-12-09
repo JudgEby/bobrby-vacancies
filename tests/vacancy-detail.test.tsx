@@ -142,6 +142,12 @@ describe("VacancyDetail", () => {
     expect(html).not.toContain("Изменить заметку");
   });
 
+  it("renders the company as plain text when the card carried a link but no name", () => {
+    const html = render({ company: null, companyUrl: "https://bobr.by/company/100000000" });
+    expect(html).not.toContain('href="https://bobr.by/company/100000000"');
+    expect(html).toContain("Бобруйск");
+  });
+
   it("links back to the list and keeps the «ответил» marker visible", () => {
     const html = render({ status: "responded" });
     expect(html).toContain('href="/"');

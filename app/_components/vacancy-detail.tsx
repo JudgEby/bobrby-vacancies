@@ -94,7 +94,7 @@ export function VacancyDetail({
 
         {meta.length === 0 ? null : (
           <p className="detail-meta">
-            {vacancy.companyUrl === null ? (
+            {vacancy.companyUrl === null || vacancy.company === null ? (
               meta.join(" · ")
             ) : (
               <>
