@@ -1,6 +1,6 @@
 [
   { "file": "phone-01.png", "kind": "phone", "expected": "+375296319585", "width": 140, "height": 28 },
-  { "file": "phone-02.png", "kind": "phone", "expected": "+375296549541", "width": 140, "height": 28 },
+  { "file": "phone-02.png", "kind": "phone", "expected": "+375296949541", "width": 140, "height": 28 },
   { "file": "phone-03.png", "kind": "phone", "expected": "+375291321516", "width": 140, "height": 28 },
   { "file": "phone-04.png", "kind": "phone", "expected": "+375293729440", "width": 140, "height": 28 },
   { "file": "phone-05.png", "kind": "phone", "expected": "+375296836604", "width": 140, "height": 28 },

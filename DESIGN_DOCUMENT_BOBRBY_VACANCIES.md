@@ -446,9 +446,10 @@ nothing rather than an empty block.
   (`@tesseract.js-data/eng` package or a `langPath` pointing to a local file).
   **Decided in Phase 4:** `sharp`, and the `@tesseract.js-data/eng` package
   (`langPath` points into `node_modules`). The preprocessing recipe was measured
-  rather than assumed: x4 nearest-neighbour upscale, greyscale, normalise, no
-  threshold, `4.0.0_best_int` model, single-line segmentation — 10 of 10
-  reference images read exactly (see `docs/architecture/sync-pipeline.md`).
+  rather than assumed: x4 nearest-neighbour upscale, greyscale, normalise,
+  median filter, no threshold, `4.0.0_best_int` model, single-line segmentation
+  — 10 of 10 reference images read exactly and every live contact validated
+  (see `docs/architecture/sync-pipeline.md`).
 - Migration strategy for the schema: one `schema.sql` applied on boot with
   `CREATE TABLE IF NOT EXISTS` is enough for this project.
 - Tests: the plan must cover at least the parser against the two saved pages,

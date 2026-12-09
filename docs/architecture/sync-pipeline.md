@@ -101,13 +101,18 @@ hash and no new column was needed.
 5. **Report.** `ocr_done` and `ocr_total` go onto the run row, updated every 25
    images so the lock heartbeat stays fresh through a long first pass.
 
-Preprocessing and engine recipe: x4 nearest-neighbour upscale, greyscale,
-`normalise()`, **no threshold** (it destroys thin e-mail glyphs), the
-`4.0.0_best_int` English model from the local `@tesseract.js-data/eng` package,
-PSM 7 (single line) and a per-kind character whitelist. They were measured
-against ten reference images: 10/10 exact; the alternatives scored 5/10 and
-0/10. `OCR_ENGINE` in `lib/ocr.ts` is the cache key and names the engine version,
-the model and the recipe, so changing any of them invalidates the whole cache.
+Preprocessing and engine recipe: a `median(3)` filter on the source pixels
+(`sharp` runs it before the upscale and the order of the calls does not change
+that), x4 nearest-neighbour upscale, greyscale, `normalise()`, **no threshold**
+(it destroys thin e-mail glyphs), the `4.0.0_best_int` English model from the
+local `@tesseract.js-data/eng` package, PSM 7 (single line) and a per-kind
+character whitelist. The recipe was measured, not assumed: on ten reference
+images the threshold variants scored 5/10 and 0/10 while this one scores 10/10,
+and without the median filter the engine splits a `9` and reads eight digits
+where the image holds seven — that cost twelve phones on the live corpus
+(827/839 valid with the filter missing, 839/839 with it). `OCR_ENGINE` in
+`lib/ocr.ts` is the cache key and names the engine version, the model and the
+recipe, so changing any of them invalidates the whole cache.
 
 An OCR failure never changes the run status: the cards are already written. The
 reason lands in the run's `error` column (`ocr: …`), one unreadable image is
