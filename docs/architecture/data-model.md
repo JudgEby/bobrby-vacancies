@@ -1,12 +1,15 @@
 # Data model
 
-Covers: `data/app.db`, the SQLite schema and its invariants (no schema code
-exists yet — the DDL below is the agreed target).
+Covers: `data/app.db`, the SQLite schema and its invariants: the DDL lives in
+`lib/schema.ts`, the opener in `lib/db.ts`, the queries in `lib/repository.ts`
+and `lib/sync-runs.ts`.
 Read when: adding a field, writing a query, changing how marks or archive state
 are stored, or wondering why owner data lives in a separate table.
 
-Status: `Planned (not implemented)`. The database is created by the schema
-module on first start; `data/` is git-ignored except `data/.gitkeep`.
+Status: implemented (Phase 2). `lib/db.ts` opens the file, sets WAL and foreign
+keys and applies the DDL on every open; `app/instrumentation.ts` opens it when
+the server boots, so a missing `data/app.db` is recreated at startup. `data/` is
+git-ignored except `data/.gitkeep`.
 
 ## Tables
 

@@ -6,8 +6,10 @@ addresses that the site draws as images, and keeps the owner's marks: favourite,
 answered with a note, not interesting. Next.js (App Router, TypeScript) serves
 the UI; a detached Node process does the crawl; nothing leaves the machine.
 
-Status: **Phase 1 done** — the card parser (`lib/parser.ts`) is implemented and
-covered by `npm test`; everything else is still planned. The approved design is
+Status: **Phase 2 done** — the card parser (`lib/parser.ts`), the SQLite schema
+(`lib/schema.ts`), the database opener (`lib/db.ts`) and the repositories
+(`lib/repository.ts`, `lib/sync-runs.ts`) are implemented and covered by
+`npm test`; the crawl and the screens are still planned. The approved design is
 `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is described in
 `docs/architecture/`. Next phase: `docs/ROADMAP.md`.
 
@@ -38,19 +40,20 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run dev` | start the app on http://localhost:3000 |
 | `npm run build` | production build (also type-checks the app) |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | `vitest run`: the card parser and its fixtures |
+| `npm test` | `vitest run`: the parser, the database and the repositories |
 | `npm run start` | serve a finished build |
 
-There is no application test suite yet: `npm test` runs the card parser tests in
-`tests/`.
+Every test builds its own SQLite file in a temporary directory: `npm test` never
+touches `data/app.db`.
 
 ## Structure
 
 | Path | Contents |
 |---|---|
 | `app/` | Next.js App Router: layouts, pages, route handlers |
-| `lib/` | shared code: `parser.ts`, `types.ts` (database and OCR modules are still planned) |
-| `tests/` | `vitest` tests and the frozen pages in `fixtures/` |
+| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies and marks), `sync-runs.ts` (runs and the lock); OCR is still planned |
+| `instrumentation.ts` | opens the database when the Next.js server boots |
+| `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
 | `docs/architecture/` | what the code does, one topic per file |
 | `docs/ROADMAP.md` | the build order: one phase per session, with acceptance checks |
 | `data/` | the SQLite file and caches, git-ignored except `.gitkeep` |
@@ -105,9 +108,10 @@ committed.
 | Task | Read in docs/architecture/ | Start in code | Verify with |
 |---|---|---|---|
 | parse a card field, or the site markup changed | `overview.md` §3, `parser.md` | `lib/parser.ts`, `tests/fixtures/` | `npm test`, then `npm run typecheck` |
-| change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `scripts/sync.mjs`, `app/api/sync/` (planned) | a run with one page failing stays `partial` and archives nothing |
+| change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `lib/sync-runs.ts`, `lib/repository.ts` (`archiveMissing`), `scripts/sync.ts` (planned) | `npm test` (sync-runs and archival tests) |
 | change OCR or contact validation | `sync-pipeline.md` | OCR module (planned) | OCR tests, `npm run typecheck` |
-| change a database field, table or index | `data-model.md` | schema module (planned) | `npm run build`, a fresh database is created and an old one keeps its data |
+| change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
+| change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` (`listVacancies`, `getVacancy`) | `npm test` (vacancy-tabs tests) |
 | change a tab, a card or a screen | `ui-and-api.md` | `app/page.tsx`, `app/vacancy/` (planned) | `npm run build`, check in the browser |
 | add or change a request between page and database | `ui-and-api.md` | `app/api/` (planned) | the route rejects a bad body with 400, `npm run typecheck` |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |

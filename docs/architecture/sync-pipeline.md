@@ -5,7 +5,8 @@ the progress polling the list page does (nothing exists yet).
 Read when: changing the crawl, the archiving rule, the run lock, the OCR pass,
 or asking why a sync finished as `partial`.
 
-Status: `Planned (not implemented)`.
+Status: `Planned (not implemented)` for the crawl itself; the tables it needs —
+`sync_runs` and the run lock — exist in `lib/sync-runs.ts`.
 
 ## Why a separate process
 
@@ -18,10 +19,12 @@ channel back is the `sync_runs` table.
 
 ## One run, step by step
 
-1. **Take the lock.** Insert a `sync_runs` row with `status='running'` and the
-   current `pid`. If a `running` row exists and its process is alive
-   (`process.kill(pid, 0)`), refuse with a clear message. If the process is gone
-   and the row is older than 30 minutes, mark it `failed` and take over.
+1. **Take the lock.** `startSyncRun` in `lib/sync-runs.ts` inserts a `sync_runs`
+   row with `status='running'` and the current `pid`. If a `running` row exists
+   and its process is alive (`process.kill(pid, 0)`), it refuses with
+   `SyncLockedError`. If the process is gone and the row is older than
+   `STALE_LOCK_MINUTES` (30), the row is marked `failed` and the new run takes
+   over.
 2. **Read the shape of the section.** Fetch page 1; read the expected total from
    `span.page_listing_counter` and the expected page count from the last
    `.std__pagination_item[data-page]`. Record both in the run row.

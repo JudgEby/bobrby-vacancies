@@ -48,7 +48,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 2 — Database and repositories
 
-- [ ] **Goal:** the SQLite file with the agreed schema, and the functions the
+- [x] **Goal:** the SQLite file with the agreed schema, and the functions the
   rest of the app uses to read and write it.
 - **Build:**
   - `better-sqlite3`; `lib/db.ts` opens `data/app.db` (path overridable by an
