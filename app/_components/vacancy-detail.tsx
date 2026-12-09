@@ -8,7 +8,7 @@ import { VacancyActions } from "./vacancy-actions";
 /** A phone is dialled, an e-mail is written: both become links the OS understands. */
 function contactHref(contact: DetailPageContact, text: string): string {
   if (contact.kind === "phone") return `tel:${text.replace(/[^\d+]/g, "")}`;
-  return `mailto:${text}`;
+  return `mailto:${encodeURI(text)}`;
 }
 
 function DetailContact({ contact }: { contact: DetailPageContact }) {
@@ -48,10 +48,13 @@ export function VacancyDetail({
   vacancy,
   contacts,
   now,
+  backHref = "/",
 }: {
   vacancy: VacancyDetailRow;
   contacts: DetailPageContact[];
   now: Date;
+  /** The list tab the card was opened from, so «назад» lands where the owner was. */
+  backHref?: string;
 }) {
   const meta = [vacancy.company, vacancy.city].filter(
     (part): part is string => part !== null && part !== "",
@@ -60,6 +63,7 @@ export function VacancyDetail({
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
+  const hasPicture = contacts.some((contact) => contact.imageUrl !== null);
   const mark =
     vacancy.status === "favorite"
       ? "в избранном"
@@ -70,7 +74,7 @@ export function VacancyDetail({
   return (
     <article className="detail">
       <p className="detail-back">
-        <a href="/">← ко всем вакансиям</a>
+        <a href={backHref}>← ко всем вакансиям</a>
       </p>
 
       {vacancy.removedAt === null ? null : (
@@ -125,7 +129,8 @@ export function VacancyDetail({
             ))}
           </ul>
           <p className="card-caption">
-            распознано автоматически — рядом показана картинка с сайта, сверьте цифры.
+            распознано автоматически
+            {hasPicture ? " — рядом показана картинка с сайта, сверьте цифры." : "."}
           </p>
         </section>
       )}

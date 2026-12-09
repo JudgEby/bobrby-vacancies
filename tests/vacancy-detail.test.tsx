@@ -57,9 +57,10 @@ function vacancy(overrides: Partial<VacancyDetailRow> = {}): VacancyDetailRow {
 function render(
   overrides: Partial<VacancyDetailRow> = {},
   contacts: DetailPageContact[] = [],
+  backHref = "/",
 ): string {
   return renderToStaticMarkup(
-    <VacancyDetail vacancy={vacancy(overrides)} contacts={contacts} now={NOW} />,
+    <VacancyDetail vacancy={vacancy(overrides)} contacts={contacts} now={NOW} backHref={backHref} />,
   );
 }
 
@@ -105,6 +106,19 @@ describe("VacancyDetail", () => {
     expect(html).toContain('alt="телефон"');
     expect(html.match(/class="copy-button"/g)).toHaveLength(2);
     expect(html).toContain("распознано автоматически");
+  });
+
+  it("does not promise a picture when no contact has one", () => {
+    const html = render({}, [contact({ imageUrl: null })]);
+    expect(html).toContain("распознано автоматически");
+    expect(html).not.toContain("показана картинка");
+  });
+
+  it("escapes a doubtful e-mail into a usable mailto address", () => {
+    const html = render({}, [
+      contact({ kind: "email", value: "hr @example.by", valueRaw: "hr @example.by", valid: false }),
+    ]);
+    expect(html).toContain('href="mailto:hr%20@example.by"');
   });
 
   it("shows no image element for a contact without stored bytes", () => {
@@ -153,5 +167,10 @@ describe("VacancyDetail", () => {
     expect(html).toContain('href="/"');
     expect(html).toContain("ко всем вакансиям");
     expect(html).toContain("ответил");
+  });
+
+  it("returns to the tab the card was opened from", () => {
+    const html = render({}, [], "/?tab=favorite");
+    expect(html).toContain('href="/?tab=favorite"');
   });
 });

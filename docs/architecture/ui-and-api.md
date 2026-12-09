@@ -104,12 +104,19 @@ Each contact comes back as `DetailPageContact` — the `VacancyContactRow` plus
 (link to the company page) · city, the publication date · contact name, the
 salary, the contacts block, the whole description and the actions.
 
+The card on the list links to `/vacancy/<id>?from=<tab>` (no `?from=` for
+«Все»), and the page turns that value through the list's own `resolveTab` into
+`backHref`, so «← ко всем вакансиям» returns to the tab the card was opened
+from; an unknown or repeated value falls back to «Все».
+
 - Contacts are the same list as on a card — every phone and e-mail as a
   `tel:`/`mailto:` link with its own copy button — plus the picture the site
   drew (`img.detail-image`, `alt` naming the kind) under a contact whose bytes
-  are in `contact_images`. The caption says «распознано автоматически — рядом
-  показана картинка с сайта, сверьте цифры», and an invalid one keeps
-  «распознано приблизительно».
+  are in `contact_images`. The caption says «распознано автоматически» and adds
+  «рядом показана картинка с сайта, сверьте цифры» only when at least one
+  picture is actually on the screen; an invalid contact keeps «распознано
+  приблизительно». An e-mail goes into `mailto:` through `encodeURI`, so a
+  doubtful OCR reading with a space still opens a usable draft.
 - The description is `descriptionText` split on its line breaks into
   paragraphs, shown whole: no `<details>`, no clamp. The site's
   `description_html` is never injected as markup.

@@ -80,7 +80,7 @@ export default async function HomePage({
       ) : (
         <section className="cards" aria-label="Вакансии">
           {page.vacancies.map((vacancy) => (
-            <VacancyCard key={vacancy.id} vacancy={vacancy} now={now} />
+            <VacancyCard key={vacancy.id} vacancy={vacancy} now={now} tab={page.tab} />
           ))}
         </section>
       )}

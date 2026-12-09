@@ -457,6 +457,7 @@ h1 {
   color: var(--muted);
 }
 
+.empty h1,
 .empty h2 {
   font-family: var(--display);
   color: var(--ink);

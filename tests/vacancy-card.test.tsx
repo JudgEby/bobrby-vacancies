@@ -48,8 +48,8 @@ function vacancy(overrides: Partial<VacancySummary> = {}): VacancySummary {
   };
 }
 
-function render(overrides: Partial<VacancySummary> = {}): string {
-  return renderToStaticMarkup(<VacancyCard vacancy={vacancy(overrides)} now={NOW} />);
+function render(overrides: Partial<VacancySummary> = {}, tab?: string): string {
+  return renderToStaticMarkup(<VacancyCard vacancy={vacancy(overrides)} now={NOW} tab={tab} />);
 }
 
 describe("VacancyCard", () => {
@@ -61,6 +61,19 @@ describe("VacancyCard", () => {
     expect(html).toContain("на сайте");
     expect(html).toContain("9 декабря, 18:45");
     expect(html).toContain("ООО Тест");
+  });
+
+  it("remembers the tab it was opened from, so «назад» lands on it", () => {
+    expect(render({}, "favorite")).toContain('href="/vacancy/1?from=favorite"');
+    expect(render({}, "all")).toContain('href="/vacancy/1"');
+    expect(render()).toContain('href="/vacancy/1"');
+  });
+
+  it("escapes a doubtful e-mail into a usable mailto address", () => {
+    const html = render({
+      contacts: [contact({ kind: "email", value: "hr @example.by", valueRaw: "hr @example.by" })],
+    });
+    expect(html).toContain('href="mailto:hr%20@example.by"');
   });
 
   it("renders no contacts block at all when there are none", () => {

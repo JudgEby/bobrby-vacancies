@@ -40,7 +40,7 @@ function contactLink(contact: VacancyContactRow, text: string) {
     );
   }
   return (
-    <a className="contact-value" href={`mailto:${text}`}>
+    <a className="contact-value" href={`mailto:${encodeURI(text)}`}>
       {text}
     </a>
   );
@@ -72,12 +72,23 @@ function Contact({ contact }: { contact: VacancyContactRow }) {
  * owner's mark when there is one. The marks, the employer hide and the note are
  * the `VacancyActions` island; everything else here is server-rendered text.
  */
-export function VacancyCard({ vacancy, now }: { vacancy: VacancySummary; now: Date }) {
+export function VacancyCard({
+  vacancy,
+  now,
+  tab,
+}: {
+  vacancy: VacancySummary;
+  now: Date;
+  /** The tab the card is shown on; «Все» needs no marker in the link. */
+  tab?: string;
+}) {
   const meta = [vacancy.company, vacancy.city, formatPublished(vacancy.publishedAt, now)].filter(
     (part): part is string => part !== null && part !== "",
   );
   const mark = vacancy.status === "favorite" ? "в избранном" : vacancy.status === "responded" ? "ответил" : null;
   const hasBadges = vacancy.isVip || vacancy.isNew || mark !== null;
+  const localHref =
+    tab === undefined || tab === "all" ? `/vacancy/${vacancy.id}` : `/vacancy/${vacancy.id}?from=${tab}`;
 
   return (
     <article className="card">
@@ -90,7 +101,7 @@ export function VacancyCard({ vacancy, now }: { vacancy: VacancySummary; now: Da
       ) : null}
 
       <h2 className="card-title">
-        <a href={`/vacancy/${vacancy.id}`}>{vacancy.title}</a>
+        <a href={localHref}>{vacancy.title}</a>
         <a
           className="card-source"
           href={vacancy.url}
