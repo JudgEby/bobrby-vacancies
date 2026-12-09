@@ -96,3 +96,10 @@ list pages, downloaded 2026-12-09; `tests/fixtures/README.md` records the URLs,
 the counts and the refresh procedure. Page 1 holds 49 cards plus a promotional
 `div.obn__fullimage`; page 2 holds 50; 99 distinct ids across both.
 `examples/` keeps the owner's own browser saves and is not a fixture.
+
+## Links
+
+A card's title and company links are resolved against the listing page address
+and must come out as `http:` or `https:`. Anything else — a broken href or a
+`javascript:` address from a tampered page — raises `ParserError` with the card's
+`rec_id`, because the card renders that href directly.

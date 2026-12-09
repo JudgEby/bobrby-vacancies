@@ -299,19 +299,50 @@ h1 {
   margin: 0;
   color: #3a352e;
   font-size: 0.92rem;
+}
+
+/* Only a text long enough to be clamped gets the clamp and the toggle. */
+.card-text.is-clamped {
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
 }
 
-.card-text.is-open {
+.card-more {
+  margin-top: 0.15rem;
+}
+
+.card-more > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.card-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.card-more[open] .card-text.is-clamped {
   display: block;
   -webkit-line-clamp: unset;
 }
 
-.card-text-block {
-  margin-top: 0.15rem;
+.card-more-label {
+  margin-top: 0.3rem;
+  color: var(--accent);
+  font-size: 0.82rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.card-more-open,
+.card-more-close {
+  display: block;
+}
+
+.card-more[open] .card-more-open,
+.card-more:not([open]) .card-more-close {
+  display: none;
 }
 
 .link-button {

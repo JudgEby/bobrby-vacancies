@@ -4,40 +4,63 @@
  *
  * The time zone is fixed to Minsk rather than taken from the machine, so the
  * page reads the same on a laptop travelling abroad and so the tests do not
- * depend on where they run.
+ * depend on where they run. The formatters are module constants: the list
+ * screen formats a date on every one of ~940 cards, and building an
+ * `Intl.DateTimeFormat` per call costs more than the formatting itself.
  */
 export const DISPLAY_TIME_ZONE = "Europe/Minsk";
 
-function partsOf(iso: string, options: Intl.DateTimeFormatOptions): Record<string, string> {
-  const formatter = new Intl.DateTimeFormat("ru-RU", {
-    timeZone: DISPLAY_TIME_ZONE,
-    ...options,
-  });
-  const parts: Record<string, string> = {};
+const DAY_AND_MONTH = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: DISPLAY_TIME_ZONE,
+  day: "numeric",
+  month: "long",
+});
+
+const CLOCK = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: DISPLAY_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+const YEAR = new Intl.DateTimeFormat("en-GB", {
+  timeZone: DISPLAY_TIME_ZONE,
+  year: "numeric",
+});
+
+const DAY_KEY = new Intl.DateTimeFormat("en-GB", {
+  timeZone: DISPLAY_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function valuesOf(formatter: Intl.DateTimeFormat, iso: string): Record<string, string> {
+  const values: Record<string, string> = {};
   for (const part of formatter.formatToParts(new Date(iso))) {
-    if (part.type !== "literal") parts[part.type] = part.value;
+    if (part.type !== "literal") values[part.type] = part.value;
   }
-  return parts;
+  return values;
+}
+
+function dayAndMonth(iso: string): string {
+  const values = valuesOf(DAY_AND_MONTH, iso);
+  return `${values.day} ${values.month}`;
+}
+
+function clock(iso: string): string {
+  const values = valuesOf(CLOCK, iso);
+  return `${values.hour}:${values.minute}`;
+}
+
+function yearOf(iso: string): string {
+  return valuesOf(YEAR, iso).year;
 }
 
 /** `2026-12-09` in Minsk, for comparing two moments by their calendar day. */
 function dayKey(iso: string): string {
-  const parts = partsOf(iso, { year: "numeric", month: "2-digit", day: "2-digit" });
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
-
-function dayAndMonth(iso: string): string {
-  const parts = partsOf(iso, { day: "numeric", month: "long" });
-  return `${parts.day} ${parts.month}`;
-}
-
-function clock(iso: string): string {
-  const parts = partsOf(iso, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  return `${parts.hour}:${parts.minute}`;
-}
-
-function yearOf(iso: string): string {
-  return partsOf(iso, { year: "numeric" }).year;
+  const values = valuesOf(DAY_KEY, iso);
+  return `${values.year}-${values.month}-${values.day}`;
 }
 
 /**
@@ -45,8 +68,9 @@ function yearOf(iso: string): string {
  * because most listings are from the current year and the eye skips it.
  */
 export function formatPublished(iso: string, now: Date): string {
-  const year = yearOf(iso) === yearOf(now.toISOString()) ? "" : ` ${yearOf(iso)}`;
-  return `${dayAndMonth(iso)}${year}, ${clock(iso)}`;
+  const year = yearOf(iso);
+  const suffix = year === yearOf(now.toISOString()) ? "" : ` ${year}`;
+  return `${dayAndMonth(iso)}${suffix}, ${clock(iso)}`;
 }
 
 /**

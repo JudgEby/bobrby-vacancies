@@ -2,7 +2,31 @@ import { formatPublished } from "@/lib/format";
 import type { VacancyContactRow, VacancySummary } from "@/lib/repository";
 
 import { CopyButton } from "./copy-button";
-import { Description } from "./description";
+
+/** Longer than this is clamped with a toggle; shorter text is always shown whole. */
+const EXPAND_THRESHOLD = 220;
+
+/**
+ * The description preview, with no JavaScript: `<details>` and `<summary>` do
+ * the toggling, and CSS lifts the four-line clamp while the details is open.
+ * A text short enough to fit is never clamped — a clipped tail with no way to
+ * read it would be worse than a few extra lines.
+ */
+function Description({ text }: { text: string }) {
+  if (text.length <= EXPAND_THRESHOLD) {
+    return <p className="card-text">{text}</p>;
+  }
+
+  return (
+    <details className="card-more">
+      <summary>
+        <span className="card-text is-clamped">{text}</span>
+        <span className="card-more-label card-more-open">показать полностью</span>
+        <span className="card-more-label card-more-close">свернуть</span>
+      </summary>
+    </details>
+  );
+}
 
 /** A phone is dialled, an e-mail is written: both become links the OS understands. */
 function contactLink(contact: VacancyContactRow, text: string) {
@@ -24,7 +48,7 @@ function contactLink(contact: VacancyContactRow, text: string) {
 function Contact({ contact }: { contact: VacancyContactRow }) {
   const text = contact.value ?? contact.valueRaw;
   if (text === null || text === "") return null;
-  const kindLabel = contact.kind === "phone" ? "телефон" : "почта";
+  const kindLabel = contact.kind === "phone" ? "телефон" : "почту";
 
   return (
     <li className="contact">

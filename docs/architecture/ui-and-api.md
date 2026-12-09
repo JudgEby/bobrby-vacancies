@@ -51,18 +51,21 @@ A card (`VacancyCard` in `app/_components/vacancy-card.tsx`) shows: VIP and
 «новое» badges, the title linking to the original listing in a new tab,
 company · city · publication date, salary, the contact name, every recognised
 phone and e-mail as a `tel:`/`mailto:` link with its own copy button, the note
-when the owner wrote one, and the description clamped to four lines with
-«показать полностью». The contacts block carries «распознано автоматически»;
-a contact that failed validation shows its raw text with «распознано
-приблизительно». An empty description renders nothing at all.
+when the owner wrote one, and the description. A description longer than
+`EXPAND_THRESHOLD` (220 characters) is clamped to four lines inside a `<details>`
+whose summary offers «показать полностью»; CSS lifts the clamp while it is open,
+and the shorter ones are shown whole and never clamped — a clipped tail with no
+way to read it would be worse than a few extra lines. The contacts block carries
+«распознано автоматически»; a contact that failed validation shows its raw text
+with «распознано приблизительно». An empty description renders nothing at all.
 
 The card has no action buttons yet: marks, notes and employer hiding arrive with
 `POST /api/state` in Phase 6, and a button that changes nothing is worse than no
 button.
 
-Two client islands only: `CopyButton` (`app/_components/copy-button.tsx`) and
-`Description` (`app/_components/description.tsx`). Everything else is server
-rendered.
+The only client island is `CopyButton` (`app/_components/copy-button.tsx`).
+The tab switch is a plain link and the description toggle is `<details>` +
+`<summary>`, so the list reads without JavaScript; only copying needs it.
 
 ### Detail — `/vacancy/[id]` — Planned (not implemented)
 

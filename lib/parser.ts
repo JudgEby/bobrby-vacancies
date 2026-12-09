@@ -102,12 +102,23 @@ function base64Of(src: string): string | null {
   return match ? match[1].trim() : null;
 }
 
+/**
+ * Turns the card's link into an absolute web address. A scheme other than
+ * http(s) is refused the same way as a broken link: the page renders these
+ * hrefs directly, and a `javascript:` address from a tampered page has no place
+ * in a vacancy card.
+ */
 function resolveUrl(href: string, baseUrl: string, externalId: string): string {
+  let url: URL;
   try {
-    return new URL(href, baseUrl).toString();
+    url = new URL(href, baseUrl);
   } catch {
     throw new ParserError(`card ${externalId} has an unusable link: ${href}`);
   }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new ParserError(`card ${externalId} has a non-web link: ${href}`);
+  }
+  return url.toString();
 }
 
 function titleOf(anchor: Cheerio<Element>): string {

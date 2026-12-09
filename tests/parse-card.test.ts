@@ -134,6 +134,18 @@ describe("parseCard", () => {
     ).toThrow(ParserError);
   });
 
+  it("refuses a link that is not an http(s) address", () => {
+    expect(() =>
+      snippet(
+        '<div class="obn__item" rec_id="15_603">' +
+          '<a class="obn__item-title" href="javascript:alert(1)">Подмена</a>' +
+          '<div class="obn__item-info-desc">Текст</div>' +
+          '<div class="obn__item-footer-date">9 декабря 15:26</div>' +
+          "</div>",
+      ),
+    ).toThrow(ParserError);
+  });
+
   it("warns when a contact image has no src", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const c = snippet(

@@ -55,7 +55,7 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | Next.js App Router: `layout.tsx`, `page.tsx` (the list screen), `_components/` (card, copy button, description toggle), `globals.css`; route handlers planned |
+| `app/` | Next.js App Router: `layout.tsx`, `page.tsx` (the list screen), `_components/` (card, copy button), `globals.css`; route handlers planned |
 | `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies and marks), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `format.ts` (Russian dates and counters) |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
