@@ -15,6 +15,10 @@ is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code will do is described in
 Owner decisions for this repository (2026-12-09):
 
 - **No ticket board.** Work starts from the owner's request, not from a tracker.
+- **The build order is `docs/ROADMAP.md`.** When the owner says «приступаем к
+  следующему пункту плана разработки», take the first unchecked phase there,
+  plan it in detail, get approval, execute it, tick the box, and stop — the
+  next phase starts in a new session.
 - **No pull requests.** Changes are committed to `main` directly.
 - Commit locally as you work; **push only after the owner's explicit yes** for
   that push. Never force-push.
@@ -44,6 +48,7 @@ work adds.
 |---|---|
 | `app/` | Next.js App Router: layouts, pages, route handlers |
 | `docs/architecture/` | what the code does, one topic per file |
+| `docs/ROADMAP.md` | the build order: one phase per session, with acceptance checks |
 | `data/` | the SQLite file and caches, git-ignored except `.gitkeep` |
 | `examples/` | two saved site pages used as parser fixtures |
 | `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` | the approved design and its reasoning |
@@ -96,6 +101,7 @@ committed.
 | change a database field, table or index | `data-model.md` | schema module (planned) | `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab, a card or a screen | `ui-and-api.md` | `app/page.tsx`, `app/vacancy/` (planned) | `npm run build`, check in the browser |
 | add or change a request between page and database | `ui-and-api.md` | `app/api/` (planned) | the route rejects a bad body with 400, `npm run typecheck` |
+| start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |
 | Anything not listed above | `overview.md` | — | — |
 
 IMPORTANT: Start with the files mapped to your current task. If they are not
