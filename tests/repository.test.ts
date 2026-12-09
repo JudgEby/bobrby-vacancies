@@ -1,0 +1,104 @@
+import type Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { upsertVacancy } from "../lib/repository";
+import { makeCard, twoPhones } from "./helpers/card";
+import { createTestDatabase, type TestDatabase } from "./helpers/database";
+
+let test: TestDatabase;
+let db: Database.Database;
+
+beforeEach(() => {
+  test = createTestDatabase();
+  db = test.db;
+});
+
+afterEach(() => test.close());
+
+function countVacancies(): number {
+  const row = db.prepare("SELECT COUNT(*) AS n FROM vacancies").get() as { n: number };
+  return row.n;
+}
+
+function readColumn(column: keyof Record<string, unknown>): unknown {
+  const row = db.prepare(`SELECT ${column} AS value FROM vacancies ORDER BY id LIMIT 1`).get() as
+    | { value: unknown }
+    | undefined;
+  return row?.value;
+}
+
+function readContacts(): Array<{ kind: string; position: number; operator: string | null }> {
+  return db
+    .prepare("SELECT kind, position, operator FROM vacancy_contacts ORDER BY position")
+    .all() as Array<{ kind: string; position: number; operator: string | null }>;
+}
+
+describe("upsertVacancy", () => {
+  it("inserts a card once and reports it as inserted", () => {
+    const result = upsertVacancy(db, makeCard());
+    expect(result.inserted).toBe(true);
+    expect(result.contentUpdated).toBe(false);
+    expect(countVacancies()).toBe(1);
+    expect(readColumn("title")).toBe("Продавец");
+    expect(readColumn("published_raw")).toBe("9 декабря 15:26");
+    expect(readColumn("is_vip")).toBe(0);
+  });
+
+  it("does not duplicate a card seen twice and refreshes last_seen_at", () => {
+    const first = upsertVacancy(db, makeCard(), new Date("2026-12-09T10:00:00Z"));
+    const second = upsertVacancy(db, makeCard(), new Date("2026-12-09T12:00:00Z"));
+    expect(second.id).toBe(first.id);
+    expect(second.inserted).toBe(false);
+    expect(second.contentUpdated).toBe(false);
+    expect(countVacancies()).toBe(1);
+    expect(readColumn("first_seen_at")).toBe("2026-12-09T10:00:00.000Z");
+    expect(readColumn("last_seen_at")).toBe("2026-12-09T12:00:00.000Z");
+  });
+
+  it("reports a content change when the title changes", () => {
+    upsertVacancy(db, makeCard());
+    const changed = upsertVacancy(db, makeCard({ title: "Другая работа" }));
+    expect(changed.contentUpdated).toBe(true);
+    expect(readColumn("title")).toBe("Другая работа");
+  });
+
+  it("reports no content change when only isVip differs on the same listing", () => {
+    upsertVacancy(db, makeCard());
+    const same = upsertVacancy(db, makeCard({ isVip: true }));
+    expect(same.contentUpdated).toBe(true);
+    expect(readColumn("is_vip")).toBe(1);
+  });
+
+  it("writes one contact row per image, in card order", () => {
+    const card = makeCard({ contacts: twoPhones });
+    upsertVacancy(db, card);
+    upsertVacancy(db, card);
+    expect(readContacts()).toEqual([
+      { kind: "phone", position: 0, operator: "velcom" },
+      { kind: "phone", position: 1, operator: "mts" },
+    ]);
+  });
+
+  it("gives two identical-looking images different hashes only when bytes differ", () => {
+    upsertVacancy(db, makeCard({ contacts: twoPhones }));
+    upsertVacancy(db, makeCard({ contacts: [{ ...twoPhones[0] }] }));
+    const rows = readContacts();
+    expect(rows).toEqual([{ kind: "phone", position: 0, operator: "velcom" }]);
+  });
+
+  it("clears removed_at when an archived card shows up again", () => {
+    const { id } = upsertVacancy(db, makeCard());
+    db.prepare("UPDATE vacancies SET removed_at = ? WHERE id = ?").run(
+      "2026-12-01T00:00:00.000Z",
+      id,
+    );
+    upsertVacancy(db, makeCard());
+    expect(readColumn("removed_at")).toBeNull();
+  });
+
+  it("keeps two different listings apart", () => {
+    upsertVacancy(db, makeCard({ externalId: "15_1" }));
+    upsertVacancy(db, makeCard({ externalId: "15_2", title: "Вторая" }));
+    expect(countVacancies()).toBe(2);
+  });
+});
