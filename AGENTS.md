@@ -6,9 +6,10 @@ addresses that the site draws as images, and keeps the owner's marks: favourite,
 answered with a note, not interesting. Next.js (App Router, TypeScript) serves
 the UI; a detached Node process does the crawl; nothing leaves the machine.
 
-Status: **skeleton phase** — only a placeholder page exists. The approved design
-is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code will do is described in
-`docs/architecture/` with planned parts marked `Planned (not implemented)`.
+Status: **Phase 1 done** — the card parser (`lib/parser.ts`) is implemented and
+covered by `npm test`; everything else is still planned. The approved design is
+`DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is described in
+`docs/architecture/`. Next phase: `docs/ROADMAP.md`.
 
 ## Workflow
 
@@ -37,20 +38,23 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run dev` | start the app on http://localhost:3000 |
 | `npm run build` | production build (also type-checks the app) |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | `vitest run`: the card parser and its fixtures |
 | `npm run start` | serve a finished build |
 
-There is no test runner yet; the parser tests are the first thing the collection
-work adds.
+There is no application test suite yet: `npm test` runs the card parser tests in
+`tests/`.
 
 ## Structure
 
 | Path | Contents |
 |---|---|
 | `app/` | Next.js App Router: layouts, pages, route handlers |
+| `lib/` | shared code: `parser.ts`, `types.ts` (database and OCR modules are still planned) |
+| `tests/` | `vitest` tests and the frozen pages in `fixtures/` |
 | `docs/architecture/` | what the code does, one topic per file |
 | `docs/ROADMAP.md` | the build order: one phase per session, with acceptance checks |
 | `data/` | the SQLite file and caches, git-ignored except `.gitkeep` |
-| `examples/` | two saved site pages used as parser fixtures |
+| `examples/` | two browser-saved site pages, the owner's originals; not used by the tests |
 | `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` | the approved design and its reasoning |
 
 ## Skills
@@ -75,16 +79,21 @@ committed.
 
 ## Gotchas
 
-- **Both saved pages in `examples/` are the same page** (both are page 2: the
-  same 51 `rec_id` values and the same active page marker). There is no saved
-  page 1. Capture fresh fixtures before writing parser tests, and keep in mind
-  that live HTML differs from a browser save: relative links, no `inited` class.
+- **`examples/` holds the owner's browser saves** — both are page 2, with
+  absolute links and `inited` classes. Leave them alone; the parser is tested
+  against the frozen live copies in `tests/fixtures/` (live HTML has relative
+  links and no `inited`).
 - **Contact images use `src="data: image/png;base64,..."` with a space after
   `data:`.** A selector `[src^="data:image/png"]` silently matches nothing.
-- **50 cards per page, 51 `rec_id` values.** A promo block outside the list
-  repeats the attribute; select cards inside `div.page_listing_container`.
-- **A card may carry several phone numbers** (6 of 50 in the saved page have
-  two, one has four). Never keep only the first.
+- **A live page holds 50 cards, page 1 holds 49.** Its first slot is a promo
+  `div.obn__fullimage` with its own `rec_id`, and both pages carry an advertising
+  side-bar link with `rec_id`, so a document-wide `rec_id` count is wrong: select
+  `div.obn__item` inside `div.page_listing_container`.
+- **A card may carry several phone numbers** (11 of 49 cards on page 1 carry
+  2–3, all inside one `li.card-simple__phones`). Never keep only the first.
+- **VIP cards have no `a.obn__item-title`**; the title is in
+  `a.obn__item_topsw_title`. The operator class on `.null-phone` is often absent,
+  and `data-page` sits on prev/next links too, so the last page is the max.
 - **The site hides contacts on purpose.** OCR is best-effort; every recognised
   contact is shown next to its image and labelled automatic.
 - **`robots.txt`** disallows the site's keyword search and some service filters;
@@ -95,7 +104,7 @@ committed.
 
 | Task | Read in docs/architecture/ | Start in code | Verify with |
 |---|---|---|---|
-| parse a card field, or the site markup changed | `overview.md` §3, `sync-pipeline.md` | `scripts/sync.mjs` (planned) | parser tests against `examples/`, then `npm run typecheck` |
+| parse a card field, or the site markup changed | `overview.md` §3, `parser.md` | `lib/parser.ts`, `tests/fixtures/` | `npm test`, then `npm run typecheck` |
 | change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `scripts/sync.mjs`, `app/api/sync/` (planned) | a run with one page failing stays `partial` and archives nothing |
 | change OCR or contact validation | `sync-pipeline.md` | OCR module (planned) | OCR tests, `npm run typecheck` |
 | change a database field, table or index | `data-model.md` | schema module (planned) | `npm run build`, a fresh database is created and an old one keeps its data |

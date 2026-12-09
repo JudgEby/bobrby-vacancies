@@ -26,7 +26,6 @@ CREATE TABLE vacancies (
   city              TEXT,
   published_raw     TEXT NOT NULL,             -- "9 декабря 15:26"
   published_at      TEXT NOT NULL,             -- ISO 8601, year inferred
-  views             INTEGER,
   is_vip            INTEGER NOT NULL DEFAULT 0,
   first_seen_at     TEXT NOT NULL,
   last_seen_at      TEXT NOT NULL,
@@ -39,7 +38,7 @@ CREATE TABLE vacancy_contacts (
   vacancy_id        INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
   kind              TEXT NOT NULL,             -- phone|email
   position          INTEGER NOT NULL DEFAULT 0,
-  operator          TEXT,                      -- velcom|mts|life|btc
+  operator          TEXT,                      -- phone-image class, may be absent
   image_hash        TEXT NOT NULL,             -- joins ocr_cache
   value             TEXT,                      -- recognised, normalised
   value_raw         TEXT,                      -- OCR output before normalisation

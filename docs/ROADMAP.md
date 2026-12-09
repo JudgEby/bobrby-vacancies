@@ -25,7 +25,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 1 — Fixtures and the card parser
 
-- [ ] **Goal:** a tested function that turns one saved list page into structured
+- [x] **Goal:** a tested function that turns one saved list page into structured
   vacancy records.
 - **Build:**
   - `tests/fixtures/page-1.html` and `page-2.html`: fresh copies of the live
@@ -41,8 +41,9 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
   - Fixtures go through the parser: 50 cards, every field of the first card,
     a card with several phones, the `data: image/png` space, relative links,
     and the promotional block that must not become a card.
-- **Done when:** `npm test` passes; the parser finds 50 cards in each fixture
-  and 100 distinct ids across the two.
+- **Done when:** `npm test` passes; the parser finds 49 cards on page 1 (its head
+  slot is a promo banner) and 50 on page 2, 99 distinct ids across the two, and
+  the banner never becomes a vacancy.
 - **Depends on:** nothing (skeleton exists).
 
 ## Phase 2 — Database and repositories

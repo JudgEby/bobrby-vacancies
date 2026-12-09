@@ -103,7 +103,7 @@ is the site's listing number and the natural key for de-duplication.
 | Field | Selector | Notes |
 |---|---|---|
 | id | `div.obn__item[rec_id]` | `rec_id.split("_")[1]` |
-| title | `a.obn__item-title` | also duplicated in `a.obn__item_topsw_title` |
+| title | `a.obn__item-title` | VIP cards use `a.obn__item_topsw_title`; a trailing `<em>*</em>` is a site marker |
 | url | `a.obn__item-title[href]` | `https://bobr.by/job/vacancy/<id>` |
 | description | `div.obn__item-info-desc` | full text with `<br>`, all of it is in the list |
 | salary | `li.obn__item-contacts-price p` | free text, e.g. `Зарплата: 1 500,00 руб. …` |
@@ -113,23 +113,22 @@ is the site's listing number and the natural key for de-duplication.
 | city | `div.obn__item_stdcity span` or `div.obn__item_vipcity span` | one of the two |
 | is_vip | `div.obn__item_vipwrapper`, `div.obn__item-vipcity` presence | |
 | published | `div.obn__item-footer-date` | `9 декабря 15:26`, no year |
-| views | `div.side-bar-item__view span` | integer |
-| phone images | `li.card-simple__phones .null-phone img` | one or more per card, each with an operator class (`velcom`, `mts`, `life`, `btc`) |
+| phone images | `li.card-simple__phones .null-phone img` | one or more per card; the operator class on the wrapper is often absent (VIP cards) and is not limited to the four mobile operators |
 | e-mail image | `li.obn__item-contacts-email img` | at most one |
 
 The image `src` is written as `data: image/png;base64,...` — **with a space
 after `data:`**. A `[src^="data:image/png"]` attribute selector does not match
 it; select the `<img>` and test the payload, or use `[src*="base64,"]`.
 
-Card count: a page carries 50 cards. In the saved copy there are 51 `rec_id`
-attributes because one promotional block outside the list repeats the
-attribute, so the parser must select cards by the card root selector
-(`div.obn__item` inside `div.page_listing_container`), never by `rec_id`
-across the whole document.
+Card count: a live page carries 50 cards, except that page 1 spends its first
+slot on a promotional `div.obn__fullimage` and holds 49. Both saved pages carry
+51 `rec_id` values (the cards, the promo block, an advertising side-bar link), so
+the parser must select cards by the card root selector (`div.obn__item` inside
+`div.page_listing_container`), never by `rec_id` across the whole document.
 
 Consequences: a single pass over the list pages collects title, full text,
-salary, company, UNP, city, date, views and both contact images. There is no
-need to open 937 detail pages.
+salary, contact name, company, UNP, city, date, the VIP mark and both contact
+images. There is no need to open 937 detail pages.
 
 ### 5.3 Contact images
 
@@ -221,7 +220,6 @@ CREATE TABLE vacancies (
   city              TEXT,
   published_raw     TEXT NOT NULL,             -- "9 декабря 15:26"
   published_at      TEXT NOT NULL,             -- ISO 8601 with the inferred year
-  views             INTEGER,
   is_vip            INTEGER NOT NULL DEFAULT 0,
   first_seen_at     TEXT NOT NULL,
   last_seen_at      TEXT NOT NULL,
@@ -296,7 +294,7 @@ every image becomes one `vacancy_contacts` row, identified by its
 `image_hash`.
 
 Why `vacancy_state` is a separate table: a re-sync only touches `vacancies`
-columns it owns (`title`, `description`, `views`, `last_seen_at`, …). Owner data
+columns it owns (`title`, `description`, `last_seen_at`, …). Owner data
 has its own table, so a buggy `upsert` cannot overwrite a note.
 
 Why `external_id` and not `url`: the site's listing number is stable, readable,
@@ -389,7 +387,7 @@ Tabs with counters, in this order:
 | Скрытые | `status = 'hidden'` or `unp IN employer_hidden` |
 
 Card: title (link to the site), company with a "скрыть работодателя" action,
-salary, published date, views, VIP and "новое" badges, city, contact name,
+salary, published date, VIP and "новое" badges, city, contact name,
 every recognised phone number and e-mail, each with its own copy button,
 first ~4 lines of the description
 with expand, and three actions: "В избранное" / "Ответил" / "Не интересно".
@@ -426,6 +424,12 @@ nothing rather than an empty block.
 - UI in Russian, code and documentation in English.
 - All phone numbers of a vacancy are stored and shown, not only the first one
   (owner decision, 2026-12-09).
+- `views` is not collected and has no database column: the live HTML leaves the
+  counter empty and the site fills it with JavaScript (owner decision,
+  2026-12-09).
+- Parser fixtures are fresh copies of the live pages 1 and 2 under
+  `tests/fixtures/` (49 and 50 cards, 99 ids); the browser saves in `examples/`
+  stay untouched (owner decision, 2026-12-09).
 
 ## 13. Left to the builder
 

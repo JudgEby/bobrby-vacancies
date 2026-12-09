@@ -27,7 +27,7 @@ Tabs, each with a counter:
 | Скрытые | `status = 'hidden'` or `unp IN employer_hidden` |
 
 A card shows: title linking to the original listing, company with a "hide this
-employer" action, salary, publication date, views, VIP and "новое" badges,
+employer" action, salary, publication date, VIP and "новое" badges,
 city, contact name, every recognised phone and e-mail with a copy button each,
 the first few lines of the description with expand, and three actions —
 "В избранное", "Ответил", "Не интересно". An action saves without reloading the
