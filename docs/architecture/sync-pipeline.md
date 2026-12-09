@@ -89,17 +89,24 @@ hash and no new column was needed.
    version is applied to the contact rows that carry its `image_hash`. A vacancy
    that arrives with an image recognised months ago costs no engine call.
 2. **Read what is missing.** A contact is a candidate when it has no cache entry,
-   or its entry is `valid = 0` with `attempts < 3`. Images whose bytes this run
-   does not hold are counted in `total` and skipped — a later crawl brings them.
+   or its entry is `valid = 0` with `attempts < 3`. An image whose bytes this run
+   does not hold is skipped and stays out of `total` — a later crawl brings it.
 3. **Recognise, once per image.** Up to two workers; each distinct `image_hash` is
    read once and its text is written to `ocr_cache` and to every contact row
    with that hash.
 4. **Validate.** `lib/ocr-validate.ts` turns the engine text into a value: a
    phone becomes `+375XXXXXXXXX`, an e-mail is lowercased and shape-checked. An
    invalid result keeps its raw text, is stored with `valid = 0` and is retried
-   by later syncs until its third attempt.
+   by later syncs until its third attempt. An image that makes the engine throw,
+   or one that does not answer within 60 s, spends an attempt the same way and
+   keeps no text, so it can never become a permanent candidate.
 5. **Report.** `ocr_done` and `ocr_total` go onto the run row, updated every 25
    images so the lock heartbeat stays fresh through a long first pass.
+   `ocr_done` counts recognised images only — it never goes backwards, and a
+   failed image leaves `ocr_done` below `ocr_total`. The pass stops early only
+   when the engine has recognised nothing at all and three images in a row
+   failed, which means the engine itself is broken; a few unreadable images
+   among good ones never stop the queue.
 
 Preprocessing and engine recipe: a `median(3)` filter on the source pixels
 (`sharp` runs it before the upscale and the order of the calls does not change

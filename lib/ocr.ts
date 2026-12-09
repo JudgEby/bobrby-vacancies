@@ -159,7 +159,10 @@ export interface OcrPassOptions {
   /** Images read at the same time; two is enough for a CPU-bound engine. */
   concurrency?: number;
   now?: () => Date;
+  /** Progress after each image; `done` never decreases. */
   onProgress?: (done: number, total: number) => void;
+  /** A recognition slower than this counts as failed. */
+  recogniseTimeoutMs?: number;
 }
 
 export interface OcrPassResult {
@@ -178,6 +181,22 @@ const MAX_ATTEMPTS = 3;
 
 /** Stops the pass when a broken engine fails this many images in a row. */
 const ABORT_AFTER_FAILURES = 3;
+
+/** A single recognition that takes longer than this counts as a failure. */
+const RECOGNISE_TIMEOUT_MS = 60_000;
+
+/** Resolves with the promise, or rejects when the deadline passes first. */
+async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`recognition took longer than ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Fills `vacancy_contacts` with text from the images the crawl collected.
@@ -232,6 +251,14 @@ export async function runOcrPass(
     contactUpdate.run(value, text, valid ? 1 : 0, imageHash, value, text, valid ? 1 : 0);
   }
 
+  /**
+   * The engine threw on this image: it spends one attempt and keeps no text, so
+   * the three-attempt budget still ends and the contacts stay without a value.
+   */
+  function recordFailure(imageHash: string, kind: ContactKind): void {
+    cacheUpsert.run(imageHash, engineVersion, kind, "", 0, createdAt);
+  }
+
   let done = 0;
   let failed = 0;
   let error: string | null = null;
@@ -242,7 +269,11 @@ export async function runOcrPass(
       .prepare("SELECT image_hash AS imageHash, kind, text, valid FROM ocr_cache WHERE engine = ?")
       .all(engineVersion) as CacheRow[];
     const fillFromCache = db.transaction(() => {
-      for (const row of cached) writeContact(row.imageHash, row.kind, row.text);
+      // An empty text is the mark of an image the engine could not read at all:
+      // it has nothing to show and only spends attempts.
+      for (const row of cached) {
+        if (row.text !== "") writeContact(row.imageHash, row.kind, row.text);
+      }
     });
     fillFromCache();
 
@@ -274,7 +305,10 @@ export async function runOcrPass(
 
         try {
           const bytes = options.images.get(candidate.imageHash) as Buffer;
-          const text = await engine.recognise(bytes, candidate.kind);
+          const text = await withDeadline(
+            engine.recognise(bytes, candidate.kind),
+            options.recogniseTimeoutMs ?? RECOGNISE_TIMEOUT_MS,
+          );
           // A write failure is the database's problem, not the engine's: let it
           // out and report it like any other image failure.
           db.transaction(() => writeResult(candidate.imageHash, candidate.kind, text))();
@@ -284,12 +318,17 @@ export async function runOcrPass(
           failed += 1;
           consecutiveFailures += 1;
           error = thrown instanceof Error ? thrown.message : String(thrown);
-          // A model that cannot load fails every image; do not grind through a
-          // thousand of them to learn it.
-          if (consecutiveFailures >= ABORT_AFTER_FAILURES) aborted = true;
+          // An image that makes the engine throw must spend its attempts like a
+          // bad reading does, or it stays a candidate forever and is retried by
+          // every sync.
+          db.transaction(() => recordFailure(candidate.imageHash, candidate.kind))();
+          // A model that cannot load fails everything: stop instead of grinding
+          // through a thousand images. A few unreadable ones among good results
+          // never abort, so the rest of the queue is still read.
+          if (done === 0 && consecutiveFailures >= ABORT_AFTER_FAILURES) aborted = true;
         }
 
-        options.onProgress?.(done + failed, total);
+        options.onProgress?.(done, total);
       }
     };
 

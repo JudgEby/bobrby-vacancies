@@ -160,6 +160,66 @@ describe("runOcrPass", () => {
     expect(engine.calls).toHaveLength(1);
   });
 
+  it("spends an attempt when the engine throws, so it stops after three passes", async () => {
+    seed([phoneImage("AAA")]);
+    let calls = 0;
+    const engine: OcrEngine = {
+      async recognise(): Promise<string> {
+        calls += 1;
+        throw new Error("sharp cannot decode this");
+      },
+      async close(): Promise<void> {},
+    };
+
+    for (let pass = 0; pass < 4; pass += 1) {
+      await runOcrPass(db, { images: imagesOf("AAA"), engine });
+    }
+
+    expect(calls).toBe(3);
+    expect(contactRows()[0]).toEqual({ value: null, valueRaw: null, valid: 0 });
+  });
+
+  it("does not let one unreadable image block the rest of the queue", async () => {
+    const labels = ["AAA", "BBB", "CCC", "DDD", "EEE"];
+    seed(labels.map(phoneImage));
+    const bad = imageHashOf(phoneImage("AAA"));
+    const engine: OcrEngine = {
+      async recognise(bytes: Buffer): Promise<string> {
+        if (bytes.toString() === "AAA") throw new Error("sharp cannot decode this");
+        return "+375 29 6319585";
+      },
+      async close(): Promise<void> {},
+    };
+
+    const result = await runOcrPass(db, { images: imagesOf(...labels), engine, concurrency: 1 });
+
+    expect(result.failed).toBe(1);
+    expect(result.done).toBe(4);
+    expect(contactRows().filter((row) => row.value !== null)).toHaveLength(4);
+    expect(db.prepare("SELECT attempts FROM ocr_cache WHERE image_hash = ?").get(bad)).toEqual({
+      attempts: 1,
+    });
+  });
+
+  it("gives up on a recognition that never answers", async () => {
+    seed([phoneImage("AAA")]);
+    const engine: OcrEngine = {
+      async recognise(): Promise<string> {
+        return new Promise<string>(() => {});
+      },
+      async close(): Promise<void> {},
+    };
+
+    const result = await runOcrPass(db, {
+      images: imagesOf("AAA"),
+      engine,
+      recogniseTimeoutMs: 50,
+    });
+
+    expect(result).toMatchObject({ done: 0, failed: 1 });
+    expect(result.error).toContain("longer than 50 ms");
+  });
+
   it("stops early when every image fails in a row", async () => {
     const labels = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"];
     seed(labels.map(phoneImage));

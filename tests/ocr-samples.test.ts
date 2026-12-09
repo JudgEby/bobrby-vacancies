@@ -4,8 +4,11 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { createEngine, OCR_ENGINE, prepareImage } from "../lib/ocr";
+import { createEngine, OCR_ENGINE, prepareImage, runOcrPass } from "../lib/ocr";
 import { validateContact } from "../lib/ocr-validate";
+import { imageHashOf, upsertVacancy } from "../lib/repository";
+import { makeCard } from "./helpers/card";
+import { createTestDatabase } from "./helpers/database";
 
 interface Sample {
   file: string;
@@ -48,4 +51,32 @@ describe("recognise", () => {
     },
     30_000,
   );
+});
+
+describe("runOcrPass without an injected engine", () => {
+  it("starts the real engine and fills the contact", async () => {
+    const test = createTestDatabase();
+    try {
+      const bytes = readFileSync(join(DIR, "phone-01.png"));
+      const contact = {
+        kind: "phone" as const,
+        operator: null,
+        src: `data: image/png;base64,${bytes.toString("base64")}`,
+        base64: bytes.toString("base64"),
+      };
+      upsertVacancy(test.db, makeCard({ contacts: [contact] }));
+
+      const result = await runOcrPass(test.db, {
+        images: new Map([[imageHashOf(contact), bytes]]),
+      });
+
+      expect(result).toMatchObject({ done: 1, total: 1, failed: 0, error: null });
+      const row = test.db
+        .prepare("SELECT value, valid FROM vacancy_contacts")
+        .get() as { value: string; valid: number };
+      expect(row).toEqual({ value: "+375296319585", valid: 1 });
+    } finally {
+      test.close();
+    }
+  }, 60_000);
 });
