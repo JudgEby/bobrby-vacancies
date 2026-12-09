@@ -1,6 +1,6 @@
 import { load, type Cheerio } from "cheerio";
 import type { Element } from "domhandler";
-import type { ContactImage, VacancyCard } from "./types";
+import type { ContactImage, ListingPage, VacancyCard } from "./types";
 
 /**
  * Thrown when the saved page does not look like a vacancy list any more: a
@@ -209,4 +209,54 @@ export function parseCard(
     isVip: el.attr("data-vip") === "1",
     contacts,
   };
+}
+
+/**
+ * Reads one list page: the total the site prints, the highest page number of
+ * the pagination, and every vacancy card. Throws `ParserError` when the page
+ * does not look like a listing at all, so a broken answer is never mistaken for
+ * an empty section.
+ */
+export function parseListingPage(
+  html: string,
+  baseUrl: string,
+  now: Date = new Date(),
+): ListingPage {
+  const $ = load(html);
+
+  const totalDigits = $("span.page_listing_counter").first().text().replace(/\D/g, "");
+  const totalCount = Number.parseInt(totalDigits, 10);
+  if (!Number.isFinite(totalCount)) {
+    throw new ParserError("listing counter not found");
+  }
+
+  // Prev/next links also carry data-page, so the last page is the maximum over
+  // the numbered items, not the last element in document order.
+  let lastPage = 1;
+  $("a.std__pagination_item[data-page]").each((_, node) => {
+    const value = Number.parseInt($(node).attr("data-page") ?? "", 10);
+    if (Number.isFinite(value) && value > lastPage) {
+      lastPage = value;
+    }
+  });
+
+  const cards: VacancyCard[] = [];
+  $("div.page_listing_container div.obn__item").each((index, node) => {
+    const selection = $(node);
+    try {
+      cards.push(parseCard(selection, baseUrl, now));
+    } catch (error) {
+      if (error instanceof ParserError) {
+        const recId = selection.attr("rec_id") ?? "unknown";
+        throw new ParserError(`card #${index + 1} (rec_id ${recId}): ${error.message}`);
+      }
+      throw error;
+    }
+  });
+
+  if (cards.length === 0) {
+    throw new ParserError("no vacancy cards found");
+  }
+
+  return { totalCount, lastPage, cards };
 }
