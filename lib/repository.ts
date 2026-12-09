@@ -254,6 +254,12 @@ export function hideEmployer(
   ).run(unp, company, now.toISOString());
 }
 
+/** Deletes the employer's hide mark, so every listing shows again. Returns rows removed. */
+export function unhideEmployer(db: Database.Database, unp: string): number {
+  const info = db.prepare("DELETE FROM employer_hidden WHERE unp = ?").run(unp);
+  return info.changes;
+}
+
 /** The six tabs of the list screen (design §11.1). */
 export type VacancyTab = "all" | "new" | "favorite" | "responded" | "archived" | "hidden";
 export interface VacancySummary {
@@ -276,13 +282,18 @@ export interface VacancySummary {
   status: VacancyStatus;
   note: string | null;
   removedAt: string | null;
+  /** The employer's UNP, the key `employer_hidden` uses; null when the site printed none. */
+  unp: string | null;
+  /** Hidden because the employer was hidden, not the vacancy itself. */
+  hiddenByEmployer: boolean;
+  /** That employer's live listings visible in «Все»; 0 for a vacancy without a UNP. */
+  employerListings: number;
   contacts: VacancyContactRow[];
 }
 
 export interface VacancyDetail extends VacancySummary {
   descriptionHtml: string;
   companyUrl: string | null;
-  unp: string | null;
   firstSeenAt: string;
   lastSeenAt: string;
 }
@@ -387,10 +398,60 @@ function contactsByVacancy(
   return grouped;
 }
 
+/**
+ * What the read model needs to know about employers: which UNPs are hidden, and
+ * how many live listings each one still shows in «Все». Both are read once per
+ * query instead of per row, because the same employer often owns several cards.
+ */
+interface EmployerFacts {
+  hidden: Set<string>;
+  listings: Map<string, number>;
+}
+
+const EMPTY_EMPLOYER_FACTS: EmployerFacts = {
+  hidden: new Set(),
+  listings: new Map(),
+};
+
+function employerFacts(db: Database.Database, unps: string[]): EmployerFacts {
+  if (unps.length === 0) return EMPTY_EMPLOYER_FACTS;
+
+  const hidden = new Set(
+    (db.prepare("SELECT unp FROM employer_hidden").all() as { unp: string }[]).map(
+      (row) => row.unp,
+    ),
+  );
+
+  const placeholders = unps.map(() => "?").join(", ");
+  const counts = db
+    .prepare(
+      `SELECT v.unp AS unp, COUNT(*) AS count
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE v.unp IN (${placeholders})
+         AND v.removed_at IS NULL
+         AND COALESCE(s.status, 'none') <> 'hidden'
+         AND v.unp NOT IN (SELECT unp FROM employer_hidden)
+       GROUP BY v.unp`,
+    )
+    .all(...unps) as { unp: string; count: number }[];
+
+  return {
+    hidden,
+    listings: new Map(counts.map((row) => [row.unp, row.count])),
+  };
+}
+
+/** The distinct UNPs of a page of rows, in the shape `employerFacts` wants. */
+function unpsOf(rows: VacancyDbRow[]): string[] {
+  return [...new Set(rows.map((row) => row.unp).filter((unp): unp is string => unp !== null))];
+}
+
 function toSummary(
   row: VacancyDbRow,
   contacts: VacancyContactRow[],
   newestFirstSeen: string,
+  facts: EmployerFacts,
 ): VacancySummary {
   return {
     id: row.id,
@@ -409,6 +470,9 @@ function toSummary(
     status: row.status,
     note: row.note,
     removedAt: row.removed_at,
+    unp: row.unp,
+    hiddenByEmployer: row.unp !== null && facts.hidden.has(row.unp),
+    employerListings: row.unp === null ? 0 : (facts.listings.get(row.unp) ?? 0),
     contacts,
   };
 }
@@ -439,8 +503,9 @@ export function listVacancies(
     db,
     rows.map((row) => row.id),
   );
+  const facts = employerFacts(db, unpsOf(rows));
   const newestFirstSeen = new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString();
-  return rows.map((row) => toSummary(row, contacts.get(row.id) ?? [], newestFirstSeen));
+  return rows.map((row) => toSummary(row, contacts.get(row.id) ?? [], newestFirstSeen, facts));
 }
 
 /**
@@ -487,10 +552,10 @@ export function getVacancy(
       row,
       contacts,
       new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString(),
+      employerFacts(db, unpsOf([row])),
     ),
     descriptionHtml: row.description_html,
     companyUrl: row.company_url,
-    unp: row.unp,
     firstSeenAt: row.first_seen_at,
     lastSeenAt: row.last_seen_at,
   };

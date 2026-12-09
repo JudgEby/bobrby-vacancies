@@ -2,10 +2,12 @@ import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  countVacancies,
   getVacancy,
   hideEmployer,
   listVacancies,
   setVacancyState,
+  unhideEmployer,
   upsertVacancy,
 } from "../lib/repository";
 import { makeCard, twoPhones } from "./helpers/card";
@@ -140,6 +142,51 @@ describe("listVacancies", () => {
     const rows = listVacancies(db, "new", NOW);
     expect(rows[0].descriptionText).toBe("Работа в магазине у дома.");
     expect(rows[0].contactName).toBe("Иван");
+  });
+});
+
+describe("employer facts", () => {
+  it("hides every listing of one employer and brings them back on unhide", () => {
+    seed("15_9", { title: "Вакансия 9", unp: "200000000" }, 30);
+    expect(titles("all")).not.toContain("Вакансия 9");
+    expect(countVacancies(db, "all", NOW)).toBe(5);
+    expect(unhideEmployer(db, "200000000")).toBe(1);
+    expect(titles("all")).toContain("Вакансия 7");
+    expect(titles("all")).toContain("Вакансия 9");
+    expect(countVacancies(db, "all", NOW)).toBe(7);
+    expect(unhideEmployer(db, "200000000")).toBe(0);
+  });
+
+  it("keeps a favourite of a hidden employer reachable in «Избранное»", () => {
+    const favourite = seed("15_12", { title: "Вакансия 12", unp: "400000000" }, 30);
+    setVacancyState(db, favourite, { status: "favorite" });
+    hideEmployer(db, "400000000", "ООО Скрытое-2");
+    const [row] = listVacancies(db, "favorite", NOW);
+    expect(row.title).toBe("Вакансия 12");
+    expect(row.hiddenByEmployer).toBe(true);
+  });
+
+  it("tells which cards are hidden through their employer", () => {
+    const [row] = listVacancies(db, "hidden", NOW).filter((v) => v.title === "Вакансия 7");
+    expect(row.status).toBe("none");
+    expect(row.unp).toBe("200000000");
+    expect(row.hiddenByEmployer).toBe(true);
+    expect(row.employerListings).toBe(0);
+  });
+
+  it("counts the employer's visible listings", () => {
+    seed("15_10", { title: "Вакансия 10", unp: "300000000" }, 30);
+    seed("15_11", { title: "Вакансия 11", unp: "300000000" }, 30);
+    const rows = listVacancies(db, "all", NOW).filter((v) => v.unp === "300000000");
+    expect(rows.map((v) => v.employerListings)).toEqual([2, 2]);
+    expect(rows.every((v) => v.hiddenByEmployer === false)).toBe(true);
+  });
+
+  it("reports no employer for a vacancy without UNP", () => {
+    const rows = listVacancies(db, "all", NOW).filter((v) => v.title === "Вакансия 8");
+    expect(rows[0].unp).toBeNull();
+    expect(rows[0].hiddenByEmployer).toBe(false);
+    expect(rows[0].employerListings).toBe(0);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   UnknownVacancyError,
   hideEmployer,
   setVacancyState,
+  unhideEmployer,
   upsertVacancy,
 } from "../lib/repository";
 import { makeCard, twoPhones } from "./helpers/card";
@@ -166,5 +167,12 @@ describe("hideEmployer", () => {
       removed_at: string | null;
     };
     expect(vacancy.removed_at).toBeNull();
+  });
+
+  it("removes the employer row and reports the change count", () => {
+    hideEmployer(db, "100000000", "ООО Тест");
+    expect(unhideEmployer(db, "100000000")).toBe(1);
+    expect(db.prepare("SELECT COUNT(*) AS c FROM employer_hidden").get()).toEqual({ c: 0 });
+    expect(unhideEmployer(db, "100000000")).toBe(0);
   });
 });

@@ -38,6 +38,9 @@ function vacancy(overrides: Partial<VacancySummary> = {}): VacancySummary {
     status: "none",
     note: null,
     removedAt: null,
+    unp: "100000000",
+    hiddenByEmployer: false,
+    employerListings: 1,
     contacts: [],
     ...overrides,
   };
