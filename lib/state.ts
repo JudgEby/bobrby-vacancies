@@ -1,0 +1,148 @@
+import type Database from "better-sqlite3";
+
+import {
+  UnknownVacancyError,
+  getVacancy,
+  hideEmployer,
+  setVacancyState,
+  unhideEmployer,
+  type VacancyStatus,
+} from "./repository";
+
+/**
+ * The longest note the owner can write on one vacancy. Enforced here, in the
+ * textarea's `maxLength` and by the parse below, so a long paste cannot reach
+ * SQLite through any of them.
+ */
+export const NOTE_MAX_LENGTH = 2000;
+
+/** One change the list screen asks for. The route turns a JSON body into this. */
+export type StateCommand =
+  | { action: "status"; id: number; status: VacancyStatus }
+  | { action: "note"; id: number; note: string | null }
+  | { action: "hide-employer"; id: number }
+  | { action: "unhide-employer"; unp: string };
+
+export type ParseStateResult =
+  | { ok: true; command: StateCommand }
+  | { ok: false; error: string };
+
+const STATUSES: VacancyStatus[] = ["none", "favorite", "responded", "hidden"];
+
+/** Exactly the keys each action takes: nothing extra, nothing missing. */
+const COMMAND_KEYS: Record<StateCommand["action"], string[]> = {
+  status: ["action", "id", "status"],
+  note: ["action", "id", "note"],
+  "hide-employer": ["action", "id"],
+  "unhide-employer": ["action", "unp"],
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isVacancyStatus(value: unknown): value is VacancyStatus {
+  return typeof value === "string" && (STATUSES as string[]).includes(value);
+}
+
+/**
+ * The mark a press of a status button leaves behind: pressing the current status
+ * clears it, pressing another one replaces it. There is one status per vacancy,
+ * so "clear" and "switch" are the only two outcomes.
+ */
+export function nextStatus(current: VacancyStatus, pressed: VacancyStatus): VacancyStatus {
+  return current === pressed ? "none" : pressed;
+}
+
+/**
+ * Turns a request body into a command. Every field is checked and nothing is
+ * defaulted: a body that names a field its action does not take is rejected
+ * rather than silently ignored, so a typo in a caller never writes half a change.
+ * `error` is a developer-facing English sentence; the route answers 400.
+ */
+export function parseStateCommand(input: unknown): ParseStateResult {
+  if (!isRecord(input)) return { ok: false, error: "body must be an object" };
+
+  const action = input.action;
+  if (typeof action !== "string" || !(action in COMMAND_KEYS)) {
+    return { ok: false, error: "unknown action" };
+  }
+  const name = action as StateCommand["action"];
+  const allowed = COMMAND_KEYS[name];
+
+  for (const key of Object.keys(input)) {
+    if (!allowed.includes(key)) return { ok: false, error: `unexpected field: ${key}` };
+  }
+  for (const key of allowed) {
+    if (!(key in input)) return { ok: false, error: `missing field: ${key}` };
+  }
+
+  if (name === "unhide-employer") {
+    const unp = input.unp;
+    if (typeof unp !== "string" || !/^\d{9}$/.test(unp)) {
+      return { ok: false, error: "unp must be 9 digits" };
+    }
+    return { ok: true, command: { action: name, unp } };
+  }
+
+  const id = input.id;
+  if (typeof id !== "number" || !Number.isInteger(id) || id < 1) {
+    return { ok: false, error: "id must be a positive integer" };
+  }
+
+  if (name === "status") {
+    if (!isVacancyStatus(input.status)) return { ok: false, error: "unknown status" };
+    return { ok: true, command: { action: name, id, status: input.status } };
+  }
+  if (name === "hide-employer") {
+    return { ok: true, command: { action: name, id } };
+  }
+
+  const note = input.note;
+  if (note !== null && typeof note !== "string") {
+    return { ok: false, error: "note must be a string or null" };
+  }
+  const trimmed = note === null ? null : note.trim();
+  if (trimmed !== null && trimmed.length > NOTE_MAX_LENGTH) {
+    return { ok: false, error: `note is longer than ${NOTE_MAX_LENGTH} characters` };
+  }
+  return { ok: true, command: { action: "note", id, note: trimmed === "" ? null : trimmed } };
+}
+
+/** A hide was asked for a vacancy whose card printed no UNP. */
+export class MissingEmployerError extends Error {
+  constructor(vacancyId: number) {
+    super(`vacancy ${vacancyId} has no employer UNP`);
+    this.name = "MissingEmployerError";
+  }
+}
+
+/**
+ * Writes one command. Throws `UnknownVacancyError` for an id the database does
+ * not hold and `MissingEmployerError` when an employer hide has no UNP to hide;
+ * both are turned into answers by the route, not by this layer.
+ */
+export function applyStateCommand(
+  db: Database.Database,
+  command: StateCommand,
+  now: Date = new Date(),
+): void {
+  switch (command.action) {
+    case "status":
+      setVacancyState(db, command.id, { status: command.status }, now);
+      return;
+    case "note":
+      setVacancyState(db, command.id, { note: command.note }, now);
+      return;
+    case "hide-employer": {
+      const vacancy = getVacancy(db, command.id, now);
+      if (vacancy === null) throw new UnknownVacancyError(command.id);
+      if (vacancy.unp === null) throw new MissingEmployerError(command.id);
+      hideEmployer(db, vacancy.unp, vacancy.company, now);
+      return;
+    }
+    case "unhide-employer":
+      unhideEmployer(db, command.unp);
+      return;
+  }
+}
