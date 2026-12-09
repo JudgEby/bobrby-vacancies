@@ -102,7 +102,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 - **Build:**
   - `/` reads the database on the server; tabs via a query parameter; counters
     on every tab; the card component from the design (title, company, salary,
-    date, views, badges, contacts, description excerpt with expand).
+    date, badges, contacts, description excerpt with expand).
   - Visual style from `app/globals.css`; no component library.
   - Empty state while the first sync runs, error state for a failed run.
 - **Done when:** `npm run build` passes and every tab shows the right subset of

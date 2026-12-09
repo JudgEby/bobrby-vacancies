@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { load } from "cheerio";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ParserError, parseCard } from "../lib/parser";
 
 const PAGE = "https://bobr.by/job/vacancy/";
@@ -108,6 +108,45 @@ describe("parseCard", () => {
         "</div>",
     );
     expect(unpaid.salaryRaw).toBeNull();
+  });
+
+  it("falls back to the VIP title when the plain title anchor is empty", () => {
+    const c = snippet(
+      '<div class="obn__item" rec_id="15_600">' +
+        '<a class="obn__item-title" href="/job/vacancy/600"></a>' +
+        '<a class="obn__item_topsw_title" href="/job/vacancy/600">Электрик</a>' +
+        '<div class="obn__item-info-desc">Текст</div>' +
+        '<div class="obn__item-footer-date">9 декабря 15:26</div>' +
+        "</div>",
+    );
+    expect(c.title).toBe("Электрик");
+  });
+
+  it("wraps a broken title link into ParserError", () => {
+    expect(() =>
+      snippet(
+        '<div class="obn__item" rec_id="15_601">' +
+          '<a class="obn__item-title" href="http://[">Кривая ссылка</a>' +
+          '<div class="obn__item-info-desc">Текст</div>' +
+          '<div class="obn__item-footer-date">9 декабря 15:26</div>' +
+          "</div>",
+      ),
+    ).toThrow(ParserError);
+  });
+
+  it("warns when a contact image has no src", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const c = snippet(
+      '<div class="obn__item" rec_id="15_602">' +
+        '<a class="obn__item-title" href="/job/vacancy/602">Водитель</a>' +
+        '<div class="obn__item-info-desc">Текст</div>' +
+        '<ul><li class="card-simple__phones"><div class="null-phone velcom"><img></div></li></ul>' +
+        '<div class="obn__item-footer-date">9 декабря 15:26</div>' +
+        "</div>",
+    );
+    expect(c.contacts).toHaveLength(0);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("fails when the card has no rec_id", () => {

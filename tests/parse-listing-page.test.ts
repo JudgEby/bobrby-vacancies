@@ -82,4 +82,20 @@ describe("parseListingPage", () => {
     expect(page.lastPage).toBe(1);
     expect(page.cards).toHaveLength(1);
   });
+
+  it("names the missing cards first on a stub answer", () => {
+    expect(() =>
+      parseListingPage("<html><body>Сервис недоступен</body></html>", PAGE, now),
+    ).toThrow(/no vacancy cards found/);
+  });
+
+  it("fails when the container is empty although the counter is present", () => {
+    expect(() =>
+      parseListingPage(
+        '<span class="page_listing_counter">939</span><div class="page_listing_container"></div>',
+        PAGE,
+        now,
+      ),
+    ).toThrow(/no vacancy cards found/);
+  });
 });

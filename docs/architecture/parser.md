@@ -36,7 +36,7 @@ document.
 | Field | Source |
 |---|---|
 | `externalId` | `rec_id` attribute of the card, part after `15_` |
-| `url` | `a.obn__item-title[href]`, resolved against the page URL; VIP cards keep the title in `a.obn__item_topsw_title` |
+| `url` | the first of `a.obn__item-title` / `a.obn__item_topsw_title` that has both an `href` and a non-empty title, resolved against the page URL; VIP cards only have the second selector |
 | `title` | the same anchor; a trailing `<em>*</em>` site marker is dropped |
 | `descriptionHtml` / `descriptionText` | `div.obn__item-info-desc`; text keeps `<br>` as a line break and decodes entities |
 | `salaryRaw` | `li.obn__item-contacts-price`, label `Зарплата:` stripped; null when empty |
@@ -56,7 +56,9 @@ Notes that cost time if forgotten:
   limited to `velcom|mts|life|btc` — one card carried `viber`. The parser stores
   the first class other than `null-phone`, or null.
 - 11 of the 49 cards on page 1 carry 2–3 numbers inside one
-  `li.card-simple__phones`; every image becomes its own contact.
+  `li.card-simple__phones`; every image becomes its own contact. An image
+  without `src` is skipped and named in a `console.warn`, never dropped in
+  silence.
 - VIP cards have no `a.obn__item-title`; reading only that selector leaves 40 of
   49 titles empty.
 
@@ -65,7 +67,9 @@ Notes that cost time if forgotten:
 The site prints `9 декабря 15:26` and no year. `parsePublishedDate` builds the
 date in local time with the current year, and uses the previous year when the
 result would be more than 24 hours in the future. A date without time is
-accepted at 00:00; anything else raises `ParserError`.
+accepted at 00:00. A day the month does not have (`31 февраля`, `29 февраля` of
+a common year) is refused rather than rolled over into the next month; anything
+unparsed raises `ParserError`.
 
 `views` is not collected at all (owner decision, 2026-12-09): the live HTML ships
 the counter empty and the number is filled by the site's JavaScript.
@@ -76,10 +80,11 @@ The parser must fail loudly, never return an empty list:
 
 | Situation | Result |
 |---|---|
-| no `div.obn__item` inside the container | `ParserError("no vacancy cards found")` |
+| no `div.obn__item` inside the container (checked first, so a captcha or error page says so) | `ParserError("no vacancy cards found")` |
 | no `span.page_listing_counter` | `ParserError("listing counter not found")` |
 | a card without `rec_id`, title, title link or publication date | `ParserError` naming the card index and `rec_id` |
-| an unknown date format | `ParserError` |
+| a title link that is not a valid URL | `ParserError` naming the card |
+| an unknown date format or a day the month does not have | `ParserError` |
 
 This matters in Phase 3: an empty card list on a complete pass would archive the
 whole database.

@@ -57,9 +57,15 @@ export function parsePublishedDate(raw: string, now: Date): Date {
     throw new ParserError(`unrecognised publication date: ${raw}`);
   }
 
-  let candidate = new Date(now.getFullYear(), monthIndex, day, hours, minutes);
+  const build = (year: number) => new Date(year, monthIndex, day, hours, minutes);
+  let candidate = build(now.getFullYear());
   if (candidate.getTime() - now.getTime() > DAY_MS) {
-    candidate = new Date(now.getFullYear() - 1, monthIndex, day, hours, minutes);
+    candidate = build(now.getFullYear() - 1);
+  }
+  // A day the month does not have (31 February, 29 February of a common year)
+  // rolls over silently; refuse it instead of storing a shifted date.
+  if (candidate.getMonth() !== monthIndex || candidate.getDate() !== day) {
+    throw new ParserError(`unrecognised publication date: ${raw}`);
   }
   return candidate;
 }
@@ -96,6 +102,28 @@ function base64Of(src: string): string | null {
   return match ? match[1].trim() : null;
 }
 
+function resolveUrl(href: string, baseUrl: string, externalId: string): string {
+  try {
+    return new URL(href, baseUrl).toString();
+  } catch {
+    throw new ParserError(`card ${externalId} has an unusable link: ${href}`);
+  }
+}
+
+function titleOf(anchor: Cheerio<Element>): string {
+  // The site marks some listings with a trailing <em>*</em>; it is not part of
+  // the title.
+  const titleNode = anchor.clone();
+  const marks = titleNode.find("em");
+  marks.each((index) => {
+    const mark = marks.eq(index);
+    if (mark.text().trim() === "*") {
+      mark.remove();
+    }
+  });
+  return collapse(titleNode.text());
+}
+
 function operatorOf(wrapper: Cheerio<Element>): string | null {
   const classes = (wrapper.attr("class") ?? "").split(/\s+/);
   return classes.find((name) => name.length > 0 && name !== "null-phone") ?? null;
@@ -119,29 +147,24 @@ export function parseCard(
     throw new ParserError("card has no rec_id");
   }
 
-  const plainTitle = el.find("a.obn__item-title").first();
-  const anchor = plainTitle.length > 0 ? plainTitle : el.find("a.obn__item_topsw_title").first();
-  if (anchor.length === 0) {
-    throw new ParserError(`card ${externalId} has no title`);
-  }
-  const href = anchor.attr("href");
-  if (!href) {
-    throw new ParserError(`card ${externalId} has no title link`);
-  }
-
-  // The site marks some listings with a trailing <em>*</em>; it is not part of
-  // the title.
-  const titleNode = anchor.clone();
-  const marks = titleNode.find("em");
-  marks.each((index) => {
-    const mark = marks.eq(index);
-    if (mark.text().trim() === "*") {
-      mark.remove();
+  const anchors = el.find("a.obn__item-title, a.obn__item_topsw_title");
+  let title = "";
+  let href: string | undefined;
+  for (let index = 0; index < anchors.length && href === undefined; index += 1) {
+    const anchor = anchors.eq(index);
+    const candidateHref = anchor.attr("href");
+    if (!candidateHref) {
+      continue;
     }
-  });
-  const title = collapse(titleNode.text());
-  if (!title) {
-    throw new ParserError(`card ${externalId} has an empty title`);
+    const candidateTitle = titleOf(anchor);
+    if (!candidateTitle) {
+      continue;
+    }
+    title = candidateTitle;
+    href = candidateHref;
+  }
+  if (href === undefined) {
+    throw new ParserError(`card ${externalId} has no title with a link`);
   }
 
   const description = el.find("div.obn__item-info-desc").first();
@@ -173,6 +196,7 @@ export function parseCard(
     const wrapper = phoneWrappers.eq(index);
     const src = wrapper.find("img").first().attr("src");
     if (!src) {
+      console.warn(`card ${externalId}: phone image without src skipped`);
       return;
     }
     contacts.push({
@@ -187,6 +211,7 @@ export function parseCard(
   emailImages.each((index) => {
     const src = emailImages.eq(index).attr("src");
     if (!src) {
+      console.warn(`card ${externalId}: email image without src skipped`);
       return;
     }
     contacts.push({ kind: "email", operator: null, src, base64: base64Of(src) });
@@ -194,7 +219,7 @@ export function parseCard(
 
   return {
     externalId,
-    url: new URL(href, baseUrl).toString(),
+    url: resolveUrl(href, baseUrl, externalId),
     title,
     descriptionHtml,
     descriptionText: htmlToText(descriptionHtml),
@@ -224,6 +249,26 @@ export function parseListingPage(
 ): ListingPage {
   const $ = load(html);
 
+  const cards: VacancyCard[] = [];
+  $("div.page_listing_container div.obn__item").each((index, node) => {
+    const selection = $(node);
+    try {
+      cards.push(parseCard(selection, baseUrl, now));
+    } catch (error) {
+      if (error instanceof ParserError) {
+        const recId = selection.attr("rec_id") ?? "unknown";
+        throw new ParserError(`card #${index + 1} (rec_id ${recId}): ${error.message}`);
+      }
+      throw error;
+    }
+  });
+
+  // Checked before the counter: a captcha or a 500 page must report "not a
+  // listing", not "counter not found".
+  if (cards.length === 0) {
+    throw new ParserError("no vacancy cards found");
+  }
+
   const totalDigits = $("span.page_listing_counter").first().text().replace(/\D/g, "");
   const totalCount = Number.parseInt(totalDigits, 10);
   if (!Number.isFinite(totalCount)) {
@@ -239,24 +284,6 @@ export function parseListingPage(
       lastPage = value;
     }
   });
-
-  const cards: VacancyCard[] = [];
-  $("div.page_listing_container div.obn__item").each((index, node) => {
-    const selection = $(node);
-    try {
-      cards.push(parseCard(selection, baseUrl, now));
-    } catch (error) {
-      if (error instanceof ParserError) {
-        const recId = selection.attr("rec_id") ?? "unknown";
-        throw new ParserError(`card #${index + 1} (rec_id ${recId}): ${error.message}`);
-      }
-      throw error;
-    }
-  });
-
-  if (cards.length === 0) {
-    throw new ParserError("no vacancy cards found");
-  }
 
   return { totalCount, lastPage, cards };
 }

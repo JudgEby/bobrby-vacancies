@@ -6,7 +6,7 @@ Status: approved by the owner (product decisions), waiting for the build plan
 ## 1. Intent
 
 The owner looks for a job in Bobruisk and browses vacancies on
-`https://bobr.by/job/vacancy/`. The site shows 937 listings spread over 19 pages,
+`https://bobr.by/job/vacancy/`. The site shows about 939 listings spread over 19 pages,
 has no personal "saved / already answered / not interested" marks, and hides
 phone numbers and e-mail addresses inside images, so they cannot be copied as
 text.
@@ -71,7 +71,7 @@ nothing already rejected comes back, and contacts are readable.
 - URL: `https://bobr.by/job/vacancy/?page=N`, page 1 is
   `https://bobr.by/job/vacancy/`.
 - 50 cards per page. Total count is printed by the site in
-  `span.page_listing_counter` (937 on 2026-12-09). The last page number must be
+  `span.page_listing_counter` (939 on 2026-12-09; the number moves). The last page number must be
   derived from the pagination block, never hardcoded.
 - Pagination block: `div.std__pagination_list.ajax_pager`, the last
   `a.std__pagination_item[data-page]` gives the highest page number.
@@ -111,7 +111,7 @@ is the site's listing number and the natural key for de-duplication.
 | company | `li.obn__item-contacts-company a` | href to `/katalog/...` |
 | unp | `li.obn__item-contacts-unp p` | `УНП: 790795900` |
 | city | `div.obn__item_stdcity span` or `div.obn__item_vipcity span` | one of the two |
-| is_vip | `div.obn__item_vipwrapper`, `div.obn__item-vipcity` presence | |
+| is_vip | `data-vip="1"` on the card root | the `obn__item_vipwrapper` / `obn__item-vipcity` blocks agree with it on the 99 fixture cards |
 | published | `div.obn__item-footer-date` | `9 декабря 15:26`, no year |
 | phone images | `li.card-simple__phones .null-phone img` | one or more per card; the operator class on the wrapper is often absent (VIP cards) and is not limited to the four mobile operators |
 | e-mail image | `li.obn__item-contacts-email img` | at most one |
@@ -128,14 +128,14 @@ the parser must select cards by the card root selector (`div.obn__item` inside
 
 Consequences: a single pass over the list pages collects title, full text,
 salary, contact name, company, UNP, city, date, the VIP mark and both contact
-images. There is no need to open 937 detail pages.
+images. There is no need to open about 939 detail pages.
 
 ### 5.3 Contact images
 
 Both images are rendered text, not captchas: phone is 140x28 px, e-mail is
 280x26 px, black (phone) or blue (e-mail) text on white, no noise, no rotation.
 Verified on 2026-12-09 by extracting samples from the saved page. Rough volume:
-about 1 100 phone images and 700 e-mail images at 937 listings.
+about 1 100 phone images and 700 e-mail images at about 939 listings.
 
 ### 5.4 Environment
 

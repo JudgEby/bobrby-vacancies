@@ -26,6 +26,16 @@ describe("parsePublishedDate", () => {
     expect([d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()]).toEqual([5, 5, 0, 0]);
   });
 
+  it("rejects a day that does not exist in that month", () => {
+    expect(() => parsePublishedDate("31 февраля 10:00", at(2026, 3, 1))).toThrow(ParserError);
+    expect(() => parsePublishedDate("29 февраля 10:00", at(2026, 3, 1))).toThrow(ParserError);
+  });
+
+  it("accepts 29 February in a leap year", () => {
+    const d = parsePublishedDate("29 февраля 10:00", at(2024, 3, 1));
+    expect([d.getMonth() + 1, d.getDate()]).toEqual([2, 29]);
+  });
+
   it("rejects an unknown format", () => {
     expect(() => parsePublishedDate("вчера", at(2026, 12, 9))).toThrow(ParserError);
   });
