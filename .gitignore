@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+build/
+next-env.d.ts
+
+# Local database and caches
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/tessdata/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Saved-page assets: banners, CSS and JS of the site, useless for parsing
+# (the two HTML pages themselves stay in the repository as fixtures)
+examples/*_files/
+
+# Agent working files, never committed
+docs/superpowers/
+.superpowers/
+.scaffolding-checkpoint.md
+
+# Logs and OS noise
+*.log
+npm-debug.log*
+Thumbs.db
+.DS_Store
+
+# TypeScript build info
+*.tsbuildinfo

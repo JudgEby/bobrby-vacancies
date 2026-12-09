@@ -1,0 +1,126 @@
+# bobrby-vacancies — Agent Guide
+
+A local, single-user tracker for the vacancies of `https://bobr.by/job/vacancy/`.
+It collects every listing into a SQLite file, reads the phone numbers and e-mail
+addresses that the site draws as images, and keeps the owner's marks: favourite,
+answered with a note, not interesting. Next.js (App Router, TypeScript) serves
+the UI; a detached Node process does the crawl; nothing leaves the machine.
+
+Status: **skeleton phase** — only a placeholder page exists. The approved design
+is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code will do is described in
+`docs/architecture/` with planned parts marked `Planned (not implemented)`.
+
+## Workflow
+
+Owner decisions for this repository (2026-12-09):
+
+- **No ticket board.** Work starts from the owner's request, not from a tracker.
+- **No pull requests.** Changes are committed to `main` directly.
+- Commit locally as you work; **push only after the owner's explicit yes** for
+  that push. Never force-push.
+- Commit messages in English, Conventional Commits
+  (`feat:`, `fix:`, `docs:`, `chore:`); tickets do not exist, so no ticket keys.
+- Describe a change to the owner in Russian, in plain language; code, comments
+  and documentation stay English.
+
+## Commands
+
+Verified on Node.js 22.15.0, npm 10.9.2:
+
+| Command | What it does |
+|---|---|
+| `npm install` | install dependencies |
+| `npm run dev` | start the app on http://localhost:3000 |
+| `npm run build` | production build (also type-checks the app) |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run start` | serve a finished build |
+
+There is no test runner yet; the parser tests are the first thing the collection
+work adds.
+
+## Structure
+
+| Path | Contents |
+|---|---|
+| `app/` | Next.js App Router: layouts, pages, route handlers |
+| `docs/architecture/` | what the code does, one topic per file |
+| `data/` | the SQLite file and caches, git-ignored except `.gitkeep` |
+| `examples/` | two saved site pages used as parser fixtures |
+| `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` | the approved design and its reasoning |
+
+## Skills
+
+Project rules decide WHAT happens and WHEN: approval, size of the work,
+verification commands. Skills decide HOW each step is done. Following this file
+never replaces a skill: if a skill named below is available in your session,
+invoke it at that step.
+
+| Step in this project | Skill | Limits here |
+|---|---|---|
+| a feature or a behaviour change is described | `brainstorming` | the outcome is an agreed design, not code; do not start building until the owner approves |
+| a bug or an unexpected result appears | `systematic-debugging` | find the cause first; no fix before the cause is confirmed |
+| a multi-step task is agreed | `writing-plans`, then `executing-plans` | the plan is a working file under `docs/superpowers/plans/`, git-ignored |
+| code is written or fixed | `test-driven-development` | a failing test first, once a test runner exists |
+| before saying "done" | `verification-before-completion` | run the commands from the Read Map row of the touched area |
+| review before finishing | `requesting-code-review` | findings only; no PRs and no branches — changes land on `main` |
+
+Skill artifacts (design specs, plans) are working files, not deferred work and
+not project documentation: they live in `docs/superpowers/` and are never
+committed.
+
+## Gotchas
+
+- **Both saved pages in `examples/` are the same page** (both are page 2: the
+  same 51 `rec_id` values and the same active page marker). There is no saved
+  page 1. Capture fresh fixtures before writing parser tests, and keep in mind
+  that live HTML differs from a browser save: relative links, no `inited` class.
+- **Contact images use `src="data: image/png;base64,..."` with a space after
+  `data:`.** A selector `[src^="data:image/png"]` silently matches nothing.
+- **50 cards per page, 51 `rec_id` values.** A promo block outside the list
+  repeats the attribute; select cards inside `div.page_listing_container`.
+- **A card may carry several phone numbers** (6 of 50 in the saved page have
+  two, one has four). Never keep only the first.
+- **The site hides contacts on purpose.** OCR is best-effort; every recognised
+  contact is shown next to its image and labelled automatic.
+- **`robots.txt`** disallows the site's keyword search and some service filters;
+  listing pagination is allowed. Keep one request at a time, 1.2 s apart.
+- `data/` is git-ignored: never commit the database, a WAL file or OCR weights.
+
+## Read Map
+
+| Task | Read in docs/architecture/ | Start in code | Verify with |
+|---|---|---|---|
+| parse a card field, or the site markup changed | `overview.md` §3, `sync-pipeline.md` | `scripts/sync.mjs` (planned) | parser tests against `examples/`, then `npm run typecheck` |
+| change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `scripts/sync.mjs`, `app/api/sync/` (planned) | a run with one page failing stays `partial` and archives nothing |
+| change OCR or contact validation | `sync-pipeline.md` | OCR module (planned) | OCR tests, `npm run typecheck` |
+| change a database field, table or index | `data-model.md` | schema module (planned) | `npm run build`, a fresh database is created and an old one keeps its data |
+| change a tab, a card or a screen | `ui-and-api.md` | `app/page.tsx`, `app/vacancy/` (planned) | `npm run build`, check in the browser |
+| add or change a request between page and database | `ui-and-api.md` | `app/api/` (planned) | the route rejects a bad body with 400, `npm run typecheck` |
+| Anything not listed above | `overview.md` | — | — |
+
+IMPORTANT: Start with the files mapped to your current task. If they are not
+enough, read the code they point to — never load the entire
+`docs/architecture/` folder at once.
+
+## Docs Hygiene
+
+- **`AGENTS.md` is a map, not a journal.** A change belongs in the
+  `docs/architecture/` file whose `Covers:` line names the code it touches; add
+  a `Read when:` line instead of growing this file. Limit: 12 000 characters
+  without `\r`, checked after every edit with
+  `python -c "print(len(open('AGENTS.md', encoding='utf-8').read()))"`. Crossing
+  it moves details into their topic file in the same work.
+- Code is the source of truth. When documentation and implemented code disagree,
+  fix the documentation.
+- A file added to or removed from `docs/architecture/` updates the Read Map
+  immediately; do not delete a stale file silently — propose removal in the
+  report.
+- Do not document plans as facts: a feature that does not exist is marked
+  `Planned (not implemented)`, or left out.
+- Definition of done: compare the changed code with the `Covers:` lines of the
+  files that mention it, and update the description — or confirm it still holds.
+- Code references in `AGENTS.md` and `docs/architecture/` are a name plus its
+  file — `HomePage` in `app/page.tsx`; a spot without its own name is the
+  enclosing symbol plus a few words on what to look for. Line numbers shift with
+  every edit above them; names survive and are found by search. The `path:line`
+  format is for chat replies, not for files in the repo.

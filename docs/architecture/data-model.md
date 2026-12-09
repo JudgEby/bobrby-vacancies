@@ -1,0 +1,120 @@
+# Data model
+
+Covers: `data/app.db`, the SQLite schema and its invariants (no schema code
+exists yet — the DDL below is the agreed target).
+Read when: adding a field, writing a query, changing how marks or archive state
+are stored, or wondering why owner data lives in a separate table.
+
+Status: `Planned (not implemented)`. The database is created by the schema
+module on first start; `data/` is git-ignored except `data/.gitkeep`.
+
+## Tables
+
+```sql
+CREATE TABLE vacancies (
+  id                INTEGER PRIMARY KEY,
+  external_id       TEXT NOT NULL UNIQUE,      -- rec_id after "15_"
+  url               TEXT NOT NULL,
+  title             TEXT NOT NULL,
+  description_html  TEXT NOT NULL,
+  description_text  TEXT NOT NULL,
+  salary_raw        TEXT,
+  contact_name      TEXT,
+  company           TEXT,
+  company_url       TEXT,
+  unp               TEXT,
+  city              TEXT,
+  published_raw     TEXT NOT NULL,             -- "9 декабря 15:26"
+  published_at      TEXT NOT NULL,             -- ISO 8601, year inferred
+  views             INTEGER,
+  is_vip            INTEGER NOT NULL DEFAULT 0,
+  first_seen_at     TEXT NOT NULL,
+  last_seen_at      TEXT NOT NULL,
+  removed_at        TEXT,                      -- set only by a fully successful sync
+  content_hash      TEXT NOT NULL
+);
+
+CREATE TABLE vacancy_contacts (
+  id                INTEGER PRIMARY KEY,
+  vacancy_id        INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
+  kind              TEXT NOT NULL,             -- phone|email
+  position          INTEGER NOT NULL DEFAULT 0,
+  operator          TEXT,                      -- velcom|mts|life|btc
+  image_hash        TEXT NOT NULL,             -- joins ocr_cache
+  value             TEXT,                      -- recognised, normalised
+  value_raw         TEXT,                      -- OCR output before normalisation
+  valid             INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (vacancy_id, kind, image_hash)
+);
+
+CREATE TABLE vacancy_state (
+  vacancy_id        INTEGER PRIMARY KEY REFERENCES vacancies(id) ON DELETE CASCADE,
+  status            TEXT NOT NULL DEFAULT 'none', -- none|favorite|responded|hidden
+  note              TEXT,
+  updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE employer_hidden (
+  unp               TEXT PRIMARY KEY,
+  company           TEXT,
+  created_at        TEXT NOT NULL
+);
+
+CREATE TABLE sync_runs (
+  id                INTEGER PRIMARY KEY,
+  pid               INTEGER,
+  started_at        TEXT NOT NULL,
+  finished_at       TEXT,
+  status            TEXT NOT NULL,             -- running|ok|partial|failed
+  pages_total       INTEGER,
+  pages_done        INTEGER NOT NULL DEFAULT 0,
+  found             INTEGER NOT NULL DEFAULT 0,
+  inserted          INTEGER NOT NULL DEFAULT 0,
+  updated           INTEGER NOT NULL DEFAULT 0,
+  archived          INTEGER NOT NULL DEFAULT 0,
+  ocr_done          INTEGER NOT NULL DEFAULT 0,
+  ocr_total         INTEGER NOT NULL DEFAULT 0,
+  error             TEXT
+);
+
+CREATE TABLE ocr_cache (
+  image_hash        TEXT NOT NULL,             -- sha256 of the PNG bytes
+  engine            TEXT NOT NULL,             -- engine + preprocessing version
+  kind              TEXT NOT NULL,             -- phone|email
+  text              TEXT NOT NULL,
+  valid             INTEGER NOT NULL,
+  attempts          INTEGER NOT NULL DEFAULT 1,
+  created_at        TEXT NOT NULL,
+  PRIMARY KEY (image_hash, engine)
+);
+
+CREATE INDEX idx_vac_published ON vacancies(published_at DESC);
+CREATE INDEX idx_vac_last_seen ON vacancies(last_seen_at DESC);
+CREATE INDEX idx_vac_removed   ON vacancies(removed_at);
+CREATE INDEX idx_contact_vac   ON vacancy_contacts(vacancy_id);
+```
+
+Database settings: WAL mode, foreign keys on.
+
+## Invariants
+
+- **Owner data has its own table.** A sync only writes `vacancies` and
+  `vacancy_contacts`, so a buggy upsert cannot erase a note or a status.
+  Anything that reads a listing together with its mark joins `vacancy_state`.
+- **One status per vacancy.** `none` is the absence of a mark; the list tabs map
+  to `status = 'favorite'`, `'responded'`, `'hidden'`. There is no combination
+  of marks.
+- **Contacts are per image.** A card with four phone images yields four
+  `vacancy_contacts` rows. Storing one number on the vacancy would silently drop
+  the rest, and the numbers are the main value of the project.
+- **`external_id` is the natural key.** It comes from `rec_id` on the card and
+  is stable across syncs; the URL is derived from it.
+- **`removed_at` only grows on a complete pass.** A sync that could not read
+  every page finishes as `partial` and archives nothing.
+- **`ocr_cache` is keyed by image bytes plus engine version.** Re-running the
+  same image costs nothing; changing the preprocessing invalidates every entry
+  at once. An entry with `valid = 0` is retried by later syncs until
+  `attempts = 3`.
+- **`published_at` keeps the raw string beside it.** The site prints no year, so
+  the inference rule (see `overview.md` §3) can be audited against
+  `published_raw`.
