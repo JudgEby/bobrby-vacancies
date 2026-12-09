@@ -216,3 +216,214 @@ export function hideEmployer(
      ON CONFLICT(unp) DO UPDATE SET company = excluded.company`,
   ).run(unp, company, now.toISOString());
 }
+
+/** The six tabs of the list screen (design §11.1). */
+export type VacancyTab = "all" | "new" | "favorite" | "responded" | "archived" | "hidden";
+
+export interface VacancySummary {
+  id: number;
+  externalId: string;
+  url: string;
+  title: string;
+  company: string | null;
+  salaryRaw: string | null;
+  publishedAt: string;
+  publishedRaw: string;
+  city: string | null;
+  isVip: boolean;
+  /** First seen within the last three days: drives the «новое» badge. */
+  isNew: boolean;
+  status: VacancyStatus;
+  note: string | null;
+  removedAt: string | null;
+  contacts: VacancyContactRow[];
+}
+
+export interface VacancyDetail extends VacancySummary {
+  descriptionHtml: string;
+  descriptionText: string;
+  contactName: string | null;
+  companyUrl: string | null;
+  unp: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+const NEW_WINDOW_DAYS = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const HIDDEN_EMPLOYER = "(v.unp IS NULL OR v.unp NOT IN (SELECT unp FROM employer_hidden))";
+
+/**
+ * The `WHERE` of each tab. «Все» and «Новые» are the only tabs an employer hide
+ * filters: a favourite stays reachable even when its employer is hidden, which
+ * is what the design's tab table says.
+ */
+const TAB_PREDICATE: Record<VacancyTab, string> = {
+  all: `v.removed_at IS NULL AND COALESCE(s.status, 'none') <> 'hidden' AND ${HIDDEN_EMPLOYER}`,
+  new: `v.removed_at IS NULL AND COALESCE(s.status, 'none') <> 'hidden' AND ${HIDDEN_EMPLOYER} AND v.first_seen_at >= ?`,
+  favorite: `COALESCE(s.status, 'none') = 'favorite'`,
+  responded: `COALESCE(s.status, 'none') = 'responded'`,
+  archived: `v.removed_at IS NOT NULL AND COALESCE(s.status, 'none') <> 'hidden'`,
+  hidden: `(COALESCE(s.status, 'none') = 'hidden' OR v.unp IN (SELECT unp FROM employer_hidden))`,
+};
+
+const SUMMARY_COLUMNS = `
+  v.id, v.external_id, v.url, v.title, v.description_html, v.description_text,
+  v.salary_raw, v.contact_name, v.company, v.company_url, v.unp, v.city,
+  v.published_raw, v.published_at, v.is_vip, v.first_seen_at, v.last_seen_at,
+  v.removed_at, COALESCE(s.status, 'none') AS status, s.note
+`;
+
+interface VacancyDbRow {
+  id: number;
+  external_id: string;
+  url: string;
+  title: string;
+  description_html: string;
+  description_text: string;
+  salary_raw: string | null;
+  contact_name: string | null;
+  company: string | null;
+  company_url: string | null;
+  unp: string | null;
+  city: string | null;
+  published_raw: string;
+  published_at: string;
+  is_vip: number;
+  first_seen_at: string;
+  last_seen_at: string;
+  removed_at: string | null;
+  status: VacancyStatus;
+  note: string | null;
+}
+
+interface ContactDbRow {
+  id: number;
+  vacancy_id: number;
+  kind: "phone" | "email";
+  position: number;
+  operator: string | null;
+  image_hash: string;
+  value: string | null;
+  value_raw: string | null;
+  valid: number;
+}
+
+function contactsByVacancy(
+  db: Database.Database,
+  vacancyIds: number[],
+): Map<number, VacancyContactRow[]> {
+  const grouped = new Map<number, VacancyContactRow[]>();
+  if (vacancyIds.length === 0) return grouped;
+  const placeholders = vacancyIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT id, vacancy_id, kind, position, operator, image_hash, value, value_raw, valid
+       FROM vacancy_contacts
+       WHERE vacancy_id IN (${placeholders})
+       ORDER BY vacancy_id, position`,
+    )
+    .all(...vacancyIds) as ContactDbRow[];
+  for (const row of rows) {
+    const list = grouped.get(row.vacancy_id) ?? [];
+    list.push({
+      id: row.id,
+      kind: row.kind,
+      position: row.position,
+      operator: row.operator,
+      imageHash: row.image_hash,
+      value: row.value,
+      valueRaw: row.value_raw,
+      valid: row.valid === 1,
+    });
+    grouped.set(row.vacancy_id, list);
+  }
+  return grouped;
+}
+
+function toSummary(
+  row: VacancyDbRow,
+  contacts: VacancyContactRow[],
+  newestFirstSeen: string,
+): VacancySummary {
+  return {
+    id: row.id,
+    externalId: row.external_id,
+    url: row.url,
+    title: row.title,
+    company: row.company,
+    salaryRaw: row.salary_raw,
+    publishedAt: row.published_at,
+    publishedRaw: row.published_raw,
+    city: row.city,
+    isVip: row.is_vip === 1,
+    isNew: row.first_seen_at >= newestFirstSeen,
+    status: row.status,
+    note: row.note,
+    removedAt: row.removed_at,
+    contacts,
+  };
+}
+
+/**
+ * One tab of the list screen: joined with the owner's mark, sorted newest
+ * first, every contact image of every card attached.
+ */
+export function listVacancies(
+  db: Database.Database,
+  tab: VacancyTab,
+  now: Date = new Date(),
+): VacancySummary[] {
+  const params: unknown[] = [];
+  if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+
+  const rows = db
+    .prepare(
+      `SELECT ${SUMMARY_COLUMNS}
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE ${TAB_PREDICATE[tab]}
+       ORDER BY v.published_at DESC, v.id DESC`,
+    )
+    .all(...params) as VacancyDbRow[];
+
+  const contacts = contactsByVacancy(
+    db,
+    rows.map((row) => row.id),
+  );
+  const newestFirstSeen = new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString();
+  return rows.map((row) => toSummary(row, contacts.get(row.id) ?? [], newestFirstSeen));
+}
+
+/** One vacancy with everything it carries, for the detail page and the marks. */
+export function getVacancy(
+  db: Database.Database,
+  id: number,
+  now: Date = new Date(),
+): VacancyDetail | null {
+  const row = db
+    .prepare(
+      `SELECT ${SUMMARY_COLUMNS}
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE v.id = ?`,
+    )
+    .get(id) as VacancyDbRow | undefined;
+  if (row === undefined) return null;
+  const contacts = contactsByVacancy(db, [row.id]).get(row.id) ?? [];
+  return {
+    ...toSummary(
+      row,
+      contacts,
+      new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString(),
+    ),
+    descriptionHtml: row.description_html,
+    descriptionText: row.description_text,
+    contactName: row.contact_name,
+    companyUrl: row.company_url,
+    unp: row.unp,
+    firstSeenAt: row.first_seen_at,
+    lastSeenAt: row.last_seen_at,
+  };
+}
