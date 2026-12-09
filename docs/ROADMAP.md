@@ -66,7 +66,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 3 — The sync process
 
-- [ ] **Goal:** one command fills the database from the live site, safely.
+- [x] **Goal:** one command fills the database from the live site, safely.
 - **Build:**
   - `tsx` to run TypeScript scripts; `scripts/sync.ts`.
   - Pagination read from the page, 1200 ms delay, three retries with backoff,

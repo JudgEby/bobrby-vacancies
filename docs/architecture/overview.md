@@ -3,9 +3,10 @@
 Covers: repository root, `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`, `examples/`.
 Read when: starting any task, checking what the project is meant to do, or deciding whether a behaviour is agreed or invented.
 
-Status: **Phase 1 done** — `lib/parser.ts` turns a saved list page into vacancy
-records and is covered by `npm test`; everything else in this folder still
-describes planned behaviour and is marked `Planned (not implemented)`.
+Status: **Phase 3 done** — the parser, the database layer and the crawl
+(`lib/sync.ts`) are implemented and covered by `npm test`; the contact
+recognition, the screens and the API routes still describe planned behaviour and
+are marked `Planned (not implemented)`.
 
 ## 1. Purpose
 

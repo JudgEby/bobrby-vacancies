@@ -7,7 +7,7 @@ Read when: parsing a card field, a selector stops matching, the site markup
 changed, or the fixtures are refreshed.
 
 Status: **implemented (Phase 1)**. No network, no database: HTML in, typed records
-out. The sync process (Phase 3) is the only planned caller.
+out. The crawl in `lib/sync.ts` is its only caller.
 
 ## Shapes
 
