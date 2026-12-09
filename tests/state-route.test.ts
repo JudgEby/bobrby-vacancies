@@ -71,6 +71,11 @@ describe("POST /api/state", () => {
     expect(readState()).toBeUndefined();
   });
 
+  it("answers 400 for an action named after an Object.prototype member", async () => {
+    expect((await post({ action: "toString", id })).status).toBe(400);
+    expect((await post({ action: "constructor", id })).status).toBe(400);
+  });
+
   it("answers 400 for malformed JSON", async () => {
     const response = await POST(
       new Request("http://localhost/api/state", { method: "POST", body: "{" }),

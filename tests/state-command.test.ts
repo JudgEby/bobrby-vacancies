@@ -7,6 +7,7 @@ import {
   NOTE_MAX_LENGTH,
   applyStateCommand,
   nextStatus,
+  normaliseNote,
   parseStateCommand,
 } from "../lib/state";
 import { makeCard } from "./helpers/card";
@@ -44,6 +45,12 @@ describe("parseStateCommand", () => {
     expect(parseStateCommand({ action: "status", id: 1 }).ok).toBe(false);
   });
 
+  it("rejects an action named after an Object.prototype member", () => {
+    for (const action of ["toString", "constructor", "valueOf", "hasOwnProperty", "__proto__"]) {
+      expect(parseStateCommand({ action, id: 1 }).ok).toBe(false);
+    }
+  });
+
   it("rejects a bad id, status or UNP", () => {
     expect(parseStateCommand({ action: "status", id: 0, status: "favorite" }).ok).toBe(false);
     expect(parseStateCommand({ action: "status", id: 1.5, status: "favorite" }).ok).toBe(false);
@@ -79,6 +86,13 @@ describe("parseStateCommand", () => {
     expect(nextStatus("favorite", "favorite")).toBe("none");
     expect(nextStatus("favorite", "responded")).toBe("responded");
     expect(nextStatus("responded", "favorite")).toBe("favorite");
+  });
+
+  it("normalises a note the same way on the server and in the card", () => {
+    expect(normaliseNote("  позвонить  ")).toBe("позвонить");
+    expect(normaliseNote("   ")).toBeNull();
+    expect(normaliseNote("")).toBeNull();
+    expect(normaliseNote("x".repeat(NOTE_MAX_LENGTH))).toBe("x".repeat(NOTE_MAX_LENGTH));
   });
 });
 

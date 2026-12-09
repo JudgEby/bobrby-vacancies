@@ -46,6 +46,16 @@ function isVacancyStatus(value: unknown): value is VacancyStatus {
 }
 
 /**
+ * The one rule for a note's text: trimmed, and an empty result stored as `null`.
+ * The server and the card's editor both use it, so what the field shows after a
+ * save is exactly what the database holds.
+ */
+export function normaliseNote(text: string): string | null {
+  const trimmed = text.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+/**
  * The mark a press of a status button leaves behind: pressing the current status
  * clears it, pressing another one replaces it. There is one status per vacancy,
  * so "clear" and "switch" are the only two outcomes.
@@ -64,7 +74,7 @@ export function parseStateCommand(input: unknown): ParseStateResult {
   if (!isRecord(input)) return { ok: false, error: "body must be an object" };
 
   const action = input.action;
-  if (typeof action !== "string" || !(action in COMMAND_KEYS)) {
+  if (typeof action !== "string" || !Object.hasOwn(COMMAND_KEYS, action)) {
     return { ok: false, error: "unknown action" };
   }
   const name = action as StateCommand["action"];
@@ -102,11 +112,10 @@ export function parseStateCommand(input: unknown): ParseStateResult {
   if (note !== null && typeof note !== "string") {
     return { ok: false, error: "note must be a string or null" };
   }
-  const trimmed = note === null ? null : note.trim();
-  if (trimmed !== null && trimmed.length > NOTE_MAX_LENGTH) {
+  if (note !== null && note.trim().length > NOTE_MAX_LENGTH) {
     return { ok: false, error: `note is longer than ${NOTE_MAX_LENGTH} characters` };
   }
-  return { ok: true, command: { action: "note", id, note: trimmed === "" ? null : trimmed } };
+  return { ok: true, command: { action: "note", id, note: note === null ? null : normaliseNote(note) } };
 }
 
 /** A hide was asked for a vacancy whose card printed no UNP. */

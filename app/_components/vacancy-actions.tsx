@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { NOTE_MAX_LENGTH, nextStatus, type StateCommand } from "@/lib/state";
+import { NOTE_MAX_LENGTH, nextStatus, normaliseNote, type StateCommand } from "@/lib/state";
 import type { VacancyStatus } from "@/lib/repository";
 
 /** How long typing pauses before the note saves itself. */
@@ -81,7 +81,8 @@ export function VacancyActions({
    */
   const saveNote = useCallback(
     async (text: string): Promise<void> => {
-      if (text === savedRef.current) return;
+      const value = normaliseNote(text);
+      if ((value ?? "") === savedRef.current) return;
       if (inFlight.current) {
         queued.current = text;
         return;
@@ -91,10 +92,10 @@ export function VacancyActions({
       setNoteState("saving");
       setError(null);
       try {
-        const response = await send({ action: "note", id: vacancyId, note: text === "" ? null : text });
+        const response = await send({ action: "note", id: vacancyId, note: value });
         if (response.ok) {
-          savedRef.current = text;
-          setSaved(text);
+          savedRef.current = value ?? "";
+          setSaved(value ?? "");
           setNoteState("saved");
           router.refresh();
         } else {
@@ -116,7 +117,7 @@ export function VacancyActions({
 
   // Saving follows a pause in typing, not each keystroke.
   useEffect(() => {
-    if (draft === saved) return;
+    if (normaliseNote(draft) === normaliseNote(saved)) return;
     const timer = setTimeout(() => void saveNote(draft), NOTE_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [draft, saved, saveNote]);
