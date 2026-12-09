@@ -1,3 +1,7 @@
+import { load, type Cheerio } from "cheerio";
+import type { Element } from "domhandler";
+import type { ContactImage, VacancyCard } from "./types";
+
 /**
  * Thrown when the saved page does not look like a vacancy list any more: a
  * missing mandatory field, a missing counter, or no cards at all. The sync
@@ -58,4 +62,151 @@ export function parsePublishedDate(raw: string, now: Date): Date {
     candidate = new Date(now.getFullYear() - 1, monthIndex, day, hours, minutes);
   }
   return candidate;
+}
+
+const BASE64_DATA_URI = /^data:\s*image\/[\w.+-]+;base64,(.*)$/is;
+
+function collapse(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+function textOf(node: Cheerio<Element>): string {
+  return collapse(node.text());
+}
+
+/**
+ * Joins the readable text of a card description: line breaks survive, tags do
+ * not, entities are decoded.
+ */
+function htmlToText(html: string): string {
+  const withBreaks = html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li|ul|ol)>/gi, "\n");
+  const $fragment = load(`<body>${withBreaks}</body>`);
+  return $fragment("body")
+    .text()
+    .split("\n")
+    .map((line) => collapse(line))
+    .filter((line) => line.length > 0)
+    .join("\n");
+}
+
+function base64Of(src: string): string | null {
+  const match = BASE64_DATA_URI.exec(src);
+  return match ? match[1].trim() : null;
+}
+
+function operatorOf(wrapper: Cheerio<Element>): string | null {
+  const classes = (wrapper.attr("class") ?? "").split(/\s+/);
+  return classes.find((name) => name.length > 0 && name !== "null-phone") ?? null;
+}
+
+/**
+ * Reads one vacancy card. Throws `ParserError` when the card lost the listing
+ * number, the title with its link, or the publication date.
+ */
+export function parseCard(
+  el: Cheerio<Element>,
+  baseUrl: string,
+  now: Date = new Date(),
+): VacancyCard {
+  if (el.length === 0) {
+    throw new ParserError("card element not found");
+  }
+
+  const externalId = (el.attr("rec_id") ?? "").split("_")[1]?.trim();
+  if (!externalId) {
+    throw new ParserError("card has no rec_id");
+  }
+
+  const plainTitle = el.find("a.obn__item-title").first();
+  const anchor = plainTitle.length > 0 ? plainTitle : el.find("a.obn__item_topsw_title").first();
+  if (anchor.length === 0) {
+    throw new ParserError(`card ${externalId} has no title`);
+  }
+  const href = anchor.attr("href");
+  if (!href) {
+    throw new ParserError(`card ${externalId} has no title link`);
+  }
+
+  // The site marks some listings with a trailing <em>*</em>; it is not part of
+  // the title.
+  const titleNode = anchor.clone();
+  const marks = titleNode.find("em");
+  marks.each((index) => {
+    const mark = marks.eq(index);
+    if (mark.text().trim() === "*") {
+      mark.remove();
+    }
+  });
+  const title = collapse(titleNode.text());
+  if (!title) {
+    throw new ParserError(`card ${externalId} has an empty title`);
+  }
+
+  const description = el.find("div.obn__item-info-desc").first();
+  const descriptionHtml = (description.html() ?? "").trim();
+
+  const salaryText = textOf(el.find("li.obn__item-contacts-price").first());
+  const salaryRaw = salaryText.replace(/^Зарплата:\s*/u, "").trim() || null;
+
+  const contactName = textOf(el.find("li.obn__item-contacts-name").first()) || null;
+
+  const companyAnchor = el.find("li.obn__item-contacts-company a").first();
+  const company = textOf(companyAnchor).replace(/^Организация:\s*/u, "").trim() || null;
+  const companyHref = companyAnchor.attr("href");
+
+  const unpText = textOf(el.find("li.obn__item-contacts-unp").first()).replace(/\D/g, "");
+
+  const city =
+    textOf(el.find("div.obn__item_stdcity span, div.obn__item_vipcity span").first()) || null;
+
+  const publishedRaw = textOf(el.find("div.obn__item-footer-date").first());
+  if (!publishedRaw) {
+    throw new ParserError(`card ${externalId} has no publication date`);
+  }
+
+  const contacts: ContactImage[] = [];
+
+  const phoneWrappers = el.find("li.card-simple__phones div.null-phone");
+  phoneWrappers.each((index) => {
+    const wrapper = phoneWrappers.eq(index);
+    const src = wrapper.find("img").first().attr("src");
+    if (!src) {
+      return;
+    }
+    contacts.push({
+      kind: "phone",
+      operator: operatorOf(wrapper),
+      src,
+      base64: base64Of(src),
+    });
+  });
+
+  const emailImages = el.find("li.obn__item-contacts-email img");
+  emailImages.each((index) => {
+    const src = emailImages.eq(index).attr("src");
+    if (!src) {
+      return;
+    }
+    contacts.push({ kind: "email", operator: null, src, base64: base64Of(src) });
+  });
+
+  return {
+    externalId,
+    url: new URL(href, baseUrl).toString(),
+    title,
+    descriptionHtml,
+    descriptionText: htmlToText(descriptionHtml),
+    salaryRaw,
+    contactName,
+    company,
+    companyUrl: companyHref ? new URL(companyHref, baseUrl).toString() : null,
+    unp: unpText || null,
+    city,
+    publishedRaw,
+    publishedAt: parsePublishedDate(publishedRaw, now).toISOString(),
+    isVip: el.attr("data-vip") === "1",
+    contacts,
+  };
 }
