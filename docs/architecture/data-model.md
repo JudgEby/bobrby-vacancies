@@ -7,9 +7,10 @@ Read when: adding a field, writing a query, changing how marks or archive state
 are stored, or wondering why owner data lives in a separate table.
 
 Status: implemented (Phase 2). `lib/db.ts` opens the file, sets WAL and foreign
-keys and applies the DDL on every open; `app/instrumentation.ts` opens it when
-the server boots, so a missing `data/app.db` is recreated at startup. `data/` is
-git-ignored except `data/.gitkeep`.
+keys and applies the DDL on every open; `instrumentation.ts` (project root — the
+only place Next.js picks it up) opens it when the server boots, so a missing
+`data/app.db` is recreated at startup. `data/` is git-ignored except
+`data/.gitkeep`.
 
 ## Tables
 
@@ -66,6 +67,7 @@ CREATE TABLE sync_runs (
   id                INTEGER PRIMARY KEY,
   pid               INTEGER,
   started_at        TEXT NOT NULL,
+  heartbeat_at      TEXT NOT NULL,             -- last progress write, the lock key
   finished_at       TEXT,
   status            TEXT NOT NULL,             -- running|ok|partial|failed
   pages_total       INTEGER,

@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   id                INTEGER PRIMARY KEY,
   pid               INTEGER,
   started_at        TEXT NOT NULL,
+  heartbeat_at      TEXT NOT NULL,
   finished_at       TEXT,
   status            TEXT NOT NULL,
   pages_total       INTEGER,

@@ -84,6 +84,11 @@ describe("upsertVacancy", () => {
     ]);
   });
 
+  it("keeps one row when a card repeats the very same image", () => {
+    upsertVacancy(db, makeCard({ contacts: [twoPhones[0], twoPhones[0]] }));
+    expect(readContacts()).toEqual([{ kind: "phone", position: 0, operator: "velcom" }]);
+  });
+
   it("gives two identical-looking images different hashes only when bytes differ", () => {
     upsertVacancy(db, makeCard({ contacts: twoPhones }));
     upsertVacancy(db, makeCard({ contacts: [{ ...twoPhones[0] }] }));

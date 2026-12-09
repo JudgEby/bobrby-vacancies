@@ -156,12 +156,20 @@ export function upsertVacancy(
 
     db.prepare("DELETE FROM vacancy_contacts WHERE vacancy_id = ?").run(id);
     const insertContact = db.prepare(
-      `INSERT OR IGNORE INTO vacancy_contacts
+      `INSERT INTO vacancy_contacts
          (vacancy_id, kind, position, operator, image_hash, value, value_raw, valid)
        VALUES (?, ?, ?, ?, ?, NULL, NULL, 0)`,
     );
+    // One row per image, not per slot: an image repeated on a card must not
+    // break the UNIQUE(vacancy_id, kind, image_hash) key. A plain INSERT is used
+    // on purpose so any other constraint violation stays a loud failure.
+    const seen = new Set<string>();
     card.contacts.forEach((contact, position) => {
-      insertContact.run(id, contact.kind, position, contact.operator, imageHashOf(contact));
+      const imageHash = imageHashOf(contact);
+      const key = `${contact.kind}\u0000${imageHash}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      insertContact.run(id, contact.kind, position, contact.operator, imageHash);
     });
 
     return { id, inserted, contentUpdated };
@@ -268,19 +276,20 @@ const TAB_PREDICATE: Record<VacancyTab, string> = {
 };
 
 const SUMMARY_COLUMNS = `
-  v.id, v.external_id, v.url, v.title, v.description_html, v.description_text,
+  v.id, v.external_id, v.url, v.title,
   v.salary_raw, v.contact_name, v.company, v.company_url, v.unp, v.city,
   v.published_raw, v.published_at, v.is_vip, v.first_seen_at, v.last_seen_at,
   v.removed_at, COALESCE(s.status, 'none') AS status, s.note
 `;
+
+/** The detail page is the only place that needs the full description text. */
+const DETAIL_COLUMNS = `${SUMMARY_COLUMNS}, v.description_html, v.description_text`;
 
 interface VacancyDbRow {
   id: number;
   external_id: string;
   url: string;
   title: string;
-  description_html: string;
-  description_text: string;
   salary_raw: string | null;
   contact_name: string | null;
   company: string | null;
@@ -295,6 +304,11 @@ interface VacancyDbRow {
   removed_at: string | null;
   status: VacancyStatus;
   note: string | null;
+}
+
+interface VacancyDetailDbRow extends VacancyDbRow {
+  description_html: string;
+  description_text: string;
 }
 
 interface ContactDbRow {
@@ -403,12 +417,12 @@ export function getVacancy(
 ): VacancyDetail | null {
   const row = db
     .prepare(
-      `SELECT ${SUMMARY_COLUMNS}
+      `SELECT ${DETAIL_COLUMNS}
        FROM vacancies v
        LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
        WHERE v.id = ?`,
     )
-    .get(id) as VacancyDbRow | undefined;
+    .get(id) as VacancyDetailDbRow | undefined;
   if (row === undefined) return null;
   const contacts = contactsByVacancy(db, [row.id]).get(row.id) ?? [];
   return {

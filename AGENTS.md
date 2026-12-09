@@ -108,7 +108,7 @@ committed.
 | Task | Read in docs/architecture/ | Start in code | Verify with |
 |---|---|---|---|
 | parse a card field, or the site markup changed | `overview.md` §3, `parser.md` | `lib/parser.ts`, `tests/fixtures/` | `npm test`, then `npm run typecheck` |
-| change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `lib/sync-runs.ts`, `lib/repository.ts` (`archiveMissing`), `scripts/sync.ts` (planned) | `npm test` (sync-runs and archival tests) |
+| change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `lib/sync-runs.ts`, `lib/repository.ts` (`archiveMissing`), `scripts/sync.mjs` (planned) | `npm test` (sync-runs and archival tests) |
 | change OCR or contact validation | `sync-pipeline.md` | OCR module (planned) | OCR tests, `npm run typecheck` |
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` (`listVacancies`, `getVacancy`) | `npm test` (vacancy-tabs tests) |

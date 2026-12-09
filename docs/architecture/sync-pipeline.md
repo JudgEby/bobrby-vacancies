@@ -20,11 +20,13 @@ channel back is the `sync_runs` table.
 ## One run, step by step
 
 1. **Take the lock.** `startSyncRun` in `lib/sync-runs.ts` inserts a `sync_runs`
-   row with `status='running'` and the current `pid`. If a `running` row exists
-   and its process is alive (`process.kill(pid, 0)`), it refuses with
-   `SyncLockedError`. If the process is gone and the row is older than
-   `STALE_LOCK_MINUTES` (30), the row is marked `failed` and the new run takes
-   over.
+   row with `status='running'`, the current `pid` and `heartbeat_at = now`. Every
+   `updateSyncRun` call refreshes the heartbeat. If a `running` row exists and its
+   heartbeat is younger than `STALE_LOCK_MINUTES` (30), it refuses with
+   `SyncLockedError`; an older heartbeat means the crawl is dead — the row is
+   marked `failed` and the new run takes over. The lock is judged by the
+   heartbeat, not by the pid: Windows reuses process numbers, so a crashed run's
+   pid can belong to an unrelated program.
 2. **Read the shape of the section.** Fetch page 1; read the expected total from
    `span.page_listing_counter` and the expected page count from the last
    `.std__pagination_item[data-page]`. Record both in the run row.

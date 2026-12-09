@@ -257,6 +257,7 @@ CREATE TABLE sync_runs (
   id                INTEGER PRIMARY KEY,
   pid               INTEGER,                   -- process that owns the run
   started_at        TEXT NOT NULL,
+  heartbeat_at      TEXT NOT NULL,             -- last progress write; the lock key
   finished_at       TEXT,
   status            TEXT NOT NULL,             -- running|ok|partial|failed
   pages_total       INTEGER,
@@ -307,10 +308,12 @@ inference can be spotted.
 
 ## 9. Sync behaviour
 
-1. Take the lock: insert a `sync_runs` row with `status='running'`. If a
-   `running` row already exists whose PID is alive, refuse with a clear message;
-   if it is older than 30 minutes and its process is gone, mark it `failed` and
-   take over.
+1. Take the lock: insert a `sync_runs` row with `status='running'` and a
+   `heartbeat_at` equal to the start time. Every progress write updates
+   `heartbeat_at`. If a `running` row exists and its heartbeat is younger than
+   30 minutes, refuse with a clear message; if the heartbeat is older, the crawl
+   is dead (a process number can be reused by another program, so a live PID
+   alone proves nothing) — mark the row `failed` and take over.
 2. Fetch page 1. Read `span.page_listing_counter` (expected total) and the last
    `data-page` from the pagination (expected pages). Log both.
 3. Fetch pages 2..N with a fixed delay of 1200 ms between requests. On a network

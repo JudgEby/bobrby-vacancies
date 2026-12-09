@@ -20,9 +20,6 @@ const MINUTE = 60 * 1000;
 let test: TestDatabase;
 let db: Database.Database;
 
-const alive = () => true;
-const dead = () => false;
-
 function minutesBefore(minutes: number): Date {
   return new Date(NOW.getTime() - minutes * MINUTE);
 }
@@ -42,38 +39,48 @@ function readRun(id: number): { status: string; error: string | null; finished_a
 
 describe("startSyncRun", () => {
   it("starts a run as running with the given pid", () => {
-    const run = startSyncRun(db, 4242, NOW, dead);
+    const run = startSyncRun(db, 4242, NOW);
     expect(run.status).toBe("running");
     expect(run.pid).toBe(4242);
     expect(run.startedAt).toBe(NOW.toISOString());
     expect(run.finishedAt).toBeNull();
+    expect(run.heartbeatAt).toBe(NOW.toISOString());
     expect(run.found).toBe(0);
     expect(run.error).toBeNull();
   });
 
-  it("refuses a second run while the first process is alive", () => {
-    const first = startSyncRun(db, 4242, NOW, alive);
-    expect(() => startSyncRun(db, 4242, NOW, alive)).toThrow(SyncLockedError);
+  it("refuses a second run while the first keeps heartbeating", () => {
+    const first = startSyncRun(db, 4242, minutesBefore(40));
+    updateSyncRun(db, first.id, { pagesDone: 3 }, minutesBefore(2));
+    expect(() => startSyncRun(db, 4243, NOW)).toThrow(SyncLockedError);
+  });
+
+  it("refuses a second run while the owning process is alive and the run is young", () => {
+    const first = startSyncRun(db, process.pid, minutesBefore(1));
+    expect(() => startSyncRun(db, 4243, NOW)).toThrow(SyncLockedError);
     try {
-      startSyncRun(db, 4242, NOW, alive);
+      startSyncRun(db, 4243, NOW);
     } catch (error) {
       expect((error as SyncLockedError).currentRunId).toBe(first.id);
     }
   });
 
-  it("refuses a second run while a live process holds an old lock", () => {
-    startSyncRun(db, 4242, minutesBefore(STALE_LOCK_MINUTES * 4), alive);
-    expect(() => startSyncRun(db, 4243, NOW, alive)).toThrow(SyncLockedError);
+  it("takes over a run whose heartbeat is stale even when its pid looks alive", () => {
+    const zombie = startSyncRun(db, process.pid, minutesBefore(STALE_LOCK_MINUTES + 1));
+    const fresh = startSyncRun(db, 4243, NOW);
+    expect(fresh.id).not.toBe(zombie.id);
+    expect(readRun(zombie.id).status).toBe("failed");
   });
 
-  it("refuses a second run when the owner process is gone but younger than 30 minutes", () => {
-    startSyncRun(db, 4242, minutesBefore(STALE_LOCK_MINUTES - 1), dead);
-    expect(() => startSyncRun(db, 4242, NOW, dead)).toThrow(SyncLockedError);
+  it("refuses a second run when the owner process is gone but the heartbeat is fresh", () => {
+    const first = startSyncRun(db, 4242, minutesBefore(STALE_LOCK_MINUTES - 1));
+    updateSyncRun(db, first.id, { pagesDone: 1 }, minutesBefore(1));
+    expect(() => startSyncRun(db, 4243, NOW)).toThrow(SyncLockedError);
   });
 
   it("marks a stale run failed and takes the lock", () => {
-    const stale = startSyncRun(db, 4242, minutesBefore(STALE_LOCK_MINUTES + 1), dead);
-    const fresh = startSyncRun(db, 4243, NOW, dead);
+    const stale = startSyncRun(db, 4242, minutesBefore(STALE_LOCK_MINUTES + 1));
+    const fresh = startSyncRun(db, 4243, NOW);
     expect(fresh.id).not.toBe(stale.id);
     const staleRow = readRun(stale.id);
     expect(staleRow.status).toBe("failed");
@@ -82,17 +89,17 @@ describe("startSyncRun", () => {
   });
 
   it("does not treat a finished run as a lock", () => {
-    const first = startSyncRun(db, 4242, NOW, alive);
+    const first = startSyncRun(db, 4242, NOW);
     finishSyncRun(db, first.id, "ok", undefined, NOW);
-    const second = startSyncRun(db, 4243, NOW, alive);
+    const second = startSyncRun(db, 4243, NOW);
     expect(second.id).not.toBe(first.id);
   });
 });
 
 describe("updateSyncRun and finishSyncRun", () => {
   it("records counters and the finish time", () => {
-    const run = startSyncRun(db, 4242, NOW, dead);
-    updateSyncRun(db, run.id, { pagesTotal: 19, pagesDone: 7, found: 350, inserted: 349 });
+    const run = startSyncRun(db, 4242, NOW);
+    updateSyncRun(db, run.id, { pagesTotal: 19, pagesDone: 7, found: 350, inserted: 349 }, NOW);
     finishSyncRun(db, run.id, "partial", { pagesDone: 19, error: "page 8 failed" }, NOW);
 
     const stored = getLastSyncRun(db);
@@ -114,9 +121,9 @@ describe("reading runs", () => {
   });
 
   it("returns the running run as current and the newest as last", () => {
-    const old = startSyncRun(db, 4242, minutesBefore(120), dead);
+    const old = startSyncRun(db, 4242, minutesBefore(120));
     finishSyncRun(db, old.id, "ok", undefined, minutesBefore(100));
-    const current = startSyncRun(db, 4243, NOW, dead);
+    const current = startSyncRun(db, 4243, NOW);
 
     expect(getCurrentSyncRun(db)?.id).toBe(current.id);
     expect(getLastSyncRun(db)?.id).toBe(current.id);
