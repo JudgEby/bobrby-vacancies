@@ -6,12 +6,13 @@ addresses that the site draws as images, and keeps the owner's marks: favourite,
 answered with a note, not interesting. Next.js (App Router, TypeScript) serves
 the UI; a detached Node process does the crawl; nothing leaves the machine.
 
-Status: **Phase 4 done** — the card parser (`lib/parser.ts`), the SQLite schema
+Status: **Phase 5 done** — the card parser (`lib/parser.ts`), the SQLite schema
 (`lib/schema.ts`), the database opener (`lib/db.ts`), the repositories
-(`lib/repository.ts`, `lib/sync-runs.ts`), the crawl (`lib/sync.ts`) and the
-contact recognition (`lib/ocr.ts`, `lib/ocr-validate.ts`), all run with
-`npm run sync`, are implemented and covered by `npm test`; the screens are
-still planned. The approved design is
+(`lib/repository.ts`, `lib/sync-runs.ts`), the crawl (`lib/sync.ts`), the
+contact recognition (`lib/ocr.ts`, `lib/ocr-validate.ts`) and the list screen
+(`app/page.tsx`, `lib/list-page.ts`, `lib/format.ts`) are implemented and
+covered by `npm test`; the detail page, the marks and the sync button are still
+planned. The approved design is
 `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is described in
 `docs/architecture/`. Next phase: `docs/ROADMAP.md`.
 
@@ -42,7 +43,7 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run dev` | start the app on http://localhost:3000 |
 | `npm run build` | production build (also type-checks the app) |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | `vitest run`: the parser, the database, the crawl, the repositories and contact recognition |
+| `npm test` | `vitest run`: the parser, the database, the crawl, the repositories, contact recognition and the list screen |
 | `npm run start` | serve a finished build |
 | `npm run sync` | crawl the section and read the contact images into the database: exit 0 `ok`, 1 `partial`/`failed`, 2 locked |
 | `npm run sync -- --no-ocr` | the same crawl without contact recognition (half a minute instead of minutes) |
@@ -54,8 +55,8 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | Next.js App Router: layouts, pages, route handlers |
-| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies and marks), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks) |
+| `app/` | Next.js App Router: `layout.tsx`, `page.tsx` (the list screen), `_components/` (card, copy button, description toggle), `globals.css`; route handlers planned |
+| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies and marks), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `format.ts` (Russian dates and counters) |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
@@ -121,7 +122,7 @@ committed.
 | change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `lib/ocr.ts` (`runOcrPass`, `createEngine`), `lib/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (`tests/ocr-samples.test.ts`, `tests/ocr-pass.test.ts`, `tests/ocr-validate.test.ts`), `npm run typecheck` |
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` (`listVacancies`, `getVacancy`) | `npm test` (vacancy-tabs tests) |
-| change a tab, a card or a screen | `ui-and-api.md` | `app/page.tsx`, `app/vacancy/` (planned) | `npm run build`, check in the browser |
+| change a tab, a card or a screen | `ui-and-api.md` | `app/page.tsx`, `app/_components/`, `lib/list-page.ts` | `npm test` (list-page and format tests), `npm run build`, check in the browser |
 | add or change a request between page and database | `ui-and-api.md` | `app/api/` (planned) | the route rejects a bad body with 400, `npm run typecheck` |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |
 | Anything not listed above | `overview.md` | — | — |

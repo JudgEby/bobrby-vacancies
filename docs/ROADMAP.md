@@ -98,7 +98,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 5 — The list screen
 
-- [ ] **Goal:** the owner can browse everything collected, by tab.
+- [x] **Goal:** the owner can browse everything collected, by tab.
 - **Build:**
   - `/` reads the database on the server; tabs via a query parameter; counters
     on every tab; the card component from the design (title, company, salary,
