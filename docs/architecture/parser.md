@@ -30,8 +30,9 @@ out. The crawl in `lib/sync.ts` is its only caller.
 
 All card selectors are scoped to `div.page_listing_container`; the document-level
 `rec_id` search is forbidden because a promo block and a side-bar advertisement
-repeat the attribute. The listing counter and the pager are read from the
-document.
+repeat the attribute. Page 1 holds 49 cards and every later page 50: page 1's
+first slot is a `div.obn__fullimage` promo banner, not a vacancy. The listing
+counter and the pager are read from the document.
 
 | Field | Source |
 |---|---|
@@ -61,6 +62,9 @@ Notes that cost time if forgotten:
   silence.
 - VIP cards have no `a.obn__item-title`; reading only that selector leaves 40 of
   49 titles empty.
+- The operator class on `div.null-phone` is often absent and is not required.
+- `data-page` also sits on the prev/next links, so `lastPage` is the maximum
+  `data-page` in the pagination, never the last match.
 
 ## Publication date
 

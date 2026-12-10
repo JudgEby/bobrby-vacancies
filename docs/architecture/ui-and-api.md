@@ -7,8 +7,8 @@ a mark, the note or employer hiding, or wiring a new request between the page an
 the database.
 
 Status: the **list screen is implemented** (Phase 5) with **marks, notes and
-employer hiding** (Phase 6), and the **detail page** (Phase 7). The sync route
-with polling (Phase 8) is `Planned (not implemented)`.
+employer hiding** (Phase 6), the **detail page** (Phase 7) and the **sync route,
+progress bar and automatic refresh** (Phase 8).
 
 ## Screens
 
@@ -21,17 +21,21 @@ Everything it prints comes from `buildListPage` in `lib/list-page.ts`, which
 takes the query string and `now` and returns the tab, the six counters, the
 header state and the rows.
 
-Header: «Вакансии Бобруйска», `pluralVacancies(total)`, and a rubber-stamp
-line «сверено {formatSyncMoment(...)}» — the finish time of the newest `ok` or
-`partial` run (`getLastCompletedSyncRun`), or «ещё не собирали» before the
-first one.
+Header: «Вакансии Бобруйска», `pluralVacancies(total)`, and the `SyncPanel`
+island (`app/_components/sync-panel.tsx`) with four parts:
 
-Two notices may follow, each rendered only when it applies:
+- «Обновить» (it reads «Повторить» after a failed run, «Обновляю…» while a press
+  is in flight), disabled while a crawl is shown;
+- «Обновлять автоматически» — a checkbox that posts to `/api/settings`;
+- the progress bar and «Собираем: 7 из 19 страниц», switching to «Распознаём
+  контакты: 12 из 40» once every page is read, and a sliding bar with no number
+  before page 1 told how many pages there are;
+- the last-run line from `describeLastRun`, a `<details>` with
+  `describeRunDetails` behind it, and the error text of a failed run.
 
-- the newest run failed — its `error` text in a `role="alert"` strip, with the
-  command that retries it;
-- a run holds the lock right now — «сейчас идёт сбор: N из M страниц». This is
-  a snapshot taken at render time; polling it is Phase 8.
+The panel polls `/api/sync/status` once a second while a run exists and calls
+`router.refresh()` when it ends; on the first render it starts a crawl itself if
+the server said `autoSyncDue`.
 
 Tabs are plain links (`/?tab=…`), so the whole list works without JavaScript.
 The tab named by the query string is resolved by `resolveTab`: a missing,
@@ -138,8 +142,18 @@ from; an unknown or repeated value falls back to «Все».
 | Route | Method | Purpose | Status |
 |---|---|---|---|
 | `/api/state` | POST | set a status, save a note, hide or restore an employer | Implemented (Phase 6) |
-| `/api/sync` | POST | start a sync (spawns the detached process) | Planned (Phase 8) |
-| `/api/sync/status` | GET | current run for the progress bar | Planned (Phase 8) |
+| `/api/sync` | POST | start a sync (spawns the detached process) | Implemented (Phase 8) |
+| `/api/sync/status` | GET | current run, last runs and the auto-refresh switch | Implemented (Phase 8) |
+| `/api/settings` | POST | turn the automatic refresh on or off | Implemented (Phase 8) |
+
+`POST /api/sync` answers `202 {"ok":true,"pid"}` when the process was spawned,
+`409 {"error":"sync already running","currentRunId"}` when a live run holds the
+lock, and `500 {"error"}` when the process could not start. The lock check here
+is only a courtesy: the database lock inside the child is the real guard.
+`GET /api/sync/status` is `force-dynamic` with `cache-control: no-store` and
+answers `{autoSyncEnabled, autoSyncDue, current, last, lastCompleted}`.
+`POST /api/settings` takes exactly `{"autoSync": boolean}` and answers
+`200 {"ok":true,"autoSync"}` or `400 {"error"}`.
 
 `POST /api/state` takes exactly one command and answers
 `200 {"ok":true}`, `400 {"error":"…"}` for a rejected body, `404` for an id the

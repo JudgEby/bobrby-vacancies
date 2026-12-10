@@ -6,13 +6,12 @@ addresses that the site draws as images, and keeps the owner's marks: favourite,
 answered with a note, not interesting. Next.js (App Router, TypeScript) serves
 the UI; a detached Node process does the crawl; nothing leaves the machine.
 
-Status: **Phase 7 done**. Everything through the detail page is implemented and
+Status: **Phase 8 done**. Everything through the sync button is implemented and
 covered by `npm test`: the parser, the database and its repositories, the crawl,
-the contact recognition, the list screen with marks, notes and employer hiding,
-and `/vacancy/[id]` with the contact pictures the crawl stores. The sync button
-and its progress bar are still planned. The approved design is
-`DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is described in
-`docs/architecture/`, and the next phase is in `docs/ROADMAP.md`.
+the contact recognition, the list and detail screens with marks and notes, and
+the «Обновить» button with its progress bar, last-run report and automatic
+refresh. The approved design is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the
+code does is in `docs/architecture/`, the next phase in `docs/ROADMAP.md`.
 
 ## Workflow
 
@@ -53,15 +52,14 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | Next.js App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail page), `not-found.tsx`, `_components/` (card, detail view, actions, copy button), `globals.css`, `api/state/route.ts` |
-| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, contact images), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `detail-page.ts` (the detail screen's data), `format.ts` (Russian dates and counters) |
+| `app/` | Next.js App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail page), `not-found.tsx`, `_components/` (card, detail view, actions, copy button, sync panel), `globals.css`, `api/` (state, sync, settings) |
+| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, contact images), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `detail-page.ts` (the detail screen's data), `format.ts` (Russian dates and counters), `settings.ts` (preferences), `sync-control.ts` (auto-refresh rule, spawn), `sync-summary.ts` (the last-run line) |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
 | `docs/architecture/` | what the code does, one topic per file |
 | `docs/ROADMAP.md` | the build order: one phase per session, with acceptance checks |
 | `data/` | the SQLite file and caches, git-ignored except `.gitkeep` |
-| `examples/` | two browser-saved site pages, the owner's originals; not used by the tests |
 | `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` | the approved design and its reasoning |
 
 ## Skills
@@ -92,21 +90,18 @@ committed.
   links and no `inited`).
 - **Contact images use `src="data: image/png;base64,..."` with a space after
   `data:`.** A selector `[src^="data:image/png"]` silently matches nothing.
-- **A live page holds 50 cards, page 1 holds 49.** Its first slot is a promo
-  `div.obn__fullimage` with its own `rec_id`, and both pages carry an advertising
-  side-bar link with `rec_id`, so a document-wide `rec_id` count is wrong: select
-  `div.obn__item` inside `div.page_listing_container`.
+- **Page 1 holds 49 cards, later pages 50:** page 1's first slot is a promo
+  banner. A document-wide `rec_id` count also catches an ad — see `parser.md`
+  §Where each field comes from.
 - **A card may carry several phone numbers** (11 of 49 cards on page 1 carry
   2–3, all inside one `li.card-simple__phones`). Never keep only the first.
 - **VIP cards have no `a.obn__item-title`**; the title is in
-  `a.obn__item_topsw_title`. The operator class on `.null-phone` is often absent,
-  and `data-page` sits on prev/next links too, so the last page is the max.
+  `a.obn__item_topsw_title`. `parser.md` §Fields lists every selector and trap.
 - **The site hides contacts on purpose.** OCR is best-effort; every recognised
   contact is shown next to its image and labelled automatic.
 - **The OCR model ships in `node_modules`** (`@tesseract.js-data/eng`), not in
-  `data/tessdata/`: after `npm install` recognition needs no network and no
-  extra download. A test that needs the engine reads real images from
-  `tests/fixtures/ocr-samples/`.
+  `data/tessdata/`: after `npm install` recognition needs no network. The
+  recipe is in `sync-pipeline.md` §Contact recognition.
 - **`robots.txt`** disallows the site's keyword search and some service filters;
   listing pagination is allowed. Keep one request at a time, 1.2 s apart.
 - `data/` is git-ignored: never commit the database, a WAL file or OCR weights.
@@ -117,6 +112,7 @@ committed.
 |---|---|---|---|
 | parse a card field, or the site markup changed | `overview.md` §3, `parser.md` | `lib/parser.ts`, `tests/fixtures/` | `npm test`, then `npm run typecheck` |
 | change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `lib/sync.ts` (`runSync`), `lib/sync-runs.ts`, `lib/repository.ts` (`archiveMissing`), `scripts/sync.ts` | `npm test` (`tests/sync.test.ts`, sync-runs and archival tests) |
+| change the sync button, the progress bar or the auto-refresh rule | `sync-pipeline.md` (§Automatic refresh) | `lib/sync-control.ts`, `lib/sync-summary.ts`, `app/api/sync/`, `app/_components/sync-panel.tsx` | `npm test` (sync-control, sync-routes, sync-summary, sync-panel), `npm run build` |
 | change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `lib/ocr.ts` (`runOcrPass`, `createEngine`), `lib/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (`tests/ocr-samples.test.ts`, `tests/ocr-pass.test.ts`, `tests/ocr-validate.test.ts`), `npm run typecheck` |
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` (`listVacancies`, `getVacancy`) | `npm test` (vacancy-tabs tests) |

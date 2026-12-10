@@ -70,6 +70,12 @@ CREATE TABLE contact_images (
   created_at        TEXT NOT NULL
 );
 
+CREATE TABLE settings (
+  key               TEXT PRIMARY KEY,
+  value             TEXT NOT NULL,
+  updated_at        TEXT NOT NULL
+);
+
 CREATE TABLE sync_runs (
   id                INTEGER PRIMARY KEY,
   pid               INTEGER,
@@ -107,6 +113,12 @@ CREATE INDEX idx_contact_hash  ON vacancy_contacts(image_hash);
 ```
 
 Database settings: WAL mode, foreign keys on.
+
+`settings` holds preferences that must be seen by more than one process:
+`auto-sync-enabled` (`"1"`/`"0"`) is written by `setAutoSyncEnabled` in
+`lib/settings.ts` and read by the page render and the crawl. A missing row means
+«on», so a fresh database needs no seed.
+
 
 ## Invariants
 

@@ -3,10 +3,10 @@
 Covers: repository root, `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`, `examples/`.
 Read when: starting any task, checking what the project is meant to do, or deciding whether a behaviour is agreed or invented.
 
-Status: **Phase 4 done** — the parser, the database layer, the crawl
-(`lib/sync.ts`) and the contact recognition (`lib/ocr.ts`) are implemented and
-covered by `npm test`; the screens and the API routes still describe planned
-behaviour and are marked `Planned (not implemented)`.
+Status: **Phase 8 done** — the parser, the database layer, the crawl
+(`lib/sync.ts`), the contact recognition (`lib/ocr.ts`), the list and detail
+screens and the sync routes with their progress bar are implemented and covered
+by `npm test`.
 
 ## 1. Purpose
 

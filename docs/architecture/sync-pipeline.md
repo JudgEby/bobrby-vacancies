@@ -1,22 +1,24 @@
 # Sync pipeline
 
 Covers: `lib/sync.ts` (the crawl), `scripts/sync.ts` (`npm run sync`),
-`lib/ocr.ts` and `lib/ocr-validate.ts` (contact recognition), the
-sync-spawning route under `app/api/sync/` and the progress polling the list page
-does (both planned).
+`lib/ocr.ts` and `lib/ocr-validate.ts` (contact recognition),
+`lib/sync-control.ts` (the lock check, the detached spawn, the auto-refresh
+rule), `lib/sync-summary.ts` (the last-run report), the routes under
+`app/api/sync/`, `app/api/settings/` and `app/_components/sync-panel.tsx`.
 Read when: changing the crawl, the retrying, the archiving rule, the run lock,
-the OCR pass, or asking why a sync finished as `partial`.
+the OCR pass, the «Обновить» button, the progress bar or the auto-refresh
+timers.
 
-Status: the crawl, the command and the OCR pass are `implemented`; the API route
-and the progress bar are `Planned (not implemented)`.
+Status: the crawl, the command and the OCR pass are `implemented`; the API
+routes, the progress bar and the automatic refresh are `implemented` (Phase 8).
 
 ## Why a separate process
 
 The crawl takes about half a minute today and several minutes once the OCR pass
 exists, and the OCR pass is CPU-bound. Inside a Next.js request it would die on
 the first hot reload, block other requests, and lose its progress. So the crawl
-runs on its own: today through `npm run sync` (`tsx scripts/sync.ts`); Phase 8
-adds an API route that spawns the same command with `detached: true`,
+runs on its own: `npm run sync` (`tsx scripts/sync.ts`) for a hand-run crawl,
+and `POST /api/sync`, which spawns the same entry point with `detached: true`,
 `stdio: 'ignore'` and `child.unref()`. The only channel back is the `sync_runs`
 table.
 
@@ -73,10 +75,61 @@ The database is `data/app.db`, or `BOBRBY_DB_PATH`.
 
 ## Automatic refresh
 
-Planned (Phase 8). The list page reads the newest `ok` run on render. If it is
-older than 12 hours and no run is active, the client calls `POST /api/sync` once
-after hydration. The trigger never lives in a route that can fire several times
-per second.
+`shouldAutoSync` in `lib/sync-control.ts` decides, and `buildSyncStatus` hands
+the answer to the page as `autoSyncDue`. The rule, in order:
+
+1. the switch in `settings` (`auto-sync-enabled`, on when the row is missing) is
+   off → no automatic crawl;
+2. a run holds the lock → no;
+3. the newest run of any status finished less than `AUTO_SYNC_RETRY_MINUTES`
+   (15) ago → no, so a site that is down is not asked again on every reload;
+4. the newest `ok` or `partial` run finished less than `AUTO_SYNC_INTERVAL_HOURS`
+   (12) ago → no;
+5. otherwise → yes, including an empty database, so the first crawl starts by
+   itself.
+
+`partial` counts as fresh on purpose: one broken page on the site would
+otherwise restart a several-minute crawl on every page load.
+
+The client (`SyncPanel`) starts at most one crawl per page load, only when the
+server said `autoSyncDue`, and never from a route that can be hit many times per
+second.
+
+## Starting the crawl
+
+`POST /api/sync` → `startSyncResponse` → `startSync` → `spawnSyncProcess`:
+
+```
+spawn(process.execPath, ["--import", "tsx", "scripts/sync.ts"], {
+  cwd, detached: true, stdio: "ignore", windowsHide: true, unref()
+})
+```
+
+`--import tsx` runs the TypeScript entry point without a build step, the same
+file `npm run sync` runs. `detached` plus `stdio: "ignore"` is what lets the
+crawl outlive the request, a Next.js reload and a closed terminal.
+
+Answers: `202 {"ok":true,"pid"}` accepted, `409
+{"error":"sync already running","currentRunId"}` when a live run holds the lock,
+`500 {"error"}` when the process could not start.
+
+The check in `startSync` only saves the owner a confusing process; the real
+guard is the database lock inside the child, because two presses a moment apart
+both pass it and the second child then returns `locked` without fetching
+anything.
+
+## Progress and the last run
+
+`GET /api/sync/status` (`force-dynamic`, `cache-control: no-store`) returns
+`{autoSyncEnabled, autoSyncDue, current, last, lastCompleted}` from
+`buildSyncStatus`. The panel polls it once a second while a run exists, draws
+`pagesDone/pagesTotal`, switches to `ocrDone/ocrTotal` once every page is read,
+and calls `router.refresh()` when the run disappears so the list matches the
+fresh data.
+
+`describeLastRun` and `describeRunDetails` in `lib/sync-summary.ts` turn the run
+row into the owner's line («Последний сбор: сегодня, 12:15 — успешно · найдено
+938 · страниц 19 из 19») and its details; a failed run shows its `error` text.
 
 ## Contact recognition
 
@@ -138,3 +191,5 @@ carries it over when the same image comes back.
 | page 1 fails | run `failed` — the shape of the section is unknown |
 | a dev server restarts mid-run | the detached child continues; progress still comes from `sync_runs` |
 | two syncs at once | the second returns `locked` and fetches nothing |
+| a second press of «Обновить» during a run | `409` with the running run's id; nothing is spawned |
+| the switch is off | no automatic crawl; the button still works |

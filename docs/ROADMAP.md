@@ -134,7 +134,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 8 — Automatic refresh and progress
 
-- [ ] **Goal:** the data stays fresh without the owner thinking about it.
+- [x] **Goal:** the data stays fresh without the owner thinking about it.
 - **Build:**
   - `POST /api/sync` spawns the detached process; `GET /api/sync/status`
     returns the current run; the list polls it once a second and shows a

@@ -427,6 +427,12 @@ nothing rather than an empty block.
 - UI in Russian, code and documentation in English.
 - All phone numbers of a vacancy are stored and shown, not only the first one
   (owner decision, 2026-12-09).
+- Automatic refresh counts a `partial` run as fresh and waits 15 minutes after a
+  finished run before the next automatic one (owner decision, 2026-12-10); the
+  switch «Обновлять автоматически» lives in the database (`settings`), so it
+  survives a restart and is read by both the page and the crawl.
+- The header reports the last crawl — outcome, pages, found/inserted/updated,
+  contacts and duration (owner decision, 2026-12-10).
 - `views` is not collected and has no database column: the live HTML leaves the
   counter empty and the site fills it with JavaScript (owner decision,
   2026-12-09).
