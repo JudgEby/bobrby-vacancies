@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { addressDepth, lastVisibleIndex, nextPage, PAGE_SIZE } from "@/lib/list-paging";
 import type { VacancySummary, VacancyTab } from "@/lib/repository";
+import { listAddressParams } from "@/lib/search";
 
 import { VacancyCard } from "./vacancy-card";
 
@@ -34,6 +35,8 @@ export interface VacancyFeedProps {
   /** How many cards the current tab holds; the scroll stops here. */
   initialTotal: number;
   tab: VacancyTab;
+  /** The word the list is narrowed to; every further page asks for the same one. */
+  query: string | null;
   /** Frozen when the page was rendered, so appended cards print dates the same way. */
   now: Date;
 }
@@ -44,7 +47,7 @@ export interface VacancyFeedProps {
  * bottom, and keeps the depth in the address (`?shown=180`) so a reload, a mark
  * or a finished crawl comes back to the same place instead of the top.
  */
-export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFeedProps) {
+export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: VacancyFeedProps) {
   const [rows, setRows] = useState(initialItems);
   const [total, setTotal] = useState(initialTotal);
   const [loading, setLoading] = useState(false);
@@ -90,11 +93,14 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
     setLoading(true);
     try {
       let offset = current.rows.length;
+      const params = new URLSearchParams({
+        tab,
+        offset: String(offset),
+        limit: String(PAGE_SIZE),
+      });
+      if (query !== null) params.set("q", query);
       for (let attempt = 0; attempt < MAX_SKIPS; attempt += 1) {
-        const response = await fetch(
-          `/api/list?tab=${tab}&offset=${offset}&limit=${PAGE_SIZE}`,
-          { cache: "no-store" },
-        );
+        const response = await fetch(`/api/list?${params}`, { cache: "no-store" });
         if (!response.ok) throw new Error(`list ${response.status}`);
         const answer = (await response.json()) as { items: VacancySummary[]; total: number };
 
@@ -142,7 +148,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
       current.busy = false;
       setLoading(false);
     }
-  }, [tab]);
+  }, [tab, query]);
 
   // The address carries what the viewport needs, not the deepest point ever
   // read: a reload at the top must render one page, not the whole session's
@@ -164,8 +170,10 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
     address.current = depth;
     // Next.js keeps the native history call in its router, so the next
     // router.refresh() renders this page at this depth.
-    window.history.replaceState(null, "", `/?tab=${tab}&shown=${depth}`);
-  }, [tab]);
+    const params = listAddressParams(tab, query);
+    params.set("shown", String(depth));
+    window.history.replaceState(null, "", `/?${params}`);
+  }, [tab, query]);
 
   // One measurement per frame, however fast the wheel turns.
   useEffect(() => {
@@ -221,6 +229,15 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
 
   const last = rows[rows.length - 1];
   const hasMore = rows.length < total;
+  /** The address of the no-JavaScript «Показать ещё», carrying tab, search and depth. */
+  const moreHref =
+    last === undefined
+      ? ""
+      : `/?${(() => {
+          const params = listAddressParams(tab, query);
+          params.set("shown", String(rows.length + PAGE_SIZE));
+          return params.toString();
+        })()}#card-${last.id}`;
 
   let status: ReactNode = null;
   if (failed) {
@@ -242,7 +259,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
     <>
       <section ref={section} className="cards" aria-label="Вакансии">
         {rows.map((vacancy) => (
-          <VacancyCard key={vacancy.id} vacancy={vacancy} now={now} tab={tab} />
+          <VacancyCard key={vacancy.id} vacancy={vacancy} now={now} tab={tab} query={query} />
         ))}
       </section>
 
@@ -258,9 +275,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
       {hasMore && last !== undefined ? (
         <noscript>
           <p className="feed-note">
-            <a href={`/?tab=${tab}&shown=${rows.length + PAGE_SIZE}#card-${last.id}`}>
-              Показать ещё {PAGE_SIZE}
-            </a>
+            <a href={moreHref}>Показать ещё {PAGE_SIZE}</a>
           </p>
         </noscript>
       ) : null}

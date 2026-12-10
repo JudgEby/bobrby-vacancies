@@ -34,12 +34,13 @@ function vacancy(overrides: Partial<VacancySummary> = {}): VacancySummary {
   };
 }
 
-function page(total: number, rows: number): string {
+function page(total: number, rows: number, query: string | null = null): string {
   return renderToStaticMarkup(
     <VacancyFeed
       initialItems={Array.from({ length: rows }, (_, index) => vacancy({ id: index + 1 }))}
       initialTotal={total}
       tab="all"
+      query={query}
       now={NOW}
     />,
   );
@@ -58,4 +59,15 @@ describe("VacancyFeed", () => {
     expect(html).not.toContain("shown=62");
     expect(html).not.toContain("Показать ещё");
   });
+});
+
+it("keeps the search word in the link that pages the list without JavaScript", () => {
+  const html = page(3, 2, "грузчик");
+  expect(html).toContain(
+    'href="/?tab=all&amp;q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA&amp;shown=62#card-2"',
+  );
+});
+
+it("leaves the address alone when nothing is searched", () => {
+  expect(page(3, 2)).toContain('href="/?tab=all&amp;shown=62#card-2"');
 });

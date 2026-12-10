@@ -78,11 +78,14 @@ export function VacancyCard({
   vacancy,
   now,
   tab,
+  query = null,
 }: {
   vacancy: VacancySummary;
   now: Date;
   /** The tab the card is shown on; the default tab needs no marker in the link. */
   tab?: VacancyTab;
+  /** The search the card is shown in, so its page can bring the owner back to it. */
+  query?: string | null;
 }) {
   const meta = [vacancy.company, vacancy.city, formatPublished(vacancy.publishedAt, now)].filter(
     (part): part is string => part !== null && part !== "",
@@ -90,8 +93,12 @@ export function VacancyCard({
   const mark = vacancy.status === "favorite" ? "в избранном" : vacancy.status === "responded" ? "ответил" : null;
   const archivedAt = vacancy.removedAt;
   const hasBadges = vacancy.isVip || vacancy.isNew || mark !== null || archivedAt !== null;
+  const ownParams = new URLSearchParams();
+  if (tab !== undefined && tab !== "unmarked") ownParams.set("from", tab);
+  if (query !== null && query !== "") ownParams.set("q", query);
+  const ownParamsText = ownParams.toString();
   const localHref =
-    tab === undefined || tab === "unmarked" ? `/vacancy/${vacancy.id}` : `/vacancy/${vacancy.id}?from=${tab}`;
+    ownParamsText === "" ? `/vacancy/${vacancy.id}` : `/vacancy/${vacancy.id}?${ownParamsText}`;
 
   return (
     <article className={archivedAt === null ? "card" : "card is-archived"} id={`card-${vacancy.id}`}>

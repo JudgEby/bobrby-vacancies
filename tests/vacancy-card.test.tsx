@@ -194,3 +194,21 @@ describe("VacancyCard", () => {
     expect(render()).not.toContain("data-tab=");
   });
 });
+
+describe("VacancyCard search link", () => {
+  it("carries the search into the detail link", () => {
+    const html = renderToStaticMarkup(
+      <VacancyCard vacancy={vacancy()} now={NOW} tab="all" query="грузчик" />,
+    );
+    expect(html).toContain(
+      'href="/vacancy/1?from=all&amp;q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA"',
+    );
+  });
+
+  it("writes only the search on the default tab", () => {
+    const html = renderToStaticMarkup(
+      <VacancyCard vacancy={vacancy()} now={NOW} tab="unmarked" query="грузчик" />,
+    );
+    expect(html).toContain('href="/vacancy/1?q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA"');
+  });
+});

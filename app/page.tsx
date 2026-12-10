@@ -86,6 +86,7 @@ export default async function HomePage({
           initialItems={page.vacancies}
           initialTotal={page.matchCount ?? page.tabCount}
           tab={page.tab}
+          query={page.query}
           now={now}
         />
       )}
