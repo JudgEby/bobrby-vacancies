@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { addressDepth, lastVisibleIndex, nextPage, PAGE_SIZE } from "@/lib/list-paging";
 import type { VacancySummary, VacancyTab } from "@/lib/repository";
-import { listAddressParams } from "@/lib/search";
+import { depthHref, listApiParams } from "@/lib/search";
 
 import { VacancyCard } from "./vacancy-card";
 
@@ -93,12 +93,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
     setLoading(true);
     try {
       let offset = current.rows.length;
-      const params = new URLSearchParams({
-        tab,
-        offset: String(offset),
-        limit: String(PAGE_SIZE),
-      });
-      if (query !== null) params.set("q", query);
+      const params = listApiParams(tab, query, offset, PAGE_SIZE);
       for (let attempt = 0; attempt < MAX_SKIPS; attempt += 1) {
         const response = await fetch(`/api/list?${params}`, { cache: "no-store" });
         if (!response.ok) throw new Error(`list ${response.status}`);
@@ -170,9 +165,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
     address.current = depth;
     // Next.js keeps the native history call in its router, so the next
     // router.refresh() renders this page at this depth.
-    const params = listAddressParams(tab, query);
-    params.set("shown", String(depth));
-    window.history.replaceState(null, "", `/?${params}`);
+    window.history.replaceState(null, "", depthHref(tab, query, depth));
   }, [tab, query]);
 
   // One measurement per frame, however fast the wheel turns.
@@ -233,11 +226,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
   const moreHref =
     last === undefined
       ? ""
-      : `/?${(() => {
-          const params = listAddressParams(tab, query);
-          params.set("shown", String(rows.length + PAGE_SIZE));
-          return params.toString();
-        })()}#card-${last.id}`;
+      : `${depthHref(tab, query, rows.length + PAGE_SIZE)}#card-${last.id}`;
 
   let status: ReactNode = null;
   if (failed) {

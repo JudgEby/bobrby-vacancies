@@ -79,3 +79,41 @@ export function searchHref(tab: VacancyTab, query: string | null): string {
   const text = listAddressParams(tab, query).toString();
   return text === "" ? "/" : `/?${text}`;
 }
+
+/** The address of the list at a scroll depth, which the feed rewrites as the owner scrolls. */
+export function depthHref(tab: VacancyTab, query: string | null, shown: number): string {
+  const params = listAddressParams(tab, query);
+  params.set("shown", String(shown));
+  return `/?${params}`;
+}
+
+/** One endless-scroll request: the tab is always named, and the word only when there is one. */
+export function listApiParams(
+  tab: VacancyTab,
+  query: string | null,
+  offset: number,
+  limit: number,
+): URLSearchParams {
+  const params = new URLSearchParams({
+    tab,
+    offset: String(offset),
+    limit: String(limit),
+  });
+  if (query !== null && query !== "") params.set("q", query);
+  return params;
+}
+
+/**
+ * The address a typed word should open, or null when the list already shows it.
+ * The comparison is against the live address, not against the last one this
+ * search box built: the browser's back and forward buttons move the list
+ * without the box knowing, and a stale memory would make Enter dead.
+ */
+export function searchTarget(
+  tab: VacancyTab,
+  text: string,
+  currentHref: string,
+): string | null {
+  const href = searchHref(tab, parseSearchQuery(text));
+  return href === currentHref ? null : href;
+}

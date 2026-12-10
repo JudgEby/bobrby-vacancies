@@ -1,31 +1,45 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useRef, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, type FormEvent } from "react";
 
 import type { VacancyTab } from "@/lib/repository";
-import { parseSearchQuery, searchHref, SEARCH_DELAY_MS } from "@/lib/search";
+import { parseSearchQuery, searchHref, searchTarget, SEARCH_DELAY_MS } from "@/lib/search";
 
 /**
  * The search field above the list. Typing pauses for a moment, then the address
  * gains `?q=` and the server renders the narrowed list; pressing Enter searches
  * at once. Without JavaScript the form is a plain GET, so the same address is
  * built by the browser.
+ *
+ * The box compares a typed word with the address the page is *actually* on, not
+ * with the last one it built itself: the browser's back and forward buttons move
+ * the list without the box knowing, and a stale memory would leave the input
+ * showing an old word and make Enter do nothing.
  */
 export function SearchBox({ initialQuery, tab }: { initialQuery: string; tab: VacancyTab }) {
   const router = useRouter();
+  const liveQuery = parseSearchQuery(useSearchParams().get("q") ?? undefined);
+  /** The live address, read through a ref so a timer never sees a stale render. */
+  const address = useRef(searchHref(tab, liveQuery));
+  address.current = searchHref(tab, liveQuery);
   const timer = useRef<number | null>(null);
-  /** The address this box last produced, so an unchanged word asks for nothing. */
-  const address = useRef(searchHref(tab, parseSearchQuery(initialQuery)));
+  const input = useRef<HTMLInputElement | null>(null);
+
+  // Back and forward move the list; the field follows it.
+  useEffect(() => {
+    const node = input.current;
+    const live = liveQuery ?? "";
+    if (node !== null && node.value !== live) node.value = live;
+  }, [liveQuery]);
 
   function search(text: string): void {
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
       timer.current = null;
     }
-    const href = searchHref(tab, parseSearchQuery(text));
-    if (href === address.current) return;
-    address.current = href;
+    const href = searchTarget(tab, text, address.current);
+    if (href === null) return;
     router.push(href);
   }
 
@@ -46,6 +60,7 @@ export function SearchBox({ initialQuery, tab }: { initialQuery: string; tab: Va
   return (
     <form className="search-bar" action="/" method="get" role="search" onSubmit={submit}>
       <input
+        ref={input}
         className="search-input"
         type="search"
         name="q"
@@ -55,7 +70,7 @@ export function SearchBox({ initialQuery, tab }: { initialQuery: string; tab: Va
         autoComplete="off"
         onChange={(event) => schedule(event.currentTarget.value)}
       />
-      {/* The default tab writes no parameter, so `null` search is the bare `/`. */}
+      {/* The default tab writes no parameter, so a `null` search is the bare `/`. */}
       {searchHref(tab, null) === "/" ? null : <input type="hidden" name="tab" value={tab} />}
     </form>
   );

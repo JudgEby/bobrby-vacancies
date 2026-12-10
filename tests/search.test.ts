@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { tabHref, TAB_ORDER } from "../lib/list-page";
 import {
+  depthHref,
   listAddressParams,
+  listApiParams,
   matchesQuery,
   normaliseSearchText,
   parseSearchQuery,
   searchHref,
+  searchTarget,
   SEARCH_MAX_LENGTH,
 } from "../lib/search";
 
@@ -84,5 +87,38 @@ describe("list addresses", () => {
     const params = listAddressParams("new", "грузчик");
     expect(params.get("tab")).toBe("new");
     expect(params.get("q")).toBe("грузчик");
+  });
+});
+
+describe("addresses the feed builds", () => {
+  it("asks the list route with the tab, the word and the window", () => {
+    const params = listApiParams("all", "грузчик", 60, 60);
+    expect(params.get("tab")).toBe("all");
+    expect(params.get("q")).toBe("грузчик");
+    expect(params.get("offset")).toBe("60");
+    expect(params.get("limit")).toBe("60");
+  });
+
+  it("leaves the word out of the request when nothing is searched", () => {
+    expect(listApiParams("all", null, 0, 60).has("q")).toBe(false);
+  });
+
+  it("writes the depth together with the search word", () => {
+    expect(depthHref("all", "грузчик", 120)).toBe(
+      "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA&shown=120",
+    );
+    expect(depthHref("unmarked", null, 60)).toBe("/?shown=60");
+  });
+
+  it("asks for a new address only when it differs from the live one", () => {
+    expect(searchTarget("all", "грузчик", "/?tab=all")).toBe(
+      "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA",
+    );
+    expect(
+      searchTarget("all", "грузчик", "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA"),
+    ).toBeNull();
+    expect(searchTarget("all", "грузчик", "/?tab=all&q=%D1%81%D0%B2%D0%B0%D1%80%D1%89%D0%B8%D0%BA")).toBe(
+      "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA",
+    );
   });
 });
