@@ -5,6 +5,7 @@ import { getTextScalePercent } from "@/lib/settings";
 
 import { SyncPanel } from "./_components/sync-panel";
 import { TextSizeControl } from "./_components/text-size-control";
+import { UndoPanel } from "./_components/undo-panel";
 import { VacancyFeed } from "./_components/vacancy-feed";
 
 /**
@@ -56,6 +57,10 @@ export default async function HomePage({
           );
         })}
       </nav>
+
+      {page.recentActions.length === 0 ? null : (
+        <UndoPanel chips={page.recentActions} now={now} />
+      )}
 
       {page.vacancies.length === 0 ? (
         <div className="empty">

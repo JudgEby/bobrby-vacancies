@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildListPage, resolveTab, TAB_LABEL, TAB_ORDER, tabHref } from "../lib/list-page";
 import { hideEmployer, listVacancies, setVacancyState, upsertVacancy } from "../lib/repository";
 import { setAutoSyncEnabled } from "../lib/settings";
+import { applyStateCommand } from "../lib/state";
 import { finishSyncRun, startSyncRun } from "../lib/sync-runs";
 import { makeCard, twoPhones } from "./helpers/card";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
@@ -234,5 +235,24 @@ describe("buildListPage", () => {
     } finally {
       empty.close();
     }
+  });
+});
+
+describe("buildListPage and the undo strip", () => {
+  it("carries the chips the strip shows, newest first", () => {
+    applyStateCommand(db, { action: "status", id: ids.favorite, status: "hidden" }, NOW);
+    applyStateCommand(
+      db,
+      { action: "status", id: ids.responded, status: "favorite" },
+      new Date(NOW.getTime() + 1000),
+    );
+
+    const page = buildListPage(db, "all", NOW);
+    expect(page.recentActions.map((chip) => chip.title)).toEqual(["Вакансия 4", "Вакансия 3"]);
+    expect(page.recentActions[0].nextStatus).toBe("favorite");
+  });
+
+  it("carries none on a fresh base", () => {
+    expect(buildListPage(db, "all", NOW).recentActions).toEqual([]);
   });
 });

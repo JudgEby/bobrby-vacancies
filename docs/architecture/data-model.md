@@ -64,6 +64,18 @@ CREATE TABLE employer_hidden (
   created_at        TEXT NOT NULL
 );
 
+CREATE TABLE action_log (
+  id                INTEGER PRIMARY KEY,
+  created_at        TEXT NOT NULL,
+  action            TEXT NOT NULL,             -- status|hide-employer|unhide-employer
+  vacancy_id        INTEGER REFERENCES vacancies(id) ON DELETE CASCADE,
+  unp               TEXT,
+  title             TEXT NOT NULL,             -- snapshot: the card's title at the time
+  company           TEXT,
+  prev_status       TEXT,                      -- status rows: what to put back
+  next_status       TEXT                       -- status rows: what the press set
+);
+
 CREATE TABLE contact_images (
   image_hash        TEXT PRIMARY KEY,          -- sha256 of the PNG bytes, same key as ocr_cache
   bytes             BLOB NOT NULL,             -- the PNG itself, shown beside the recognised text
@@ -148,6 +160,16 @@ falls back to 100 % instead of stretching the page to the stored number.
   to `status = 'favorite'`, `'responded'`, `'hidden'`, and «Без метки» is
   `status = 'none'`. There is no combination of marks. A note lives beside the
   status, so a vacancy with a note but no mark still sits on «Без метки».
+- **The undo strip remembers what it must put back.** `action_log` gets one row
+  per change worth undoing, written by `applyStateCommand` in the same
+  transaction as the change itself (`recordAction` in `lib/action-log.ts`). A
+  status row keeps `prev_status` and `next_status`; an employer row carries the
+  `unp` and the company name. Two partial unique indexes, on `vacancy_id` and on
+  `unp`, make a second press on the same object replace its chip instead of
+  stacking, and the table keeps twenty rows. `undoAction` applies the inverse,
+  deletes the chip and writes nothing, so only the strip's own press can undo an
+  undo. Notes never enter the table; `title` and `company` are snapshots, so a
+  chip still names what it named when it was made.
 - **Contacts are per image.** A card with four phone images yields four
   `vacancy_contacts` rows. Storing one number on the vacancy would silently drop
   the rest, and the numbers are the main value of the project.

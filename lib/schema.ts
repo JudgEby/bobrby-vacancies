@@ -63,6 +63,18 @@ CREATE TABLE IF NOT EXISTS employer_hidden (
   created_at        TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS action_log (
+  id                INTEGER PRIMARY KEY,
+  created_at        TEXT NOT NULL,
+  action            TEXT NOT NULL,
+  vacancy_id        INTEGER REFERENCES vacancies(id) ON DELETE CASCADE,
+  unp               TEXT,
+  title             TEXT NOT NULL,
+  company           TEXT,
+  prev_status       TEXT,
+  next_status       TEXT
+);
+
 CREATE TABLE IF NOT EXISTS sync_runs (
   id                INTEGER PRIMARY KEY,
   pid               INTEGER,
@@ -103,4 +115,8 @@ CREATE INDEX IF NOT EXISTS idx_vac_last_seen ON vacancies(last_seen_at DESC);
 CREATE INDEX IF NOT EXISTS idx_vac_removed   ON vacancies(removed_at);
 CREATE INDEX IF NOT EXISTS idx_contact_vac   ON vacancy_contacts(vacancy_id);
 CREATE INDEX IF NOT EXISTS idx_contact_hash  ON vacancy_contacts(image_hash);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_action_vacancy ON action_log(vacancy_id)
+  WHERE vacancy_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_action_unp ON action_log(unp)
+  WHERE unp IS NOT NULL;
 `;

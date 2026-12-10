@@ -107,7 +107,12 @@ export function VacancyActions({
 
     return new Promise<void>((resolve) => {
       let timer = 0;
-      const finish = (): void => {
+      // Only this card's own animation ends the wait: any animation inside the
+      // card would otherwise cut the fade short.
+      const finish = (event?: AnimationEvent): void => {
+        if (event !== undefined && (event.animationName !== "card-leave" || event.target !== card)) {
+          return;
+        }
         window.clearTimeout(timer);
         card.removeEventListener("animationend", finish);
         resolve();

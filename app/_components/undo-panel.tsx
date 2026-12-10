@@ -1,0 +1,116 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { chipLabel } from "@/lib/action-label";
+import type { ActionChip } from "@/lib/action-log";
+import { formatPublished } from "@/lib/format";
+import { UNDO_CHIPS_EXPANDED, UNDO_CHIPS_FOLDED } from "@/lib/undo-strip";
+
+/** The chips the strip shows in each state; a short list is never padded. */
+export function visibleChips(chips: ActionChip[], expanded: boolean): ActionChip[] {
+  return chips.slice(0, expanded ? UNDO_CHIPS_EXPANDED : UNDO_CHIPS_FOLDED);
+}
+
+/**
+ * Whether the fold button leads anywhere. A strip opened while it held four
+ * chips can end up with three after two undos, and «Свернуть» would then do
+ * nothing at all.
+ */
+export function canToggle(chips: ActionChip[]): boolean {
+  return chips.length > UNDO_CHIPS_FOLDED;
+}
+
+/** What a chip names besides the action: the vacancy, or the employer behind it. */
+function subjectOf(chip: ActionChip): string {
+  if (chip.action !== "status") return chip.company ?? "работодатель";
+  return chip.title;
+}
+
+/**
+ * The owner's last marks, each one undoable. Folded it shows three chips, the
+ * newest first; opened it shows up to twelve. A press is one `POST /api/undo`;
+ * on a successful answer the server component re-renders, so the card comes
+ * back, the counters follow and the chip itself disappears.
+ */
+export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
+  const router = useRouter();
+  const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  if (chips.length === 0) return null;
+
+  const shown = visibleChips(chips, expanded);
+  const hidden = chips.length - UNDO_CHIPS_FOLDED;
+
+  async function undo(id: number): Promise<void> {
+    setBusy(id);
+    setError(null);
+    try {
+      const response = await fetch("/api/undo", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (!response.ok) {
+        setError(
+          response.status === 404
+            ? "Возможно, действие уже отменено — список обновлён."
+            : "Не удалось отменить. Попробуйте ещё раз.",
+        );
+        return;
+      }
+      router.refresh();
+    } catch {
+      setError("Не удалось отменить. Попробуйте ещё раз.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="undo-strip" aria-label="Последние действия">
+      <p className="undo-title">Последние действия</p>
+      <ul className="undo-chips">
+        {shown.map((chip) => {
+          const label = chipLabel(chip);
+          const subject = subjectOf(chip);
+          const text = `${label} · ${subject}`;
+          return (
+            <li key={chip.id}>
+              <button
+                type="button"
+                className="undo-chip"
+                title={`${text} · ${formatPublished(chip.createdAt, now)}`}
+                aria-label={`Отменить: ${text}`}
+                disabled={busy !== null}
+                onClick={() => void undo(chip.id)}
+              >
+                {text}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      {canToggle(chips) ? (
+        <button
+          type="button"
+          className="undo-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? "Свернуть" : `Ещё ${hidden}`}
+        </button>
+      ) : null}
+
+      {error === null ? null : (
+        <p className="action-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}

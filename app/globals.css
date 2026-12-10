@@ -316,6 +316,66 @@ h1 {
   opacity: 0.75;
 }
 
+/* The undo strip: what was just marked, one chip per object, newest first. */
+.undo-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin: 0.9rem 0 0;
+}
+
+.undo-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.undo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.undo-chip {
+  max-width: 22rem;
+  overflow: hidden;
+  padding: 0.2rem 0.6rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.undo-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.undo-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.undo-toggle {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.82rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* Two columns while 22rem fits twice; one column on a narrow window. */
 .cards {
   display: grid;

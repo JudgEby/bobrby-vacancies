@@ -6,6 +6,8 @@ import {
   type VacancySummary,
   type VacancyTab,
 } from "./repository";
+import { readRecentActions, type ActionChip } from "./action-log";
+import { UNDO_CHIPS_EXPANDED } from "./undo-strip";
 import { resolveShown } from "./list-paging";
 import { buildSyncStatus, type SyncStatus } from "./sync-control";
 
@@ -65,6 +67,8 @@ export interface ListPageState {
   lastCompletedAt: string | null;
   /** The crawl in progress, the last run and the automatic-refresh switch. */
   sync: SyncStatus;
+  /** The chips of the undo strip, newest first, at most as many as it can expand to. */
+  recentActions: ActionChip[];
   vacancies: VacancySummary[];
 }
 
@@ -104,6 +108,7 @@ export function buildListPage(
   return {
     tab,
     tabs,
+    recentActions: readRecentActions(db, UNDO_CHIPS_EXPANDED),
     total: tabs.find((entry) => entry.tab === "all")!.count,
     tabCount,
     lastCompletedAt: sync.lastCompleted?.finishedAt ?? null,

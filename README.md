@@ -73,6 +73,17 @@ confirmation. On the «Скрытые» tab the same card offers **«Верну�
 vacancy and **«Вернуть работодателя»** for all its listings. A vacancy without a
 UNP has no employer button.
 
+## Undo
+
+Above the cards sits **«Последние действия»** — the last marks as chips, the
+newest first: «Ответил · Продавец», «Скрыл работодателя · ОАО „Славянка“» and so
+on. Three chips are visible; **«Ещё N»** opens the list up to twelve, and
+**«Свернуть»** folds it back. A press on a chip undoes that action and the chip
+disappears. The strip keeps the last twenty actions in the database, so it
+survives a reload and a restart; one chip per vacancy or employer, the newest
+one replaces the older. Notes never appear there, because they save on their
+own.
+
 ## Contacts
 
 The site hides phones and e-mails inside images, so they cannot be selected as

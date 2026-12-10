@@ -128,7 +128,7 @@ way to read it would be worse than a few extra lines. The contacts block carries
 with «распознано приблизительно». An empty description renders nothing at all.
 
 The card's actions live in `VacancyActions` in
-`app/_components/vacancy-actions.tsx`, the second and last client island. Three
+`app/_components/vacancy-actions.tsx`, a client island of the card. Three
 status buttons — «В избранное», «Ответил», «Не интересно» — set one status; the
 current one carries `aria-pressed="true"`, and pressing it again clears the mark
 (`nextStatus` in `lib/state.ts`). On the «Скрытые» tab the third button reads
@@ -157,15 +157,28 @@ remain disabled until the refresh, the animation is dropped by the
 `prefers-reduced-motion` block below, and a 220 ms fallback ends the wait when
 nothing animates. Notes never move a card, so they never animate.
 
+Between the tabs and the cards sits the undo strip (`UndoPanel` in
+`app/_components/undo-panel.tsx`) whenever `action_log` holds a chip: folded it
+shows the three newest, the newest first, with «Ещё N»; opened it shows up to
+twelve with «Свернуть» (`visibleChips`). A chip reads «Ответил · Продавец», or
+«Скрыл работодателя · ОАО „Славянка“» for an employer, and its tooltip adds the
+moment in Minsk time; the wording comes from `chipLabel` in
+`lib/action-label.ts`, which is kept free of SQLite so the browser may import it.
+A press is one `POST /api/undo`; on success `router.refresh()` brings the card
+back, moves the counters and removes the chip. A failure prints a Russian line
+under the strip, and a 404 says the action is already undone.
+
 An archived card (`removed_at` set) follows one rule on every tab: the article
-gains `card is-archived` — a 2 px red frame — and the badge row ends with`badge badge-archived`, «снято с сайта 5 декабря · 5 дней назад»
+gains `card is-archived` — a 2 px red frame — and the badge row ends with
+`badge badge-archived`, «снято с сайта 5 декабря · 5 дней назад»
 (`formatDayMonth` and `formatDaysAgo` in `lib/format.ts`, both in Minsk calendar
 days). Only «Избранное», «Ответил», «Архивные» and «Скрытые» can hold such
 cards — «Все» and «Новые» filter `removed_at IS NULL` — so the frame never turns
 a whole tab red; the detail screen keeps its own «снято с сайта» notice.
 
 The client islands are `CopyButton` (`app/_components/copy-button.tsx`),
-`VacancyActions` and `SyncPanel`; everything else is a server component. The
+`VacancyActions`, `UndoPanel` and `SyncPanel`; everything else is a server
+component. The
 tab switch is a plain link and the description toggle is `<details>` +
 `<summary>`, so the list reads and every card's text is readable without
 JavaScript; only copying, the marks, the note, the employer actions, the
@@ -266,8 +279,16 @@ UNP. The four bodies are `{"action":"status","id","status"}`,
 requires precisely the keys of the named action — an extra or missing field is a
 400, so a caller typo never half-writes — checks the type of each value, and
 trims a note (an empty one becomes `null`, more than `NOTE_MAX_LENGTH` = 2000
-characters is rejected). `applyStateCommand` writes through the repository.
-There is no authentication: the app is bound to the owner's machine.
+characters is rejected). `applyStateCommand` writes through the repository and
+leaves one chip in `action_log` for every change that actually changed something
+(see `data-model.md`); a note leaves none. There is no authentication: the app
+is bound to the owner's machine.
+
+`POST /api/undo` takes exactly `{"id": number}` and answers `200 {"ok":true}`,
+`400 {"error"}` for any other body (a spare field, a string id, a fraction) and
+`404` for a chip that is already gone. `parseUndoId` in `lib/state.ts` checks the
+body; `undoAction` in `lib/action-log.ts` applies the inverse and deletes the
+chip, and the undo itself is never logged.
 
 ## Conventions
 

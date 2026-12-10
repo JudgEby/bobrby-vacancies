@@ -1,8 +1,8 @@
 import type Database from "better-sqlite3";
 
+import { recordAction } from "./action-log";
 import {
   UnknownVacancyError,
-  getVacancy,
   hideEmployer,
   setVacancyState,
   unhideEmployer,
@@ -118,6 +118,22 @@ export function parseStateCommand(input: unknown): ParseStateResult {
   return { ok: true, command: { action: "note", id, note: note === null ? null : normaliseNote(note) } };
 }
 
+/**
+ * The body of an undo request: exactly one field, a positive integer id. A body
+ * with a spare field is a caller's mistake, not something to ignore.
+ */
+export function parseUndoId(input: unknown): { ok: true; id: number } | { ok: false; error: string } {
+  if (!isRecord(input)) return { ok: false, error: "body must be an object" };
+  const keys = Object.keys(input);
+  if (keys.length !== 1 || keys[0] !== "id") return { ok: false, error: "body must be exactly an id" };
+
+  const id = input.id;
+  if (typeof id !== "number" || !Number.isInteger(id) || id < 1) {
+    return { ok: false, error: "id must be a positive integer" };
+  }
+  return { ok: true, id };
+}
+
 /** A hide was asked for a vacancy whose card printed no UNP. */
 export class MissingEmployerError extends Error {
   constructor(vacancyId: number) {
@@ -126,32 +142,93 @@ export class MissingEmployerError extends Error {
   }
 }
 
+/** The few columns a command needs before it can write its chip. */
+function vacancyFacts(
+  db: Database.Database,
+  id: number,
+): { title: string; company: string | null; unp: string | null; status: VacancyStatus } | null {
+  const row = db
+    .prepare(
+      `SELECT v.title, v.company, v.unp, COALESCE(s.status, 'none') AS status
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE v.id = ?`,
+    )
+    .get(id) as
+    | { title: string; company: string | null; unp: string | null; status: VacancyStatus }
+    | undefined;
+  return row ?? null;
+}
+
 /**
  * Writes one command. Throws `UnknownVacancyError` for an id the database does
  * not hold and `MissingEmployerError` when an employer hide has no UNP to hide;
  * both are turned into answers by the route, not by this layer.
+ *
+ * A change that actually changes something also leaves one chip in
+ * `action_log`, in the same transaction: the strip can therefore never offer to
+ * undo a half-applied command, and a note — which saves itself on every pause —
+ * never enters the strip at all.
  */
 export function applyStateCommand(
   db: Database.Database,
   command: StateCommand,
   now: Date = new Date(),
 ): void {
-  switch (command.action) {
-    case "status":
-      setVacancyState(db, command.id, { status: command.status }, now);
-      return;
-    case "note":
-      setVacancyState(db, command.id, { note: command.note }, now);
-      return;
-    case "hide-employer": {
-      const vacancy = getVacancy(db, command.id, now);
-      if (vacancy === null) throw new UnknownVacancyError(command.id);
-      if (vacancy.unp === null) throw new MissingEmployerError(command.id);
-      hideEmployer(db, vacancy.unp, vacancy.company, now);
-      return;
+  const run = db.transaction((): void => {
+    switch (command.action) {
+      case "status": {
+        const vacancy = vacancyFacts(db, command.id);
+        if (vacancy === null) throw new UnknownVacancyError(command.id);
+        setVacancyState(db, command.id, { status: command.status }, now);
+        if (vacancy.status !== command.status) {
+          recordAction(
+            db,
+            { action: "status", vacancyId: command.id, prev: vacancy.status, next: command.status },
+            now,
+          );
+        }
+        return;
+      }
+      case "note":
+        setVacancyState(db, command.id, { note: command.note }, now);
+        return;
+      case "hide-employer": {
+        const vacancy = vacancyFacts(db, command.id);
+        if (vacancy === null) throw new UnknownVacancyError(command.id);
+        if (vacancy.unp === null) throw new MissingEmployerError(command.id);
+
+        // A second hide of the same employer changes nothing (the row is already
+        // there), so it must not replace the chip that can actually undo it.
+        const already = db
+          .prepare("SELECT 1 FROM employer_hidden WHERE unp = ?")
+          .get(vacancy.unp);
+        hideEmployer(db, vacancy.unp, vacancy.company, now);
+        if (already === undefined) {
+          recordAction(
+            db,
+            { action: "hide-employer", unp: vacancy.unp, company: vacancy.company },
+            now,
+          );
+        }
+        return;
+      }
+      case "unhide-employer": {
+        const company = db
+          .prepare("SELECT company FROM employer_hidden WHERE unp = ?")
+          .get(command.unp) as { company: string | null } | undefined;
+        unhideEmployer(db, command.unp);
+        if (company !== undefined) {
+          recordAction(
+            db,
+            { action: "unhide-employer", unp: command.unp, company: company.company },
+            now,
+          );
+        }
+        return;
+      }
     }
-    case "unhide-employer":
-      unhideEmployer(db, command.unp);
-      return;
-  }
+  });
+
+  run();
 }
