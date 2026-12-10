@@ -171,6 +171,43 @@ describe("buildListPage", () => {
     expect(buildListPage(db, "all", NOW).lastCompletedAt).toBe(doneAt.toISOString());
   });
 
+  it("renders one page by default and says whether more exist", () => {
+    const page = buildListPage(db, "all", NOW);
+    expect(page.shown).toBe(60);
+    expect(page.tabCount).toBe(listVacancies(db, "all", NOW).length);
+    expect(page.hasMore).toBe(false);
+    expect(page.vacancies).toHaveLength(page.tabCount);
+  });
+
+  it("renders only the depth the address asks for", () => {
+    const big = createTestDatabase();
+    try {
+      for (let i = 0; i < 70; i += 1) {
+        upsertVacancy(
+          big.db,
+          makeCard({ externalId: `15_${100 + i}`, title: `Вакансия ${i}` }),
+          NOW,
+        );
+      }
+
+      const first = buildListPage(big.db, "all", NOW);
+      expect(first.tabCount).toBe(70);
+      expect(first.shown).toBe(60);
+      expect(first.vacancies).toHaveLength(60);
+      expect(first.hasMore).toBe(true);
+
+      const deeper = buildListPage(big.db, "all", NOW, "120");
+      expect(deeper.shown).toBe(70);
+      expect(deeper.vacancies).toHaveLength(70);
+      expect(deeper.hasMore).toBe(false);
+
+      const junk = buildListPage(big.db, "all", NOW, "abc");
+      expect(junk.shown).toBe(60);
+    } finally {
+      big.close();
+    }
+  });
+
   it("returns an empty page for an empty database", () => {
     const empty = createTestDatabase();
     try {

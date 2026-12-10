@@ -6,6 +6,7 @@ import {
   type VacancySummary,
   type VacancyTab,
 } from "./repository";
+import { resolveShown } from "./list-paging";
 import { buildSyncStatus, type SyncStatus } from "./sync-control";
 
 /** The order the tabs appear in, straight from the design's tab table. */
@@ -45,6 +46,12 @@ export interface ListPageState {
   tab: VacancyTab;
   tabs: ListedTab[];
   total: number;
+  /** The current tab's own count; `total` is the «Все» count and differs on every other tab. */
+  tabCount: number;
+  /** How many cards this render carries: the endless scroll's starting depth. */
+  shown: number;
+  /** Rows exist behind `shown`, so the browser may ask for the next page. */
+  hasMore: boolean;
   /** Finish time of the newest `ok` or `partial` run; null before the first one. */
   lastCompletedAt: string | null;
   /** The crawl in progress, the last run and the automatic-refresh switch. */
@@ -71,6 +78,7 @@ export function buildListPage(
   db: Database.Database,
   rawTab: string | string[] | undefined,
   now: Date = new Date(),
+  rawShown?: string | string[],
 ): ListPageState {
   const tab = resolveTab(rawTab);
   const tabs = TAB_ORDER.map((name) => ({
@@ -79,14 +87,20 @@ export function buildListPage(
     count: countVacancies(db, name, now),
   }));
 
+  const tabCount = tabs.find((entry) => entry.tab === tab)!.count;
+  const shown = resolveShown(rawShown, tabCount);
+
   const sync = buildSyncStatus(db, now);
 
   return {
     tab,
     tabs,
     total: tabs[0].count,
+    tabCount,
+    shown,
+    hasMore: shown < tabCount,
     lastCompletedAt: sync.lastCompleted?.finishedAt ?? null,
     sync,
-    vacancies: listVacancies(db, tab, now),
+    vacancies: listVacancies(db, tab, now, { limit: shown, offset: 0 }),
   };
 }
