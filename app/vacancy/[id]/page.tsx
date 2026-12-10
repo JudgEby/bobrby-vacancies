@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
 
+import { TextSizeControl } from "@/app/_components/text-size-control";
 import { VacancyDetail } from "@/app/_components/vacancy-detail";
 import { getDatabase } from "@/lib/db";
 import { buildDetailPage } from "@/lib/detail-page";
 import { resolveTab, tabHref } from "@/lib/list-page";
+import { getTextScalePercent } from "@/lib/settings";
 
 /** The database changes under a running server, so this page is never cached. */
 export const dynamic = "force-dynamic";
@@ -18,7 +20,8 @@ export default async function VacancyPage({
   const { id } = await params;
   const { from } = await searchParams;
   const now = new Date();
-  const page = buildDetailPage(getDatabase(), id, now);
+  const db = getDatabase();
+  const page = buildDetailPage(db, id, now);
   if (page === null) notFound();
 
   // `?from=` is the tab the card was opened from: an unknown value, like a
@@ -28,6 +31,9 @@ export default async function VacancyPage({
 
   return (
     <main className="shell">
+      <div className="detail-text-size">
+        <TextSizeControl initialPercent={getTextScalePercent(db)} />
+      </div>
       <VacancyDetail
         vacancy={page.vacancy}
         contacts={page.contacts}

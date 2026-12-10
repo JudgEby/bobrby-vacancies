@@ -1,8 +1,10 @@
 import { pluralVacancies } from "@/lib/format";
 import { getDatabase } from "@/lib/db";
 import { buildListPage, tabHref } from "@/lib/list-page";
+import { getTextScalePercent } from "@/lib/settings";
 
 import { SyncPanel } from "./_components/sync-panel";
+import { TextSizeControl } from "./_components/text-size-control";
 import { VacancyFeed } from "./_components/vacancy-feed";
 
 /**
@@ -18,7 +20,8 @@ export default async function HomePage({
 }) {
   const params = await searchParams;
   const now = new Date();
-  const page = buildListPage(getDatabase(), params.tab, now, params.shown);
+  const db = getDatabase();
+  const page = buildListPage(db, params.tab, now, params.shown);
 
   return (
     <main className="shell">
@@ -26,6 +29,7 @@ export default async function HomePage({
         <div>
           <h1>Вакансии Бобруйска</h1>
           <p className="page-sub">локальный трекер · {pluralVacancies(page.total)} в базе</p>
+          <TextSizeControl initialPercent={getTextScalePercent(db)} />
         </div>
         <SyncPanel
           autoSyncEnabled={page.sync.autoSyncEnabled}
