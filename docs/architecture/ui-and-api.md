@@ -36,10 +36,12 @@ with a heading.
 `buildSidebar` in `lib/sidebar.ts` reads what the column shows once per request:
 `total` is `countVacancies("all")` (archived and hidden excluded, the number the
 old header printed), `sync` is `buildSyncStatus`, `textScalePercent` is the
-saved slider value. The column is `position: sticky`, so it holds while the list
-scrolls and scrolls inside itself when the crawl report is long; below `60rem`
-of width it stacks above the page, back in the shape of the old header with the
-heavy rule under it.
+saved slider value. The frame has no width cap: the column sits at the window's
+left edge and the page takes every pixel left of it, so a wide monitor fills
+with cards instead of empty paper. The column is `position: sticky`, so it holds
+while the list scrolls and scrolls inside itself when the crawl report is long;
+below `60rem` of width it stacks above the page, back in the shape of the old
+header with the heavy rule under it.
 
 «Настройки» swaps the column's main view for the settings view — «← Назад», a
 heading and `TextSizeControl` — without touching the address. Both views stay

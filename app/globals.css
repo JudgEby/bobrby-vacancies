@@ -55,15 +55,16 @@ code {
 
 /*
  * The frame: the sidebar on the left, the page on the right, on every screen.
- * The column is sticky and scrolls on its own, so a long crawl report never
- * pushes the page away and the settings stay reachable while the list scrolls.
+ * There is no width cap: the column stays at the window's left edge and the
+ * cards take every pixel that is left, so a wide monitor fills with vacancies
+ * instead of empty paper. The column is sticky and scrolls on its own, so a
+ * long crawl report never pushes the page away and the settings stay reachable
+ * while the list scrolls.
  */
 .frame {
   display: grid;
   grid-template-columns: 19rem minmax(0, 1fr);
   gap: 2rem;
-  max-width: 88rem;
-  margin: 0 auto;
   padding: 2rem 1.5rem 4rem;
 }
 
