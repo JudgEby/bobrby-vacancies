@@ -57,10 +57,13 @@ size. Dragging changes only the number under the thumb: growing the page
 mid-drag would shift the slider itself, since every line around it grows too, so
 the release is what applies the size and posts `{"textScale": percent}`;
 `lib/text-scale.ts` holds that rule (`dragTextSize`, `settleTextSize`,
-`acceptTextSize`, `rejectTextSize`), and a refused save puts the page and the
-thumb back on the stored size with a Russian message. A second release while a
-save is in flight waits for it instead of racing, and a control mounted after a
-client-side navigation takes the size the page is actually drawn at
+`acceptTextSize`, `failTextSize`), and a refused save puts the page and the
+thumb back on the stored size with a Russian message — unless a newer release is
+already queued, in which case the owner's latest word stays on screen and the
+next attempt speaks for it. A release that lands while a save is in flight waits
+its turn instead of racing, and the stored size is named after the percent the
+request carried, never after whatever the thumb did meanwhile. A control mounted
+after a client-side navigation takes the size the page is actually drawn at
 (`percentOfScale`) rather than the possibly older server value.
 
 The panel polls `/api/sync/status` once a second while a run exists and calls

@@ -7,9 +7,9 @@ import {
   acceptTextSize,
   applyTextScale,
   dragTextSize,
+  failTextSize,
   initialTextSizeView,
   percentOfScale,
-  rejectTextSize,
   settleTextSize,
   TEXT_SCALE_PROPERTY,
   type TextSizeView,
@@ -39,6 +39,15 @@ export function TextSizeControl({ initialPercent }: TextSizeControlProps) {
   const queued = useRef<number | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** A request may answer after this control is gone: its rollback must not repaint the page. */
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // The root layout is not re-rendered on a client-side navigation, so the page
   // may already be drawn at a size the server value here does not know: taking
@@ -76,6 +85,7 @@ export function TextSizeControl({ initialPercent }: TextSizeControlProps) {
     }
     inFlight.current = true;
     setPending(true);
+    setError(null);
     try {
       const response = await fetch("/api/settings", {
         method: "POST",
@@ -83,12 +93,18 @@ export function TextSizeControl({ initialPercent }: TextSizeControlProps) {
         body: JSON.stringify({ textScale: percent }),
       });
       if (!response.ok) throw new Error(`settings refused ${percent}`);
-      update(acceptTextSize(current.current));
+      update(acceptTextSize(current.current, percent));
     } catch {
-      const back = rejectTextSize(current.current);
-      update(back);
-      applyTextScale(back.applied, document.documentElement);
-      setError("Не удалось сохранить размер текста. Попробуйте ещё раз.");
+      // A release queued behind this one is the owner's newer word: keep it on
+      // screen and let the next attempt speak for it.
+      const back = failTextSize(current.current, queued.current !== null);
+      if (back !== null) {
+        update(back);
+        if (mounted.current) {
+          applyTextScale(back.applied, document.documentElement);
+          setError("Не удалось сохранить размер текста. Попробуйте ещё раз.");
+        }
+      }
     } finally {
       inFlight.current = false;
       setPending(false);

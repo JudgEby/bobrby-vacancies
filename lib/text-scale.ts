@@ -13,8 +13,9 @@ export function scaleFactor(percent: number): string {
 }
 
 /**
- * Applies the percent to the document. The control calls this while the owner
- * drags, so the text grows under the thumb without waiting for the server.
+ * Applies the percent to the document. The control calls this when the drag is
+ * released and when a refused save rolls the page back — never while the thumb
+ * is moving, because growing the page mid-drag moves the slider under the hand.
  */
 export function applyTextScale(percent: number, root: HTMLElement): void {
   root.style.setProperty(TEXT_SCALE_PROPERTY, scaleFactor(percent));
@@ -55,14 +56,27 @@ export function settleTextSize(view: TextSizeView): { view: TextSizeView; store:
   };
 }
 
-/** The server stored it: the released size is now what a failure returns to. */
-export function acceptTextSize(view: TextSizeView): TextSizeView {
-  return { ...view, saved: view.applied };
+/**
+ * The server stored `percent`. The stored size is the one the request carried —
+ * not whatever the thumb did while it was in flight.
+ */
+export function acceptTextSize(view: TextSizeView, percent: number): TextSizeView {
+  return { ...view, saved: percent };
 }
 
 /** The server refused: the page and the thumb go back to the stored size. */
 export function rejectTextSize(view: TextSizeView): TextSizeView {
   return { ...view, shown: view.saved, applied: view.saved };
+}
+
+/**
+ * What a failed save leaves on screen. A newer release waiting its turn is the
+ * owner's latest word: the page keeps it and the next attempt decides, so the
+ * old size must not flash back. With nothing queued there is nothing left to
+ * try, and the page returns to the size the database holds.
+ */
+export function failTextSize(view: TextSizeView, moreComing: boolean): TextSizeView | null {
+  return moreComing ? null : rejectTextSize(view);
 }
 
 /**

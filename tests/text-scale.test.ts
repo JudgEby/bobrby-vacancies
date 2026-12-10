@@ -4,6 +4,7 @@ import {
   acceptTextSize,
   applyTextScale,
   dragTextSize,
+  failTextSize,
   initialTextSizeView,
   percentOfScale,
   rejectTextSize,
@@ -85,11 +86,39 @@ describe("dragging the slider", () => {
   it("treats the release as saved once the server confirms it", () => {
     const settled = settleTextSize(dragTextSize(initialTextSizeView(100), 130)).view;
 
-    const confirmed = acceptTextSize(settled);
+    const confirmed = acceptTextSize(settled, 130);
 
     expect(confirmed.saved).toBe(130);
     expect(confirmed.applied).toBe(130);
     expect(settleTextSize(dragTextSize(confirmed, 130)).store).toBeNull();
+  });
+
+  it("names the stored size after the request, not after whatever the thumb did next", () => {
+    let view = initialTextSizeView(100);
+    // Release 120: the page turns and the request goes out.
+    view = settleTextSize(dragTextSize(view, 120)).view;
+    // Release 90 before the answer: the page turns again.
+    view = settleTextSize(dragTextSize(view, 90)).view;
+
+    // The 120 answer arrives. It stores 120, and 90 is still unsent.
+    view = acceptTextSize(view, 120);
+
+    expect(view.applied).toBe(90);
+    expect(view.saved).toBe(120);
+    expect(settleTextSize(dragTextSize(view, 90)).store).toBe(90);
+  });
+
+  it("keeps the newer choice on screen while an older request is failing", () => {
+    let view = initialTextSizeView(100);
+    view = settleTextSize(dragTextSize(view, 120)).view;
+    view = settleTextSize(dragTextSize(view, 90)).view;
+
+    // 120 failed, but 90 is queued: rolling back would flash the old size.
+    expect(failTextSize(view, true)).toBeNull();
+    expect(view.applied).toBe(90);
+
+    // Nothing queued: the page returns to the size the database holds.
+    expect(failTextSize(view, false)).toEqual({ shown: 100, applied: 100, saved: 100 });
   });
 });
 
