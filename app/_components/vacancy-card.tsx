@@ -1,3 +1,5 @@
+"use client";
+
 import { formatPublished } from "@/lib/format";
 import type { VacancyContactRow, VacancySummary } from "@/lib/repository";
 
@@ -91,7 +93,7 @@ export function VacancyCard({
     tab === undefined || tab === "all" ? `/vacancy/${vacancy.id}` : `/vacancy/${vacancy.id}?from=${tab}`;
 
   return (
-    <article className="card">
+    <article className="card" id={`card-${vacancy.id}`}>
       {hasBadges ? (
         <p className="card-badges">
           {vacancy.isVip ? <span className="badge badge-vip">VIP</span> : null}

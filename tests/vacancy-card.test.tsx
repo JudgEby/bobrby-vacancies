@@ -53,6 +53,10 @@ function render(overrides: Partial<VacancySummary> = {}, tab?: string): string {
 }
 
 describe("VacancyCard", () => {
+  it("carries an address the no-JavaScript pager can jump to", () => {
+    expect(render()).toContain('id="card-1"');
+  });
+
   it("opens the vacancy's own page and offers the original listing beside it", () => {
     const html = render();
     expect(html).toContain('<a href="/vacancy/1">');

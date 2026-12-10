@@ -276,6 +276,27 @@ h1 {
   border-radius: var(--radius);
 }
 
+/* The endless scroll: a marker past the cards, and the line under it. */
+.feed-sentinel {
+  height: 1px;
+}
+
+.feed-note {
+  margin: 0.6rem 0 2rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.feed-retry {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .card-badges {
   display: flex;
   gap: 0.4rem;

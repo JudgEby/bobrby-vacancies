@@ -3,7 +3,7 @@ import { getDatabase } from "@/lib/db";
 import { buildListPage } from "@/lib/list-page";
 
 import { SyncPanel } from "./_components/sync-panel";
-import { VacancyCard } from "./_components/vacancy-card";
+import { VacancyFeed } from "./_components/vacancy-feed";
 
 /**
  * The list is read from SQLite on every request: a crawl runs in another
@@ -18,7 +18,7 @@ export default async function HomePage({
 }) {
   const params = await searchParams;
   const now = new Date();
-  const page = buildListPage(getDatabase(), params.tab, now);
+  const page = buildListPage(getDatabase(), params.tab, now, params.shown);
 
   return (
     <main className="shell">
@@ -63,11 +63,12 @@ export default async function HomePage({
           </p>
         </div>
       ) : (
-        <section className="cards" aria-label="Вакансии">
-          {page.vacancies.map((vacancy) => (
-            <VacancyCard key={vacancy.id} vacancy={vacancy} now={now} tab={page.tab} />
-          ))}
-        </section>
+        <VacancyFeed
+          initialItems={page.vacancies}
+          initialTotal={page.tabCount}
+          tab={page.tab}
+          now={now}
+        />
       )}
     </main>
   );

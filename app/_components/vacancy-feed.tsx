@@ -1,0 +1,180 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+
+import { PAGE_SIZE } from "@/lib/list-paging";
+import type { VacancySummary, VacancyTab } from "@/lib/repository";
+
+import { VacancyCard } from "./vacancy-card";
+
+/** How close the end of the list gets before the next page is asked for. */
+const LOAD_MARGIN_PX = 1200;
+
+/** What is on screen, kept in a ref so the loader never reads a stale closure. */
+interface FeedView {
+  rows: VacancySummary[];
+  total: number;
+  /** A request is on its way; a second one would ask for the same offset. */
+  busy: boolean;
+  /** A failure paused the automatic loading until the owner presses «Повторить». */
+  paused: boolean;
+}
+
+export interface VacancyFeedProps {
+  /** The cards the server rendered: the first page, or a deeper slice after a reload. */
+  initialItems: VacancySummary[];
+  /** How many cards the current tab holds; the scroll stops here. */
+  initialTotal: number;
+  tab: VacancyTab;
+  /** Frozen when the page was rendered, so appended cards print dates the same way. */
+  now: Date;
+}
+
+/**
+ * The list of cards with its endless scroll. The server renders the first
+ * page; this island appends the pages after it as the owner approaches the
+ * bottom, and keeps the depth in the address (`?shown=180`) so a reload, a mark
+ * or a finished crawl comes back to the same place instead of the top.
+ */
+export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFeedProps) {
+  const [rows, setRows] = useState(initialItems);
+  const [total, setTotal] = useState(initialTotal);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const sentinel = useRef<HTMLDivElement | null>(null);
+  const view = useRef<FeedView>({
+    rows: initialItems,
+    total: initialTotal,
+    busy: false,
+    paused: false,
+  });
+
+  // A server refresh — a mark, a note, a finished crawl — is the truth: it
+  // comes back at the depth the address carries, and the scroll re-grows from
+  // there instead of the list collapsing to the first page.
+  useEffect(() => {
+    view.current = { rows: initialItems, total: initialTotal, busy: false, paused: false };
+    setRows(initialItems);
+    setTotal(initialTotal);
+    setLoading(false);
+    setFailed(false);
+  }, [initialItems, initialTotal]);
+
+  const loadMore = useCallback(async () => {
+    const current = view.current;
+    if (current.busy || current.paused || current.rows.length >= current.total) return;
+
+    current.busy = true;
+    setLoading(true);
+    try {
+      const response = await fetch(
+        `/api/list?tab=${tab}&offset=${current.rows.length}&limit=${PAGE_SIZE}`,
+        { cache: "no-store" },
+      );
+      if (!response.ok) throw new Error(`list ${response.status}`);
+
+      const answer = (await response.json()) as { items: VacancySummary[]; total: number };
+      const known = new Set(current.rows.map((row) => row.id));
+      const fresh = answer.items.filter((row) => !known.has(row.id));
+      if (fresh.length === 0) {
+        // A card was hidden between two requests and the window came back
+        // without an id we lack: stop on the end rather than ask again for the
+        // same offset forever.
+        current.total = current.rows.length;
+        setTotal(current.rows.length);
+        return;
+      }
+
+      current.rows = [...current.rows, ...fresh];
+      current.total = answer.total;
+      setRows(current.rows);
+      setTotal(answer.total);
+      // Next.js keeps the native history call in its router, so the next
+      // router.refresh() renders this page at this depth instead of at 60.
+      window.history.replaceState(null, "", `/?tab=${tab}&shown=${current.rows.length}`);
+    } catch {
+      current.paused = true;
+      setFailed(true);
+    } finally {
+      current.busy = false;
+      setLoading(false);
+    }
+  }, [tab]);
+
+  // The end of the list comes near the viewport.
+  useEffect(() => {
+    const node = sentinel.current;
+    if (node === null) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMore();
+      },
+      { rootMargin: `${LOAD_MARGIN_PX}px 0px` },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [loadMore]);
+
+  // After an append the sentinel can already be in range and no crossing event
+  // will fire, so its position is checked once per new row.
+  useEffect(() => {
+    const node = sentinel.current;
+    if (node === null) return;
+    if (node.getBoundingClientRect().top < window.innerHeight + LOAD_MARGIN_PX) void loadMore();
+  }, [rows.length, loadMore]);
+
+  function retry(): void {
+    view.current.paused = false;
+    setFailed(false);
+    void loadMore();
+  }
+
+  const last = rows[rows.length - 1];
+  const hasMore = rows.length < total;
+
+  let status: ReactNode = null;
+  if (failed) {
+    status = (
+      <>
+        Не удалось догрузить.{" "}
+        <button type="button" className="feed-retry" onClick={retry}>
+          Повторить
+        </button>
+      </>
+    );
+  } else if (loading) {
+    status = "Загружаю ещё…";
+  } else if (!hasMore && rows.length > PAGE_SIZE) {
+    status = "Это все вакансии";
+  }
+
+  return (
+    <>
+      <section className="cards" aria-label="Вакансии">
+        {rows.map((vacancy) => (
+          <VacancyCard key={vacancy.id} vacancy={vacancy} now={now} tab={tab} />
+        ))}
+      </section>
+
+      <div ref={sentinel} className="feed-sentinel" aria-hidden="true" />
+      {status === null ? null : (
+        <p className="feed-note" role="status">
+          {status}
+        </p>
+      )}
+
+      {/* Without JavaScript the island never runs: the list pages by a plain
+          link, and the address jumps to the last card the owner had read. */}
+      {hasMore && last !== undefined ? (
+        <noscript>
+          <p className="feed-note">
+            <a href={`/?tab=${tab}&shown=${rows.length + PAGE_SIZE}#card-${last.id}`}>
+              Показать ещё {PAGE_SIZE}
+            </a>
+          </p>
+        </noscript>
+      ) : null}
+    </>
+  );
+}
