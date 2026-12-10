@@ -52,7 +52,7 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | Next.js App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail page), `not-found.tsx`, `_components/` (card, detail view, actions, copy button, sync panel), `globals.css`, `api/` (state, sync, settings) |
+| `app/` | App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (card, detail, actions, copy, sync), `globals.css`, `icon.svg` (tab icon), `api/` (state, sync, settings) |
 | `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, contact images), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `detail-page.ts` (the detail screen's data), `format.ts` (Russian dates and counters), `settings.ts` (preferences), `sync-control.ts` (auto-refresh rule, spawn), `sync-poll.ts` (what one status answer means), `sync-summary.ts` (the last-run line) |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
