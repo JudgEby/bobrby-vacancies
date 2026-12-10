@@ -24,10 +24,10 @@ export function canToggle(chips: ActionChip[]): boolean {
   return chips.length > UNDO_CHIPS_FOLDED;
 }
 
-/** What a chip names besides the action: the vacancy, or the employer behind it. */
+/** What a chip names besides the action: the vacancy, the batch, or the employer behind it. */
 function subjectOf(chip: ActionChip): string {
-  if (chip.action !== "status") return chip.company ?? "работодатель";
-  return chip.title;
+  if (chip.action === "status" || chip.action === "status-batch") return chip.title;
+  return chip.company ?? "работодатель";
 }
 
 /** The chip's whole sentence, shared by the chip itself and the question. */

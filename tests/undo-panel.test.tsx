@@ -75,8 +75,15 @@ describe("UndoPanel", () => {
     expect(html).toContain("Ответил · Продавец");
   });
 
-  it("names an employer chip by the employer, not by the vacancy", () => {
+  it("names a batch chip by its action and the number of cards", () => {
     const html = render([
+      chip({ action: "status-batch", title: "2 вакансии", prevStatus: null, nextStatus: "hidden" }),
+    ]);
+    expect(html).toContain("Не интересно · 2 вакансии");
+    expect(html).not.toContain("работодатель");
+  });
+
+  it("names an employer chip by the employer, not by the vacancy", () => {    const html = render([
       chip({ action: "hide-employer", title: "", company: "ОАО «Славянка»", prevStatus: null, nextStatus: null }),
     ]);
     expect(html).toContain("Скрыл работодателя · ОАО «Славянка»");
