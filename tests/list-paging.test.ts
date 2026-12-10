@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+
+import { MAX_PAGE_SIZE, PAGE_SIZE, parseLimit, parseOffset, resolveShown } from "../lib/list-paging";
+
+describe("resolveShown", () => {
+  it("starts at one page", () => {
+    expect(resolveShown(undefined, 910)).toBe(PAGE_SIZE);
+    expect(resolveShown("", 910)).toBe(PAGE_SIZE);
+  });
+
+  it("keeps a deeper depth from the address", () => {
+    expect(resolveShown("180", 910)).toBe(180);
+    expect(resolveShown(["240", "60"], 910)).toBe(240);
+  });
+
+  it("never goes below one page and never past the tab", () => {
+    expect(resolveShown("10", 910)).toBe(PAGE_SIZE);
+    expect(resolveShown("5000", 910)).toBe(910);
+    expect(resolveShown("120", 4)).toBe(PAGE_SIZE);
+    expect(resolveShown(undefined, 0)).toBe(PAGE_SIZE);
+  });
+
+  it("falls back to one page for junk", () => {
+    for (const raw of ["abc", "-5", "0", "1.5"]) expect(resolveShown(raw, 910)).toBe(PAGE_SIZE);
+  });
+});
+
+describe("parseOffset", () => {
+  it("reads a missing offset as the start", () => {
+    expect(parseOffset(null)).toBe(0);
+    expect(parseOffset("")).toBe(0);
+    expect(parseOffset("0")).toBe(0);
+    expect(parseOffset("60")).toBe(60);
+  });
+
+  it("rejects junk", () => {
+    for (const raw of ["abc", "-1", "1.5"]) expect(parseOffset(raw)).toBeNull();
+  });
+});
+
+describe("parseLimit", () => {
+  it("defaults to a page and clamps the ceiling", () => {
+    expect(parseLimit(null)).toBe(PAGE_SIZE);
+    expect(parseLimit("20")).toBe(20);
+    expect(parseLimit("500")).toBe(MAX_PAGE_SIZE);
+  });
+
+  it("rejects junk and zero", () => {
+    for (const raw of ["abc", "0", "-3", "1.5"]) expect(parseLimit(raw)).toBeNull();
+  });
+});
