@@ -81,6 +81,12 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   error             TEXT
 );
 
+CREATE TABLE IF NOT EXISTS settings (
+  key               TEXT PRIMARY KEY,
+  value             TEXT NOT NULL,
+  updated_at        TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS ocr_cache (
   image_hash        TEXT NOT NULL,
   engine            TEXT NOT NULL,
