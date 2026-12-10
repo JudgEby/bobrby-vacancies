@@ -93,6 +93,20 @@ describe("UndoPanel", () => {
     expect(render([chip()])).toContain("10 декабря, 14:00");
   });
 
+  it("asks before undoing, in a dialog that names the action", () => {
+    const html = render([chip()]);
+    expect(html).toContain("<dialog");
+    expect(html).toContain("Отменить действие?");
+    expect(html).toContain("Ответил · Продавец");
+    expect(html).not.toContain("<dialog open");
+  });
+
+  it("lets the owner walk away from the question", () => {
+    const html = render([chip()]);
+    expect(html).toContain("Отменить действие");
+    expect(html).toContain("Закрыть");
+  });
+
   it("marks each chip as a button that undoes it", () => {
     const html = render([chip()]);
     expect(html).toContain('class="undo-chip"');

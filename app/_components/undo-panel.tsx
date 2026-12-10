@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { chipLabel } from "@/lib/action-label";
 import type { ActionChip } from "@/lib/action-log";
@@ -28,25 +28,45 @@ function subjectOf(chip: ActionChip): string {
   return chip.title;
 }
 
+/** The chip's whole sentence, shared by the chip itself and the question. */
+function chipText(chip: ActionChip): string {
+  return `${chipLabel(chip)} · ${subjectOf(chip)}`;
+}
+
 /**
  * The owner's last marks, each one undoable. Folded it shows three chips, the
- * newest first; opened it shows up to twelve. A press is one `POST /api/undo`;
- * on a successful answer the server component re-renders, so the card comes
- * back, the counters follow and the chip itself disappears.
+ * newest first; opened it shows up to twelve. A press asks first, in a dialog:
+ * undo restores a state the owner has already left, so one stray click on a
+ * chip must not do it. A confirmed press is one `POST /api/undo`; on a
+ * successful answer the server component re-renders, so the card comes back,
+ * the counters follow and the chip itself disappears.
  */
 export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
-  const [busy, setBusy] = useState<number | null>(null);
+  const [asked, setAsked] = useState<ActionChip | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialog = useRef<HTMLDialogElement | null>(null);
 
   if (chips.length === 0) return null;
 
   const shown = visibleChips(chips, expanded);
   const hidden = chips.length - UNDO_CHIPS_FOLDED;
 
+  function ask(chip: ActionChip): void {
+    setError(null);
+    setAsked(chip);
+    dialog.current?.showModal();
+  }
+
+  function close(): void {
+    dialog.current?.close();
+    setAsked(null);
+  }
+
   async function undo(id: number): Promise<void> {
-    setBusy(id);
+    setBusy(true);
     setError(null);
     try {
       const response = await fetch("/api/undo", {
@@ -55,6 +75,7 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
         body: JSON.stringify({ id }),
       });
       if (!response.ok) {
+        close();
         setError(
           response.status === 404
             ? "Возможно, действие уже отменено — список обновлён."
@@ -62,11 +83,13 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
         );
         return;
       }
+      close();
       router.refresh();
     } catch {
+      close();
       setError("Не удалось отменить. Попробуйте ещё раз.");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
@@ -75,9 +98,7 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
       <p className="undo-title">Последние действия</p>
       <ul className="undo-chips">
         {shown.map((chip) => {
-          const label = chipLabel(chip);
-          const subject = subjectOf(chip);
-          const text = `${label} · ${subject}`;
+          const text = chipText(chip);
           return (
             <li key={chip.id}>
               <button
@@ -85,8 +106,7 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
                 className="undo-chip"
                 title={`${text} · ${formatPublished(chip.createdAt, now)}`}
                 aria-label={`Отменить: ${text}`}
-                disabled={busy !== null}
-                onClick={() => void undo(chip.id)}
+                onClick={() => ask(chip)}
               >
                 {text}
               </button>
@@ -111,6 +131,46 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
           {error}
         </p>
       )}
+
+      <dialog
+        ref={dialog}
+        className="undo-dialog"
+        aria-labelledby="undo-question"
+        onClose={() => setAsked(null)}
+        onClick={(event) => {
+          // A press on the page behind the dialog closes it, like Escape does;
+          // a press on the dialog's own padding must not.
+          const node = dialog.current;
+          if (node === null || event.target !== node) return;
+          const rect = node.getBoundingClientRect();
+          const inside =
+            event.clientX >= rect.left &&
+            event.clientX <= rect.right &&
+            event.clientY >= rect.top &&
+            event.clientY <= rect.bottom;
+          if (!inside) close();
+        }}
+      >
+        <h2 id="undo-question" className="undo-dialog-title">
+          Отменить действие?
+        </h2>
+        <p className="undo-dialog-text">
+          {asked === null ? "" : chipText(asked)} — вернётся как было.
+        </p>
+        <div className="undo-dialog-actions">
+          <button
+            type="button"
+            className="action-button"
+            disabled={busy}
+            onClick={() => asked !== null && void undo(asked.id)}
+          >
+            Отменить действие
+          </button>
+          <button type="button" className="undo-dialog-close" disabled={busy} onClick={close}>
+            Закрыть
+          </button>
+        </div>
+      </dialog>
     </section>
   );
 }

@@ -166,7 +166,11 @@ moment in Minsk time; the wording comes from `chipLabel` in
 `lib/action-label.ts`, which is kept free of SQLite so the browser may import it.
 A press is one `POST /api/undo`; on success `router.refresh()` brings the card
 back, moves the counters and removes the chip. A failure prints a Russian line
-under the strip, and a 404 says the action is already undone.
+under the strip, and a 404 says the action is already undone. A press first
+opens a native `<dialog>` («Отменить действие?» with the chip's own sentence,
+«Отменить действие» and «Закрыть»): an undo restores a state the owner has
+already left, so a stray click must not do it. Escape, «Закрыть» and a click on
+the backdrop close it without changing anything.
 
 An archived card (`removed_at` set) follows one rule on every tab: the article
 gains `card is-archived` — a 2 px red frame — and the badge row ends with

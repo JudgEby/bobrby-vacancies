@@ -322,7 +322,7 @@ h1 {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem 0.6rem;
-  margin: 0.9rem 0 0;
+  margin: 0.9rem 0 1.25rem;
 }
 
 .undo-title {
@@ -374,6 +374,63 @@ h1 {
   font-size: 0.82rem;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* The question an undo asks first: a native dialog, so Escape and the backdrop
+   behave the way the platform expects. */
+.undo-dialog {
+  max-width: 26rem;
+  padding: 1.1rem 1.2rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  box-shadow: 0 18px 48px rgb(28 26 23 / 22%);
+}
+
+.undo-dialog::backdrop {
+  background: rgb(28 26 23 / 35%);
+}
+
+.undo-dialog-title {
+  margin: 0 0 0.5rem;
+  font-family: var(--display);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.undo-dialog-text {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+}
+
+.undo-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.undo-dialog-actions button {
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.undo-dialog-actions button:first-child {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.undo-dialog-actions button:disabled {
+  opacity: 0.55;
+  cursor: progress;
 }
 
 /* Two columns while 22rem fits twice; one column on a narrow window. */
