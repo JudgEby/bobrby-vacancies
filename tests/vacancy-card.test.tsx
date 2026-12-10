@@ -175,4 +175,16 @@ describe("VacancyCard", () => {
   it("renders the «ответил» badge on the card", () => {
     expect(render({ status: "responded" })).toContain("ответил");
   });
+
+  it("frames an archived card and says since when it is gone", () => {
+    const html = render({ removedAt: "2026-12-04T10:00:00.000Z" });
+    expect(html).toContain('class="card is-archived"');
+    expect(html).toContain("снято с сайта 4 декабря · 5 дней назад");
+  });
+
+  it("leaves a live card unframed and without the archive badge", () => {
+    const html = render();
+    expect(html).not.toContain("is-archived");
+    expect(html).not.toContain("снято с сайта");
+  });
 });

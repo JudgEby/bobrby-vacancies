@@ -68,9 +68,14 @@ function dayKey(iso: string): string {
  * because most listings are from the current year and the eye skips it.
  */
 export function formatPublished(iso: string, now: Date): string {
+  return `${formatDayMonth(iso, now)}, ${clock(iso)}`;
+}
+
+/** «5 декабря» / «5 января 2025» — the same date without the clock. */
+export function formatDayMonth(iso: string, now: Date): string {
   const year = yearOf(iso);
   const suffix = year === yearOf(now.toISOString()) ? "" : ` ${year}`;
-  return `${dayAndMonth(iso)}${suffix}, ${clock(iso)}`;
+  return `${dayAndMonth(iso)}${suffix}`;
 }
 
 /**
@@ -93,4 +98,35 @@ export function pluralVacancies(count: number): string {
   if (last === 1) return `${count} вакансия`;
   if (last >= 2 && last <= 4) return `${count} вакансии`;
   return `${count} вакансий`;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Midnight of a `2026-12-09` key, so two Minsk days differ by whole days. */
+function dayKeyMs(key: string): number {
+  const [year, month, day] = key.split("-").map(Number);
+  return Date.UTC(year, month - 1, day);
+}
+
+function pluralDays(count: number): string {
+  const tail = count % 100;
+  const last = count % 10;
+  if (tail >= 11 && tail <= 14) return "дней";
+  if (last === 1) return "день";
+  if (last >= 2 && last <= 4) return "дня";
+  return "дней";
+}
+
+/**
+ * «сегодня», «вчера», «5 дней назад» — how long ago, counted in Minsk calendar
+ * days: a moment still ahead (a clock skew on another machine) reads «сегодня»
+ * rather than a negative count.
+ */
+export function formatDaysAgo(iso: string, now: Date): string {
+  const days = Math.round(
+    (dayKeyMs(dayKey(now.toISOString())) - dayKeyMs(dayKey(iso))) / DAY_MS,
+  );
+  if (days <= 0) return "сегодня";
+  if (days === 1) return "вчера";
+  return `${days} ${pluralDays(days)} назад`;
 }

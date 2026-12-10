@@ -334,6 +334,12 @@ h1 {
   border-radius: var(--radius);
 }
 
+/* An archived card must be caught by the eye in a mixed list: a red frame, the
+   same red as the detail screen's «снято с сайта» notice. */
+.card.is-archived {
+  border: 2px solid var(--warn);
+}
+
 /* The endless scroll: a marker past the cards, and the line under it. */
 .feed-sentinel {
   height: 1px;
@@ -382,6 +388,13 @@ h1 {
 /* A mark is the owner's own note on the card, not the site's label: no uppercase. */
 .badge-mark {
   background: var(--muted);
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+/* The archive mark carries a date and a phrase: caps would make it unreadable. */
+.badge-archived {
+  background: var(--warn);
   text-transform: none;
   letter-spacing: 0.02em;
 }

@@ -144,6 +144,14 @@ follow from the server component, and the island keeps no copy of the list. A
 status mark also shows as a `badge badge-mark` — «в избранном» or «ответил» —
 so «Все» tells at a glance what is already handled.
 
+An archived card (`removed_at` set) follows one rule on every tab: the article
+gains `card is-archived` — a 2 px red frame — and the badge row ends with
+`badge badge-archived`, «снято с сайта 5 декабря · 5 дней назад»
+(`formatDayMonth` and `formatDaysAgo` in `lib/format.ts`, both in Minsk calendar
+days). Only «Избранное», «Ответил», «Архивные» and «Скрытые» can hold such
+cards — «Все» and «Новые» filter `removed_at IS NULL` — so the frame never turns
+a whole tab red; the detail screen keeps its own «снято с сайта» notice.
+
 The client islands are `CopyButton` (`app/_components/copy-button.tsx`),
 `VacancyActions` and `SyncPanel`; everything else is a server component. The
 tab switch is a plain link and the description toggle is `<details>` +

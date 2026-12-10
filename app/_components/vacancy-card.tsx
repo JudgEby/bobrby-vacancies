@@ -1,6 +1,6 @@
 "use client";
 
-import { formatPublished } from "@/lib/format";
+import { formatDayMonth, formatDaysAgo, formatPublished } from "@/lib/format";
 import type { VacancyContactRow, VacancySummary } from "@/lib/repository";
 
 import { CopyButton } from "./copy-button";
@@ -88,17 +88,23 @@ export function VacancyCard({
     (part): part is string => part !== null && part !== "",
   );
   const mark = vacancy.status === "favorite" ? "в избранном" : vacancy.status === "responded" ? "ответил" : null;
-  const hasBadges = vacancy.isVip || vacancy.isNew || mark !== null;
+  const archivedAt = vacancy.removedAt;
+  const hasBadges = vacancy.isVip || vacancy.isNew || mark !== null || archivedAt !== null;
   const localHref =
     tab === undefined || tab === "unmarked" ? `/vacancy/${vacancy.id}` : `/vacancy/${vacancy.id}?from=${tab}`;
 
   return (
-    <article className="card" id={`card-${vacancy.id}`}>
+    <article className={archivedAt === null ? "card" : "card is-archived"} id={`card-${vacancy.id}`}>
       {hasBadges ? (
         <p className="card-badges">
           {vacancy.isVip ? <span className="badge badge-vip">VIP</span> : null}
           {vacancy.isNew ? <span className="badge badge-new">новое</span> : null}
           {mark !== null ? <span className="badge badge-mark">{mark}</span> : null}
+          {archivedAt === null ? null : (
+            <span className="badge badge-archived">
+              снято с сайта {formatDayMonth(archivedAt, now)} · {formatDaysAgo(archivedAt, now)}
+            </span>
+          )}
         </p>
       ) : null}
 
