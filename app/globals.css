@@ -932,4 +932,16 @@ h1 {
   .card.is-leaving {
     animation: card-leave 0.31s ease-in-out forwards !important;
   }
+
+  /*
+   * The crawl bar is a signal, not decoration: a bar that jumps, or a frozen
+   * 35 % chunk while the page count is unknown, reads as a hung crawl.
+   */
+  .sync-bar-fill {
+    transition: width 0.4s ease !important;
+  }
+
+  .sync-bar.is-indeterminate .sync-bar-fill {
+    animation: sync-slide 1.4s ease-in-out infinite !important;
+  }
 }

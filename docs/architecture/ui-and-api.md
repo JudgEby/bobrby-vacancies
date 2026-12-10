@@ -42,7 +42,9 @@ island (`app/_components/sync-panel.tsx`) with four parts:
 - «Обновлять автоматически» — a checkbox that posts to `/api/settings`;
 - the progress bar and «Собираем: 7 из 19 страниц», switching to «Распознаём
   контакты: 12 из 40» once every page is read, and a sliding bar with no number
-  before page 1 told how many pages there are;
+  before page 1 told how many pages there are. The bar keeps its motion even
+  where `prefers-reduced-motion` is set — like the card's goodbye, it is a
+  signal: a bar that jumps or freezes reads as a hung crawl;
 - the last-run line from `describeLastRun`, a `<details>` with
   `describeRunDetails` behind it, and the error text of a failed run.
 
