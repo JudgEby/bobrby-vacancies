@@ -86,7 +86,7 @@ describe("GET /api/list", () => {
   });
 
   it("rejects junk offsets", async () => {
-    for (const query of ["?offset=abc", "?offset=-1", "?offset=1.5"]) {
+    for (const query of ["?offset=abc", "?offset=-1", "?offset=1.5", "?offset=10000000000000000000"]) {
       const response = await get(query);
       expect(response.status).toBe(400);
       expect(((await response.json()) as { error: string }).error).toContain("offset");

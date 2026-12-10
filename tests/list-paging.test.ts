@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_PAGE_SIZE, PAGE_SIZE, parseLimit, parseOffset, resolveShown } from "../lib/list-paging";
+import {
+  MAX_PAGE_SIZE,
+  nextPage,
+  PAGE_SIZE,
+  parseLimit,
+  parseOffset,
+  resolveShown,
+} from "../lib/list-paging";
 
 describe("resolveShown", () => {
   it("starts at one page", () => {
@@ -36,6 +43,11 @@ describe("parseOffset", () => {
   it("rejects junk", () => {
     for (const raw of ["abc", "-1", "1.5"]) expect(parseOffset(raw)).toBeNull();
   });
+
+  it("rejects values SQLite cannot bind", () => {
+    for (const raw of ["10000000000000000000", "9007199254740992", "0x10", "1e2", "+60", " 60"])
+      expect(parseOffset(raw)).toBeNull();
+  });
 });
 
 describe("parseLimit", () => {
@@ -47,5 +59,34 @@ describe("parseLimit", () => {
 
   it("rejects junk and zero", () => {
     for (const raw of ["abc", "0", "-3", "1.5"]) expect(parseLimit(raw)).toBeNull();
+  });
+});
+
+describe("nextPage", () => {
+  const row = (id: number) => ({ id, title: `Вакансия ${id}` });
+  const shown = [row(1), row(2)];
+
+  it("appends the rows the window brought that are not on screen", () => {
+    expect(
+      nextPage({ shown, knownTotal: 5, offset: 2, items: [row(2), row(3), row(4)], total: 5 }),
+    ).toEqual({ kind: "append", add: [row(3), row(4)], total: 5 });
+  });
+
+  it("ends when nothing new arrives and the tab did not grow", () => {
+    expect(
+      nextPage({ shown, knownTotal: 2, offset: 2, items: [row(1), row(2)], total: 2 }),
+    ).toEqual({ kind: "end" });
+  });
+
+  it("looks past rows a crawl inserted above the window", () => {
+    expect(
+      nextPage({ shown, knownTotal: 2, offset: 2, items: [row(1), row(2)], total: 42 }),
+    ).toEqual({ kind: "retry", offset: 42, total: 42 });
+  });
+
+  it("ends when rows above were hidden and the tail came back known", () => {
+    expect(
+      nextPage({ shown, knownTotal: 10, offset: 2, items: [row(1), row(2)], total: 9 }),
+    ).toEqual({ kind: "end" });
   });
 });

@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { PAGE_SIZE } from "@/lib/list-paging";
+import { nextPage, PAGE_SIZE } from "@/lib/list-paging";
 import type { VacancySummary, VacancyTab } from "@/lib/repository";
 
 import { VacancyCard } from "./vacancy-card";
 
 /** How close the end of the list gets before the next page is asked for. */
 const LOAD_MARGIN_PX = 1200;
+
+/** How many windows one load may skip past rows a crawl inserted above it. */
+const MAX_SKIPS = 3;
 
 /** What is on screen, kept in a ref so the loader never reads a stale closure. */
 interface FeedView {
@@ -18,6 +21,11 @@ interface FeedView {
   busy: boolean;
   /** A failure paused the automatic loading until the owner presses «Повторить». */
   paused: boolean;
+  /**
+   * Bumped whenever the server replaces the rows. A page that was in flight
+   * when that happened describes the old list and must not be applied.
+   */
+  generation: number;
 }
 
 export interface VacancyFeedProps {
@@ -47,16 +55,22 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
     total: initialTotal,
     busy: false,
     paused: false,
+    generation: 0,
   });
 
   // A server refresh — a mark, a note, a finished crawl — is the truth: it
   // comes back at the depth the address carries, and the scroll re-grows from
   // there instead of the list collapsing to the first page.
   useEffect(() => {
-    view.current = { rows: initialItems, total: initialTotal, busy: false, paused: false };
+    const current = view.current;
+    current.rows = initialItems;
+    current.total = initialTotal;
+    current.paused = false;
+    current.generation += 1;
+    // `busy` is left alone: a page already in flight owns the one-request
+    // guard, and its answer is dropped by the generation check below.
     setRows(initialItems);
     setTotal(initialTotal);
-    setLoading(false);
     setFailed(false);
   }, [initialItems, initialTotal]);
 
@@ -65,36 +79,59 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
     if (current.busy || current.paused || current.rows.length >= current.total) return;
 
     current.busy = true;
+    const generation = current.generation;
     setLoading(true);
     try {
-      const response = await fetch(
-        `/api/list?tab=${tab}&offset=${current.rows.length}&limit=${PAGE_SIZE}`,
-        { cache: "no-store" },
-      );
-      if (!response.ok) throw new Error(`list ${response.status}`);
+      let offset = current.rows.length;
+      for (let attempt = 0; attempt < MAX_SKIPS; attempt += 1) {
+        const response = await fetch(
+          `/api/list?tab=${tab}&offset=${offset}&limit=${PAGE_SIZE}`,
+          { cache: "no-store" },
+        );
+        if (!response.ok) throw new Error(`list ${response.status}`);
+        const answer = (await response.json()) as { items: VacancySummary[]; total: number };
 
-      const answer = (await response.json()) as { items: VacancySummary[]; total: number };
-      const known = new Set(current.rows.map((row) => row.id));
-      const fresh = answer.items.filter((row) => !known.has(row.id));
-      if (fresh.length === 0) {
-        // A card was hidden between two requests and the window came back
-        // without an id we lack: stop on the end rather than ask again for the
-        // same offset forever.
-        current.total = current.rows.length;
-        setTotal(current.rows.length);
-        return;
+        // A refresh replaced the rows while this page was in flight; its rows
+        // are newer than this answer, so the answer is dropped.
+        if (current.generation !== generation) return;
+
+        const step = nextPage({
+          shown: current.rows,
+          knownTotal: current.total,
+          offset,
+          items: answer.items,
+          total: answer.total,
+        });
+        if (step.kind === "append") {
+          current.rows = [...current.rows, ...step.add];
+          current.total = step.total;
+          setRows(current.rows);
+          setTotal(step.total);
+          // Next.js keeps the native history call in its router, so the next
+          // router.refresh() renders this page at this depth instead of at 60.
+          window.history.replaceState(null, "", `/?tab=${tab}&shown=${current.rows.length}`);
+          return;
+        }
+
+        if (step.kind === "end") {
+          // Nothing new and the tab did not grow: the honest bottom.
+          current.total = current.rows.length;
+          setTotal(current.rows.length);
+          return;
+        }
+        current.total = step.total;
+        setTotal(step.total);
+        offset = step.offset;
       }
 
-      current.rows = [...current.rows, ...fresh];
-      current.total = answer.total;
-      setRows(current.rows);
-      setTotal(answer.total);
-      // Next.js keeps the native history call in its router, so the next
-      // router.refresh() renders this page at this depth instead of at 60.
-      window.history.replaceState(null, "", `/?tab=${tab}&shown=${current.rows.length}`);
+      // Growth that never resolved into a page: stop rather than ask forever.
+      current.total = current.rows.length;
+      setTotal(current.rows.length);
     } catch {
-      current.paused = true;
-      setFailed(true);
+      if (current.generation === generation) {
+        current.paused = true;
+        setFailed(true);
+      }
     } finally {
       current.busy = false;
       setLoading(false);

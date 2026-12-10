@@ -14,10 +14,15 @@ export const PAGE_SIZE = 60;
 /** The most rows one `/api/list` answer may carry, so a hand-typed address cannot ask for everything at once. */
 export const MAX_PAGE_SIZE = 200;
 
-/** A whole, positive number, or null when the text is anything else. */
+/**
+ * A whole, non-negative decimal number, or null when the text is anything else.
+ * Digits only: `0x10`, `1e2` and `+60` are not the address a page writes, and a
+ * number past the safe-integer range cannot be bound to SQLite at all.
+ */
 function wholeNumber(value: string): number | null {
+  if (!/^\d+$/.test(value)) return null;
   const parsed = Number(value);
-  return Number.isInteger(parsed) ? parsed : null;
+  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 /**
@@ -55,4 +60,41 @@ export function parseLimit(raw: string | null): number | null {
   const parsed = wholeNumber(raw);
   if (parsed === null || parsed < 1) return null;
   return Math.min(parsed, MAX_PAGE_SIZE);
+}
+
+/** What one answered page means for the list on screen. */
+export type PageStep<T> =
+  | { kind: "append"; add: T[]; total: number }
+  | { kind: "retry"; offset: number; total: number }
+  | { kind: "end" };
+
+/**
+ * Decides what to do with one answered page.
+ *
+ * A page is applied as `append` with the rows the list does not show yet. When
+ * every row of the window is already on screen the tab either did not change
+ * (`end`, the honest bottom) or grew: a crawl writes all its cards in one
+ * transaction, so a finished sync can insert a whole page above the window and
+ * hand the same rows back. Then the next window is asked for past the growth,
+ * and the caller bounds the number of such retries.
+ */
+export function nextPage<T extends { id: number }>(page: {
+  /** Rows currently on screen. */
+  shown: T[];
+  /** The tab's total as of the previous answer. */
+  knownTotal: number;
+  /** The offset this page was asked for. */
+  offset: number;
+  /** Rows the answer brought. */
+  items: T[];
+  /** The tab's total the answer reports. */
+  total: number;
+}): PageStep<T> {
+  const known = new Set(page.shown.map((row) => row.id));
+  const add = page.items.filter((row) => !known.has(row.id));
+  if (add.length > 0) return { kind: "append", add, total: page.total };
+
+  const grew = page.total - page.knownTotal;
+  if (grew > 0) return { kind: "retry", offset: page.offset + grew, total: page.total };
+  return { kind: "end" };
 }
