@@ -75,18 +75,137 @@ h1 {
   font-size: 0.95rem;
 }
 
-/* The one loud element: a rubber-stamp date, the way old classifieds are marked. */
-.sync-stamp {
-  margin: 0;
-  padding: 0.3rem 0.7rem;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  color: var(--accent);
-  font-family: var(--display);
+/* Sync panel: the button, the switch, the progress bar and the last-run report. */
+.sync-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 18rem;
+  max-width: 30rem;
+}
+
+.sync-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.sync-button {
+  font: inherit;
   font-size: 0.9rem;
-  letter-spacing: 0.04em;
-  transform: rotate(-1.2deg);
-  background: var(--accent-soft);
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--card);
+  cursor: pointer;
+}
+
+.sync-button:hover:not(:disabled) {
+  background: #275c41;
+}
+
+.sync-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.sync-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.sync-switch input {
+  accent-color: var(--accent);
+}
+
+.sync-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.sync-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.sync-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
+/* No page count yet: a bar that slides instead of lying with a number. */
+.sync-bar.is-indeterminate .sync-bar-fill {
+  width: 35% !important;
+  animation: sync-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes sync-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.sync-progress-label,
+.sync-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.sync-last {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.sync-last summary {
+  cursor: pointer;
+}
+
+.sync-last summary::marker {
+  color: var(--accent);
+}
+
+.sync-details {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.sync-reason {
+  margin: 0.4rem 0 0;
+  padding: 0.35rem 0.55rem;
+  border-radius: 5px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 0.8rem;
+}
+
+.sync-error {
+  margin: 0;
+  color: var(--warn);
+  font-size: 0.82rem;
+}
+
+@media (max-width: 40rem) {
+  .sync-panel {
+    min-width: 100%;
+    max-width: none;
+  }
 }
 
 .notice {
@@ -99,14 +218,7 @@ h1 {
   font-size: 0.95rem;
 }
 
-.notice-error {
-  border-left-color: var(--warn);
-  background: var(--warn-soft);
-}
 
-.notice-hint {
-  color: var(--muted);
-}
 
 /* Tabs: plain links, so the whole list works without JavaScript. */
 .tabs {
