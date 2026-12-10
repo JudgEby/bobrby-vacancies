@@ -3,8 +3,9 @@
 Covers: `lib/sync.ts` (the crawl), `scripts/sync.ts` (`npm run sync`),
 `lib/ocr.ts` and `lib/ocr-validate.ts` (contact recognition),
 `lib/sync-control.ts` (the lock check, the detached spawn, the auto-refresh
-rule), `lib/sync-summary.ts` (the last-run report), the routes under
-`app/api/sync/`, `app/api/settings/` and `app/_components/sync-panel.tsx`.
+rule), `lib/sync-poll.ts` (what one status answer means), `lib/sync-summary.ts`
+(the last-run report), the routes under `app/api/sync/`, `app/api/settings/` and
+`app/_components/sync-panel.tsx`.
 Read when: changing the crawl, the retrying, the archiving rule, the run lock,
 the OCR pass, the «Обновить» button, the progress bar or the auto-refresh
 timers.
@@ -107,7 +108,11 @@ spawn(process.execPath, ["--import", "tsx", "scripts/sync.ts"], {
 
 `--import tsx` runs the TypeScript entry point without a build step, the same
 file `npm run sync` runs. `detached` plus `stdio: "ignore"` is what lets the
-crawl outlive the request, a Next.js reload and a closed terminal.
+crawl outlive the request, a Next.js reload and a closed terminal; the child's
+stderr is the one stream that is kept, appended to `data/sync.stderr.log`
+(git-ignored), because a child that dies before it writes its run row leaves no
+other trace. `tsx` is a devDependency, so the spawn needs a full `npm install`,
+not `npm ci --omit=dev`.
 
 Answers: `202 {"ok":true,"pid"}` accepted, `409
 {"error":"sync already running","currentRunId"}` when a live run holds the lock,
@@ -122,10 +127,18 @@ anything.
 
 `GET /api/sync/status` (`force-dynamic`, `cache-control: no-store`) returns
 `{autoSyncEnabled, autoSyncDue, current, last, lastCompleted}` from
-`buildSyncStatus`. The panel polls it once a second while a run exists, draws
-`pagesDone/pagesTotal`, switches to `ocrDone/ocrTotal` once every page is read,
-and calls `router.refresh()` when the run disappears so the list matches the
-fresh data.
+`buildSyncStatus`. `current` is a run whose heartbeat is younger than
+`STALE_LOCK_MINUTES`: a run whose heartbeat stopped is dead whatever its row
+says, and reporting it as current would freeze the button and the bar for good.
+The panel polls once a second while a run exists, draws `pagesDone/pagesTotal`,
+switches to `ocrDone/ocrTotal` once every page is read, and calls
+`router.refresh()` when the run disappears so the list matches the fresh data.
+
+What one answer means is decided by `interpretStatus` in `lib/sync-poll.ts`:
+a run visible → draw it; no run but a press is waiting → keep asking until
+`START_TIMEOUT_MS` (20 s), then report that the child never wrote its row; no
+run and none was drawn before → stop; no run after one was drawn → the crawl
+ended, refresh the list.
 
 `describeLastRun` and `describeRunDetails` in `lib/sync-summary.ts` turn the run
 row into the owner's line («Последний сбор: сегодня, 12:15 — успешно · найдено

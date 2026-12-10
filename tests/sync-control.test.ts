@@ -89,6 +89,11 @@ describe("shouldAutoSync", () => {
     finishedRun("failed", (AUTO_SYNC_RETRY_MINUTES + 5) * MINUTE, "page 1: 502");
     expect(shouldAutoSync(db, NOW, true)).toBe(false);
   });
+
+  it("ignores a run whose heartbeat went silent", () => {
+    startSyncRun(db, null, ago((STALE_LOCK_MINUTES + 10) * MINUTE));
+    expect(shouldAutoSync(db, NOW, true)).toBe(true);
+  });
 });
 
 describe("startSync", () => {
@@ -152,5 +157,12 @@ describe("buildSyncStatus", () => {
       last: null,
       lastCompleted: null,
     });
+  });
+
+  it("does not call a dead run current, so the button stays usable", () => {
+    startSyncRun(db, null, ago((STALE_LOCK_MINUTES + 10) * MINUTE));
+    const status = buildSyncStatus(db, NOW);
+    expect(status.current).toBeNull();
+    expect(status.autoSyncDue).toBe(true);
   });
 });

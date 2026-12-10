@@ -112,7 +112,7 @@ committed.
 |---|---|---|---|
 | parse a card field, or the site markup changed | `overview.md` §3, `parser.md` | `lib/parser.ts`, `tests/fixtures/` | `npm test`, then `npm run typecheck` |
 | change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `lib/sync.ts` (`runSync`), `lib/sync-runs.ts`, `lib/repository.ts` (`archiveMissing`), `scripts/sync.ts` | `npm test` (`tests/sync.test.ts`, sync-runs and archival tests) |
-| change the sync button, the progress bar or the auto-refresh rule | `sync-pipeline.md` (§Automatic refresh) | `lib/sync-control.ts`, `lib/sync-summary.ts`, `app/api/sync/`, `app/_components/sync-panel.tsx` | `npm test` (sync-control, sync-routes, sync-summary, sync-panel), `npm run build` |
+| change the sync button, the progress bar or the auto-refresh rule | `sync-pipeline.md` (§Automatic refresh) | `lib/sync-control.ts`, `lib/sync-poll.ts`, `lib/sync-summary.ts`, `app/api/sync/`, `app/_components/sync-panel.tsx` | `npm test` (sync-control, sync-poll, sync-routes, sync-summary, sync-panel), `npm run build` |
 | change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `lib/ocr.ts` (`runOcrPass`, `createEngine`), `lib/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (`tests/ocr-samples.test.ts`, `tests/ocr-pass.test.ts`, `tests/ocr-validate.test.ts`), `npm run typecheck` |
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` (`listVacancies`, `getVacancy`) | `npm test` (vacancy-tabs tests) |

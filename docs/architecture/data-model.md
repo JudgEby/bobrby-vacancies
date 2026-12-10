@@ -116,8 +116,10 @@ Database settings: WAL mode, foreign keys on.
 
 `settings` holds preferences that must be seen by more than one process:
 `auto-sync-enabled` (`"1"`/`"0"`) is written by `setAutoSyncEnabled` in
-`lib/settings.ts` and read by the page render and the crawl. A missing row means
-«on», so a fresh database needs no seed.
+`lib/settings.ts` and read by the list render and the sync control
+(`lib/sync-control.ts`) — the crawl itself never reads it, because the decision
+to start belongs to the page. A missing row means «on», so a fresh database
+needs no seed.
 
 
 ## Invariants

@@ -1,5 +1,7 @@
 import type Database from "better-sqlite3";
 import { spawn } from "node:child_process";
+import { closeSync, openSync } from "node:fs";
+import { join } from "node:path";
 
 import { isAutoSyncEnabled } from "./settings";
 import {
@@ -37,7 +39,7 @@ export function shouldAutoSync(db: Database.Database, now: Date = new Date(), en
   if (!allowed) return false;
 
   const current = getCurrentSyncRun(db);
-  if (current !== null) return false;
+  if (current !== null && holdsLock(current, now)) return false;
 
   const newest = getLastSyncRun(db);
   if (newest !== null && newest.finishedAt !== null) {
@@ -62,22 +64,40 @@ export type StartSyncResult =
   | { started: false; reason: "locked"; currentRunId: number }
   | { started: false; reason: "error"; error: string };
 
+/** Where the child's stderr lands; `stdio: "ignore"` alone would swallow it. */
+export function stderrLogPath(cwd: string = process.cwd()): string {
+  return join(cwd, "data", "sync.stderr.log");
+}
+
 /**
  * The detached crawl: its own process group, no pipes, so neither a Next.js
  * reload nor a closed terminal can kill it, and a run outlives the request that
  * started it. `--import tsx` runs the TypeScript entry point without a build
- * step; the command is the same one `npm run sync` uses.
+ * step; the command is the same one `npm run sync` uses. stderr goes to a file
+ * because a child that dies before writing its run row leaves no other trace.
  */
 export function spawnSyncProcess(): number | null {
-  const child = spawn(process.execPath, ["--import", "tsx", "scripts/sync.ts"], {
-    cwd: process.cwd(),
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
-    env: process.env,
-  });
-  child.unref();
-  return child.pid ?? null;
+  let stderr: number | "ignore" = "ignore";
+  try {
+    stderr = openSync(stderrLogPath(), "a");
+  } catch {
+    // No writable `data/`: a silent child is worse than none, but not fatal.
+  }
+
+  try {
+    const child = spawn(process.execPath, ["--import", "tsx", "scripts/sync.ts"], {
+      cwd: process.cwd(),
+      detached: true,
+      stdio: ["ignore", "ignore", stderr],
+      windowsHide: true,
+      env: process.env,
+    });
+    child.unref();
+    return child.pid ?? null;
+  } finally {
+    // The child holds its own copy of the descriptor.
+    if (typeof stderr === "number") closeSync(stderr);
+  }
 }
 
 /**
@@ -140,10 +160,13 @@ export interface SyncStatus {
 
 export function buildSyncStatus(db: Database.Database, now: Date = new Date()): SyncStatus {
   const autoSyncEnabled = isAutoSyncEnabled(db);
+  const running = getCurrentSyncRun(db);
   return {
     autoSyncEnabled,
     autoSyncDue: shouldAutoSync(db, now, autoSyncEnabled),
-    current: getCurrentSyncRun(db),
+    // A run whose heartbeat stopped is dead whatever its row says: showing it
+    // as current would freeze the button and the bar for good.
+    current: running !== null && holdsLock(running, now) ? running : null,
     last: getLastSyncRun(db),
     lastCompleted: getLastCompletedSyncRun(db),
   };

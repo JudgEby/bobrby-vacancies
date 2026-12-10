@@ -338,15 +338,16 @@ inference can be spotted.
    once.
 7. Write the counters into the `sync_runs` row and finish.
 
-Auto-sync trigger: on a list page render, if the last `ok` run is older than 12
-hours and no run is active, POST `/api/sync` from the client once the page is
-interactive. Never trigger from a route that can be hit multiple times per
-second.
+Auto-sync trigger: on a list page render, if the newest `ok` or `partial` run is
+older than 12 hours, no run is active and the automatic refresh is switched on,
+POST `/api/sync` from the client once the page is interactive. A finished run
+buys a 15-minute pause before the next automatic one. Never trigger from a route
+that can be hit multiple times per second.
 
-The API route spawns `node scripts/sync.mjs` with `detached: true, stdio:
-'ignore'` and `child.unref()`, so a dev-server restart does not kill the crawl.
-Progress is visible only through `sync_runs`, which is why the table carries
-counters.
+The API route spawns `node --import tsx scripts/sync.ts` with `detached: true`,
+`stdio` writing stderr to `data/sync.stderr.log`, and `child.unref()`, so a
+dev-server restart does not kill the crawl. Progress is visible only through
+`sync_runs`, which is why the table carries counters.
 
 ## 10. Contact recognition
 
@@ -430,7 +431,7 @@ nothing rather than an empty block.
 - Automatic refresh counts a `partial` run as fresh and waits 15 minutes after a
   finished run before the next automatic one (owner decision, 2026-12-10); the
   switch «Обновлять автоматически» lives in the database (`settings`), so it
-  survives a restart and is read by both the page and the crawl.
+  survives a restart and is seen by both the page render and the spawn route.
 - The header reports the last crawl — outcome, pages, found/inserted/updated,
   contacts and duration (owner decision, 2026-12-10).
 - `views` is not collected and has no database column: the live HTML leaves the
