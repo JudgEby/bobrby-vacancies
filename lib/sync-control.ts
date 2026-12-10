@@ -110,6 +110,24 @@ export function startSync(
   }
 }
 
+/**
+ * The HTTP shape of a start request, kept next to `startSync` so the mapping is
+ * tested without starting a real crawl: 202 accepted, 409 already running, 500
+ * the process could not start.
+ */
+export function startSyncResponse(
+  db: Database.Database,
+  launch: SyncLauncher = spawnSyncProcess,
+  now: Date = new Date(),
+): Response {
+  const result = startSync(db, { launch, now });
+  if (result.started) return Response.json({ ok: true, pid: result.pid }, { status: 202 });
+  if (result.reason === "locked") {
+    return Response.json({ error: "sync already running", currentRunId: result.currentRunId }, { status: 409 });
+  }
+  return Response.json({ error: result.error }, { status: 500 });
+}
+
 /** Everything the sync panel and its polling route need, read in one place. */
 export interface SyncStatus {
   autoSyncEnabled: boolean;
