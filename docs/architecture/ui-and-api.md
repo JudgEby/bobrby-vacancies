@@ -69,11 +69,15 @@ The cards and their endless scroll are `VacancyFeed` in
 `app/_components/vacancy-feed.tsx`, a client island that owns the rendered
 rows. It is seeded with the server's first page, watches a sentinel past the
 last card, and once that sentinel comes within 1200 px of the viewport fetches
-the next page from `GET /api/list`, drops ids it already shows, appends the
-rest and rewrites the address with `window.history.replaceState` to
-`?shown=<rows on screen>`. Next.js keeps that call in its router, so the
-`router.refresh()` after a mark, a note or a finished crawl renders the page at
-the same depth instead of at the first page. Paging stops at the tab's total,
+the next page from `GET /api/list`, drops ids it already shows and appends the
+rest. The address does not count how far the owner has read: it carries the
+depth the viewport needs — the whole page covering the lowest visible card,
+measured on a scroll listener throttled to one frame — and is rewritten with
+`window.history.replaceState` only when that page changes. A reload at the top
+therefore renders one page, a reload in the middle renders the page covering
+that place, and Next.js keeps the call in its router, so the `router.refresh()`
+after a mark, a note or a finished crawl renders again at that viewport depth.
+Paging stops at the tab's total,
 on a response that brings no new id (a card was hidden between two requests —
 the guard that keeps the scroll from asking forever), and on a failure, which
 prints «Не удалось догрузить. Повторить» and pauses the automatic loading until

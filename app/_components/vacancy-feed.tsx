@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { nextPage, PAGE_SIZE } from "@/lib/list-paging";
+import { addressDepth, lastVisibleIndex, nextPage, PAGE_SIZE } from "@/lib/list-paging";
 import type { VacancySummary, VacancyTab } from "@/lib/repository";
 
 import { VacancyCard } from "./vacancy-card";
@@ -50,6 +50,9 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const sentinel = useRef<HTMLDivElement | null>(null);
+  const section = useRef<HTMLElement | null>(null);
+  /** The depth the address currently carries, so it is written only on a change. */
+  const address = useRef<number | null>(null);
   const view = useRef<FeedView>({
     rows: initialItems,
     total: initialTotal,
@@ -107,9 +110,8 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
           current.total = step.total;
           setRows(current.rows);
           setTotal(step.total);
-          // Next.js keeps the native history call in its router, so the next
-          // router.refresh() renders this page at this depth instead of at 60.
-          window.history.replaceState(null, "", `/?tab=${tab}&shown=${current.rows.length}`);
+          // The rows-length effect measures after the render: measuring here
+          // would read the cards before React has put them in the document.
           return;
         }
 
@@ -138,6 +140,50 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
     }
   }, [tab]);
 
+  // The address carries what the viewport needs, not the deepest point ever
+  // read: a reload at the top must render one page, not the whole session's
+  // scroll. The whole number of pages covering the lowest visible card is
+  // written once per change, and the server turns it into rows.
+  const syncAddress = useCallback(() => {
+    const node = section.current;
+    if (node === null) return;
+
+    const index = lastVisibleIndex(
+      node.children.length,
+      (position) => (node.children[position] as HTMLElement).getBoundingClientRect().top,
+      window.innerHeight,
+    );
+    if (index < 0) return;
+
+    const depth = addressDepth(index + 1, view.current.total);
+    if (depth === address.current) return;
+    address.current = depth;
+    // Next.js keeps the native history call in its router, so the next
+    // router.refresh() renders this page at this depth.
+    window.history.replaceState(null, "", `/?tab=${tab}&shown=${depth}`);
+  }, [tab]);
+
+  // One measurement per frame, however fast the wheel turns.
+  useEffect(() => {
+    let frame = 0;
+    const measure = (): void => {
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        syncAddress();
+      });
+    };
+
+    syncAddress();
+    window.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+      if (frame !== 0) cancelAnimationFrame(frame);
+    };
+  }, [syncAddress]);
+
   // The end of the list comes near the viewport.
   useEffect(() => {
     const node = sentinel.current;
@@ -153,13 +199,15 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
     return () => observer.disconnect();
   }, [loadMore]);
 
-  // After an append the sentinel can already be in range and no crossing event
-  // will fire, so its position is checked once per new row.
+  // After an append or a server refresh the sentinel can already be in range
+  // and no crossing event will fire, so its position is checked once per new
+  // row — and the address is rewritten from where the viewport now sits.
   useEffect(() => {
     const node = sentinel.current;
     if (node === null) return;
+    syncAddress();
     if (node.getBoundingClientRect().top < window.innerHeight + LOAD_MARGIN_PX) void loadMore();
-  }, [rows.length, loadMore]);
+  }, [rows.length, loadMore, syncAddress]);
 
   function retry(): void {
     view.current.paused = false;
@@ -188,7 +236,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
 
   return (
     <>
-      <section className="cards" aria-label="Вакансии">
+      <section ref={section} className="cards" aria-label="Вакансии">
         {rows.map((vacancy) => (
           <VacancyCard key={vacancy.id} vacancy={vacancy} now={now} tab={tab} />
         ))}
