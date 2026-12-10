@@ -508,16 +508,31 @@ function toSummary(
 }
 
 /**
+ * A slice of one tab: the endless scroll asks for one page after another, and
+ * the first render asks for a deeper slice than the first page on a reload.
+ * Without `limit` every row is returned.
+ */
+export interface ListWindow {
+  limit?: number;
+  offset?: number;
+}
+
+/**
  * One tab of the list screen: joined with the owner's mark, sorted newest
- * first, every contact image of every card attached.
+ * first, every contact image of every card attached. The list is small enough
+ * that an offset is as cheap as a cursor key, and an offset always counts from
+ * the tab's own first row, so a window never drifts between requests.
  */
 export function listVacancies(
   db: Database.Database,
   tab: VacancyTab,
   now: Date = new Date(),
+  slice: ListWindow = {},
 ): VacancySummary[] {
   const params: unknown[] = [];
   if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+  if (slice.limit !== undefined) params.push(slice.limit, slice.offset ?? 0);
+  const windowClause = slice.limit === undefined ? "" : " LIMIT ? OFFSET ?";
 
   const rows = db
     .prepare(
@@ -525,7 +540,7 @@ export function listVacancies(
        FROM vacancies v
        LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
        WHERE ${TAB_PREDICATE[tab]}
-       ORDER BY v.published_at DESC, v.id DESC`,
+       ORDER BY v.published_at DESC, v.id DESC${windowClause}`,
     )
     .all(...params) as VacancyDbRow[];
 

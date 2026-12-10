@@ -113,6 +113,16 @@ describe("listVacancies", () => {
     expect(titles("hidden")).toEqual(["Вакансия 6", "Вакансия 7"]);
   });
 
+  it("walks the tab in windows without repeating a row", () => {
+    const titlesOf = (window: { limit?: number; offset?: number }) =>
+      listVacancies(db, "all", NOW, window).map((row) => row.title);
+
+    expect(titlesOf({ limit: 2 })).toEqual(["Вакансия 1", "Вакансия 3"]);
+    expect(titlesOf({ limit: 2, offset: 2 })).toEqual(["Вакансия 4", "Вакансия 8"]);
+    expect(titlesOf({ limit: 2, offset: 99 })).toEqual([]);
+    expect(titlesOf({})).toHaveLength(5);
+  });
+
   it("keeps a vacancy without a UNP on the all tab after hiding an employer", () => {
     expect(titles("all")).toContain("Вакансия 8");
   });
