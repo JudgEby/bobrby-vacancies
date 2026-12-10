@@ -608,6 +608,31 @@ h1 {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  position: relative;
+}
+
+/* The bulk checkbox: large enough to hit, unlike the sidebar's small switch. */
+.card-select {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.8rem;
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.card-select input {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* A picked card must be visible at a glance next to an archived one, whose
+   frame stays red. */
+.card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 2px 10px rgb(28 26 23 / 8%);
+  background: color-mix(in srgb, var(--accent) 6%, var(--card));
 }
 
 /* A card the press takes off this tab fades in place before the list reflows. */

@@ -195,8 +195,7 @@ describe("VacancyCard", () => {
   });
 });
 
-describe("VacancyCard search link", () => {
-  it("carries the search into the detail link", () => {
+describe("VacancyCard search link", () => {  it("carries the search into the detail link", () => {
     const html = renderToStaticMarkup(
       <VacancyCard vacancy={vacancy()} now={NOW} tab="all" query="грузчик" />,
     );
@@ -210,5 +209,42 @@ describe("VacancyCard search link", () => {
       <VacancyCard vacancy={vacancy()} now={NOW} tab="unmarked" query="грузчик" />,
     );
     expect(html).toContain('href="/vacancy/1?q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA"');
+  });
+});
+
+describe("VacancyCard selection", () => {
+  it("offers a large checkbox that names the vacancy for a screen reader", () => {
+    const html = render();
+    expect(html).toContain('class="card-select"');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain("Выбрать вакансию: Продавец");
+    expect(html).toContain('data-vacancy-id="1"');
+  });
+
+  it("draws the checkbox unchecked and the card plain by default", () => {
+    const html = render();
+    expect(html).not.toContain("is-selected");
+    expect(html).not.toContain("checked");
+  });
+
+  it("marks a picked card as selected", () => {
+    const html = renderToStaticMarkup(
+      <VacancyCard vacancy={vacancy()} now={NOW} selected onToggleSelect={() => {}} />,
+    );
+    expect(html).toContain("is-selected");
+    expect(html).toContain("checked");
+  });
+
+  it("keeps the archive frame and the selection frame together", () => {
+    const html = renderToStaticMarkup(
+      <VacancyCard
+        vacancy={vacancy({ removedAt: "2026-12-05T10:00:00.000Z" })}
+        now={NOW}
+        selected
+        onToggleSelect={() => {}}
+      />,
+    );
+    expect(html).toContain("is-archived");
+    expect(html).toContain("is-selected");
   });
 });

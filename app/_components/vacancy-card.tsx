@@ -79,6 +79,8 @@ export function VacancyCard({
   now,
   tab,
   query = null,
+  selected = false,
+  onToggleSelect,
 }: {
   vacancy: VacancySummary;
   now: Date;
@@ -86,6 +88,10 @@ export function VacancyCard({
   tab?: VacancyTab;
   /** The search the card is shown in, so its page can bring the owner back to it. */
   query?: string | null;
+  /** Picked for a bulk action; the card carries the accent frame. */
+  selected?: boolean;
+  /** The checkbox press; `shift` turns it into a range from the last anchor. */
+  onToggleSelect?: (id: number, shift: boolean) => void;
 }) {
   const meta = [vacancy.company, vacancy.city, formatPublished(vacancy.publishedAt, now)].filter(
     (part): part is string => part !== null && part !== "",
@@ -101,7 +107,27 @@ export function VacancyCard({
     ownParamsText === "" ? `/vacancy/${vacancy.id}` : `/vacancy/${vacancy.id}?${ownParamsText}`;
 
   return (
-    <article className={archivedAt === null ? "card" : "card is-archived"} id={`card-${vacancy.id}`}>
+    <article
+      className={[
+        "card",
+        archivedAt === null ? null : "is-archived",
+        selected ? "is-selected" : null,
+      ]
+        .filter((name): name is string => name !== null)
+        .join(" ")}
+      id={`card-${vacancy.id}`}
+      data-vacancy-id={vacancy.id}
+    >
+      <label className="card-select">
+        <input
+          type="checkbox"
+          checked={selected}
+          aria-label={`Выбрать вакансию: ${vacancy.title}`}
+          onChange={() => {}}
+          onClick={(event) => onToggleSelect?.(vacancy.id, event.shiftKey)}
+        />
+      </label>
+
       {hasBadges ? (
         <p className="card-badges">
           {vacancy.isVip ? <span className="badge badge-vip">VIP</span> : null}
