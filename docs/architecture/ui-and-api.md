@@ -28,10 +28,11 @@ icon metadata; a colour change is one hex value in that file.
 the page reads SQLite on every request instead of serving a cached copy.
 Everything it prints comes from `buildListPage` in `lib/list-page.ts`, which
 takes the query string (`?tab=`, `?shown=`) and `now` and returns the tab, the
-six counters, the header state, the depth and the rows. One render carries one
-page of cards — 60 by default, more when the address asks for a deeper slice,
-never more than the tab holds — because rendering every row of «Все» meant 5.25
-MB of HTML for 910 cards and a browser that could not answer a scroll.
+six counters, the header state and the rows of the depth it renders. One render
+carries one page of cards — 60 by default, more when the address asks for a
+deeper slice, never more than the tab holds — because rendering every row of
+«Все» meant 5.25 MB of HTML for 910 cards and a browser that could not answer a
+scroll.
 
 Header: «Вакансии Бобруйска», `pluralVacancies(total)`, and the `SyncPanel`
 island (`app/_components/sync-panel.tsx`) with four parts:
