@@ -139,6 +139,14 @@ as «Найдено N по запросу „…“ · Сбросить»; switc
 (`tabHref(tab, query)`), and the result line's «Сбросить» returns the bare tab.
 An empty result on any tab but «Все» offers «Поискать во вкладке „Все“».
 
+The cross inside the field is the page's own, not the browser's: the native
+`::-webkit-search-cancel-button` is switched off in `globals.css`, and
+`search-reset` is an `a` to the bare list of the open tab, so it clears the
+search with JavaScript off as well. With JavaScript its click also cancels the
+pending 300 ms pause, empties the field and puts the cursor back. CSS hides the
+cross while the field is empty (`:placeholder-shown`), so it stands whenever
+there is text — focused or not.
+
 Fields searched are the title, the company, the contact name and the plain
 description text — notes, phones and e-mails are not. Comparison folds case,
 `ё` as `е` and whitespace (`normaliseSearchText`), and the word matches inside

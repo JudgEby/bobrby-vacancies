@@ -411,10 +411,20 @@ h1 {
   margin: 0 0 0.75rem;
 }
 
-.search-input {
+/*
+ * The field and the cross it holds. The browser's own cross appears only while
+ * the field has focus and barely takes styling, so it is switched off and the
+ * page draws its own, kept visible whenever there is text to clear.
+ */
+.search-field {
+  position: relative;
   width: 100%;
   max-width: 28rem;
-  padding: 0.5rem 0.75rem;
+}
+
+.search-input {
+  width: 100%;
+  padding: 0.5rem 2.25rem 0.5rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--card);
@@ -422,9 +432,42 @@ h1 {
   font: inherit;
 }
 
+.search-input::-webkit-search-cancel-button,
+.search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 .search-input:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+.search-reset {
+  position: absolute;
+  top: 50%;
+  right: 0.4rem;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.search-reset:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* An empty field has nothing to clear, and its placeholder is on show. */
+.search-input:placeholder-shown ~ .search-reset {
+  display: none;
 }
 
 .search-result {

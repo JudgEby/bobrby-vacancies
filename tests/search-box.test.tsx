@@ -30,6 +30,20 @@ describe("SearchBox", () => {
     expect(render("", "unmarked")).not.toContain('name="tab"');
   });
 
+  it("offers a clear button that empties the field without JavaScript too", () => {
+    const html = render("грузчик", "responded");
+    expect(html).toContain('class="search-reset"');
+    expect(html).toContain('aria-label="Очистить поиск"');
+    expect(html).toMatch(/<a[^>]*class="search-reset"[^>]*href="\/\?tab=responded"/);
+  });
+
+  it("points the clear button at the bare list of the open tab", () => {
+    expect(render("грузчик")).toMatch(/<a[^>]*class="search-reset"[^>]*href="\/"/);
+    expect(render("грузчик", "hidden")).toMatch(
+      /<a[^>]*class="search-reset"[^>]*href="\/\?tab=hidden"/,
+    );
+  });
+
   it("works without JavaScript as a plain GET form", () => {
     const html = render();
     expect(html).toMatch(/<form[^>]*action="\/"/);

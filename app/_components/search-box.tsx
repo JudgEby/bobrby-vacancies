@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, type FormEvent } from "react";
+import { useEffect, useRef, type FormEvent, type MouseEvent } from "react";
 
 import type { VacancyTab } from "@/lib/repository";
 import { parseSearchQuery, searchHref, searchTarget, SEARCH_DELAY_MS } from "@/lib/search";
@@ -57,19 +57,50 @@ export function SearchBox({ initialQuery, tab }: { initialQuery: string; tab: Va
     search(String(data.get("q") ?? ""));
   }
 
+  /**
+   * The cross inside the field. It is a link first, so it clears the search with
+   * JavaScript off; with JavaScript it also drops the pending pause, empties the
+   * field at once and keeps the cursor in it.
+   */
+  function clear(event: MouseEvent<HTMLAnchorElement>): void {
+    const node = input.current;
+    if (node === null) return;
+    event.preventDefault();
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    node.value = "";
+    node.focus();
+    search("");
+  }
+
   return (
     <form className="search-bar" action="/" method="get" role="search" onSubmit={submit}>
-      <input
-        ref={input}
-        className="search-input"
-        type="search"
-        name="q"
-        defaultValue={initialQuery}
-        aria-label="Поиск по вакансиям"
-        placeholder="Найти слово, например «грузчик»"
-        autoComplete="off"
-        onChange={(event) => schedule(event.currentTarget.value)}
-      />
+      <div className="search-field">
+        <input
+          ref={input}
+          className="search-input"
+          type="search"
+          name="q"
+          defaultValue={initialQuery}
+          aria-label="Поиск по вакансиям"
+          placeholder="Найти слово, например «грузчик»"
+          autoComplete="off"
+          onChange={(event) => schedule(event.currentTarget.value)}
+        />
+        {/* Hidden by CSS while the field is empty (`:placeholder-shown`), so no
+            script is needed to decide when the cross is worth showing. */}
+        <a
+          className="search-reset"
+          href={searchHref(tab, null)}
+          aria-label="Очистить поиск"
+          title="Очистить поиск"
+          onClick={clear}
+        >
+          ×
+        </a>
+      </div>
       {/* The default tab writes no parameter, so a `null` search is the bare `/`. */}
       {searchHref(tab, null) === "/" ? null : <input type="hidden" name="tab" value={tab} />}
     </form>
