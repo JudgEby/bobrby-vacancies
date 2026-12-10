@@ -158,10 +158,9 @@ Only user-visible UI strings are Russian.
 The Next.js server renders the UI and exposes small API routes. Data lives in
 `data/app.db` through `better-sqlite3`. The crawl is a standalone Node script
 (`scripts/sync.ts`, run through `tsx`) started as a detached child process by
-an API route. It
-writes its progress into a `sync_runs` table; the UI polls it once a second and
-shows a progress bar. Auto-refresh is triggered by a page load when the last
-successful run is older than 12 hours.
+an API route. It writes its progress into a `sync_runs` table; the UI polls it
+once a second and shows a progress bar. Auto-refresh is triggered by a page load
+when the last completed run (`ok` or `partial`) is older than 12 hours.
 
 Why chosen: exactly one command to start, no external services, and the crawl
 cannot be killed by a Next.js hot reload or a closed browser tab. The cost is a
