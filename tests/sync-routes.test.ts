@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as postSettings } from "../app/api/settings/route";
 import { GET as getSyncStatus } from "../app/api/sync/status/route";
 import { closeDatabase, getDatabase } from "../lib/db";
-import { isAutoSyncEnabled } from "../lib/settings";
+import { getTextScalePercent, isAutoSyncEnabled } from "../lib/settings";
 import { startSyncResponse } from "../lib/sync-control";
 import { startSyncRun } from "../lib/sync-runs";
 
@@ -110,5 +110,32 @@ describe("POST /api/settings", () => {
       new Request("http://localhost/api/settings", { method: "POST", body: "{" }),
     );
     expect(response.status).toBe(400);
+  });
+
+  it("saves the text size the slider sends", async () => {
+    const response = await postSettingsBody({ textScale: 120 });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, textScale: 120 });
+    expect(getTextScalePercent(db)).toBe(120);
+  });
+
+  it("rejects a text size outside the 5 % grid and keeps the saved one", async () => {
+    await postSettingsBody({ textScale: 115 });
+    for (const textScale of [107, 70, 155, "110", 110.5, null, true]) {
+      const response = await postSettingsBody({ textScale });
+      expect(response.status).toBe(400);
+    }
+    expect(getTextScalePercent(db)).toBe(115);
+  });
+
+  it("rejects a body that mixes both settings or carries a spare key", async () => {
+    for (const body of [
+      { textScale: 110, autoSync: true },
+      { textScale: 110, extra: 1 },
+      { textScale: undefined },
+    ]) {
+      expect((await postSettingsBody(body)).status).toBe(400);
+    }
+    expect(getTextScalePercent(db)).toBe(100);
   });
 });
