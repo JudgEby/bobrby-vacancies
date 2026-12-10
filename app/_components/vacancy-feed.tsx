@@ -1,11 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { cardsLeaving } from "@/lib/bulk-mark";
 import { addressDepth, lastVisibleIndex, nextPage, PAGE_SIZE } from "@/lib/list-paging";
 import type { VacancySummary, VacancyTab } from "@/lib/repository";
 import { depthHref, listApiParams } from "@/lib/search";
+import {
+  clearSelection,
+  emptySelection,
+  pruneSelection,
+  selectRange,
+  sweepApplies,
+  toggleCard,
+  type SelectionState,
+} from "@/lib/selection";
 
+import { BulkBar } from "./bulk-bar";
 import { VacancyCard } from "./vacancy-card";
 
 /** How close the end of the list gets before the next page is asked for. */
@@ -13,6 +25,12 @@ const LOAD_MARGIN_PX = 1200;
 
 /** How many windows one load may skip past rows a crawl inserted above it. */
 const MAX_SKIPS = 3;
+
+/**
+ * How long the goodbye of a batch's cards is waited out before the list
+ * re-renders: the 0.31 s fade, the fallback that ends it, and the beat after it.
+ */
+const LEAVE_SETTLE_MS = 540;
 
 /** What is on screen, kept in a ref so the loader never reads a stale closure. */
 interface FeedView {
@@ -48,10 +66,15 @@ export interface VacancyFeedProps {
  * or a finished crawl comes back to the same place instead of the top.
  */
 export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: VacancyFeedProps) {
+  const router = useRouter();
   const [rows, setRows] = useState(initialItems);
   const [total, setTotal] = useState(initialTotal);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [selection, setSelection] = useState<SelectionState>(emptySelection);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<ReadonlySet<number>>(() => new Set());
   const sentinel = useRef<HTMLDivElement | null>(null);
   /**
    * The cards, in the order the server sent them: the measurement reads a
@@ -83,6 +106,92 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
     setTotal(initialTotal);
     setFailed(false);
   }, [initialItems, initialTotal]);
+
+  /** The ids in the order the cards are drawn: the ruler a Shift range uses. */
+  const order = useMemo(() => rows.map((row) => row.id), [rows]);
+
+  // A picked card can leave the list on its own — a mark on another screen, a
+  // crawl that moved the rows. Keeping its id would count a card nobody sees.
+  useEffect(() => {
+    const present = new Set(rows.map((row) => row.id));
+    setSelection((prev) => pruneSelection(prev, present));
+  }, [rows]);
+
+  // The sweep: the right button held down while the pointer crosses the list.
+  const sweeping = useRef(false);
+  const hovered = useRef<number | null>(null);
+  /** When a card was last toggled by the sweep, so a fast pass never flips it twice. */
+  const guarded = useRef(new Map<number, number>());
+
+  useEffect(() => {
+    const stop = (): void => {
+      sweeping.current = false;
+      hovered.current = null;
+    };
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    return () => {
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
+  }, []);
+
+  const toggleSelect = useCallback(
+    (id: number, shift: boolean) => {
+      setSelection((prev) => (shift ? selectRange(prev, order, id) : toggleCard(prev, id)));
+    },
+    [order],
+  );
+
+  const sweepToggle = useCallback((id: number) => {
+    const now = Date.now();
+    if (!sweepApplies(guarded.current.get(id), now)) return;
+    guarded.current.set(id, now);
+    setSelection((prev) => toggleCard(prev, id));
+  }, []);
+
+  /** The card an event happened in, by its id; nothing outside a card counts. */
+  const cardOf = (target: EventTarget | null): number | null => {
+    if (!(target instanceof Element)) return null;
+    const card = target.closest("article.card");
+    if (!(card instanceof HTMLElement)) return null;
+    const id = Number(card.dataset.vacancyId);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  };
+
+  /** Text the owner may right-click for its own menu: the note field and friends. */
+  const isField = (target: EventTarget | null): boolean =>
+    target instanceof Element && target.closest("textarea, input, select") !== null;
+
+  async function applyBulk(status: VacancySummary["status"]): Promise<void> {
+    setBulkBusy(true);
+    setBulkError(null);
+    const ids = [...selection.ids];
+    try {
+      const response = await fetch("/api/state", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "status-many", ids, status }),
+      });
+      if (!response.ok) {
+        setBulkError("Не удалось сохранить. Попробуйте ещё раз.");
+        return;
+      }
+      // The cards the tab drops say goodbye before the list closes the gap.
+      const going = cardsLeaving(rows, tab, status);
+      if (going.length > 0) {
+        setLeaving(new Set(going));
+        await new Promise<void>((resolve) => window.setTimeout(resolve, LEAVE_SETTLE_MS));
+      }
+      router.refresh();
+      setSelection(clearSelection(selection));
+    } catch {
+      setBulkError("Не удалось сохранить. Попробуйте ещё раз.");
+    } finally {
+      setLeaving(new Set());
+      setBulkBusy(false);
+    }
+  }
 
   const loadMore = useCallback(async () => {
     const current = view.current;
@@ -246,9 +355,43 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
 
   return (
     <>
-      <section ref={section} className="cards" aria-label="Вакансии">
+      <section
+        ref={section}
+        className="cards"
+        aria-label="Вакансии"
+        onPointerDown={(event) => {
+          if (event.button !== 2 || isField(event.target)) return;
+          sweeping.current = true;
+          const id = cardOf(event.target);
+          if (id !== null) {
+            hovered.current = id;
+            sweepToggle(id);
+          }
+        }}
+        onPointerOver={(event) => {
+          if (!sweeping.current) return;
+          const id = cardOf(event.target);
+          if (id === null || id === hovered.current) return;
+          hovered.current = id;
+          sweepToggle(id);
+        }}
+        onContextMenu={(event) => {
+          // The note field keeps the browser's own menu: «Вставить» lives there.
+          if (isField(event.target)) return;
+          event.preventDefault();
+        }}
+      >
         {rows.map((vacancy) => (
-          <VacancyCard key={vacancy.id} vacancy={vacancy} now={now} tab={tab} query={query} />
+          <VacancyCard
+            key={vacancy.id}
+            vacancy={vacancy}
+            now={now}
+            tab={tab}
+            query={query}
+            selected={selection.ids.has(vacancy.id)}
+            onToggleSelect={toggleSelect}
+            leaving={leaving.has(vacancy.id)}
+          />
         ))}
       </section>
 
@@ -268,6 +411,16 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
           </p>
         </noscript>
       ) : null}
+
+      {selection.ids.size === 0 ? null : (
+        <BulkBar
+          count={selection.ids.size}
+          busy={bulkBusy}
+          error={bulkError}
+          onApply={(status) => void applyBulk(status)}
+          onClear={() => setSelection(clearSelection(selection))}
+        />
+      )}
     </>
   );
 }

@@ -71,3 +71,13 @@ it("keeps the search word in the link that pages the list without JavaScript", (
 it("leaves the address alone when nothing is searched", () => {
   expect(page(3, 2)).toContain('href="/?tab=all&amp;shown=62#card-2"');
 });
+
+it("labels every card with its id, the handle the gestures find a card by", () => {
+  const html = page(3, 2);
+  expect(html).toContain('data-vacancy-id="1"');
+  expect(html).toContain('data-vacancy-id="2"');
+});
+
+it("shows no bulk bar until a card is picked", () => {
+  expect(page(3, 2)).not.toContain("bulk-bar");
+});

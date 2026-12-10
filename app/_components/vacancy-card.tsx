@@ -81,6 +81,7 @@ export function VacancyCard({
   query = null,
   selected = false,
   onToggleSelect,
+  leaving = false,
 }: {
   vacancy: VacancySummary;
   now: Date;
@@ -92,6 +93,8 @@ export function VacancyCard({
   selected?: boolean;
   /** The checkbox press; `shift` turns it into a range from the last anchor. */
   onToggleSelect?: (id: number, shift: boolean) => void;
+  /** The batch takes this card off the tab: it plays the goodbye animation. */
+  leaving?: boolean;
 }) {
   const meta = [vacancy.company, vacancy.city, formatPublished(vacancy.publishedAt, now)].filter(
     (part): part is string => part !== null && part !== "",
@@ -112,6 +115,7 @@ export function VacancyCard({
         "card",
         archivedAt === null ? null : "is-archived",
         selected ? "is-selected" : null,
+        leaving ? "is-leaving" : null,
       ]
         .filter((name): name is string => name !== null)
         .join(" ")}
