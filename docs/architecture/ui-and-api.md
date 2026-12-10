@@ -53,9 +53,15 @@ above the article. Every font size in `globals.css` is in `rem`, so the slider
 moves one root multiplier — `html { font-size: calc(100% * var(--text-scale, 1)) }` —
 and the whole page follows, the way browser zoom would, but saved. `RootLayout`
 reads the saved percent itself, so the first byte of HTML is already the right
-size; the control previews on every move and posts `{"textScale": percent}` when
-the drag ends, rolling back to the stored value with a Russian message if the
-route refuses it.
+size. Dragging changes only the number under the thumb: growing the page
+mid-drag would shift the slider itself, since every line around it grows too, so
+the release is what applies the size and posts `{"textScale": percent}`;
+`lib/text-scale.ts` holds that rule (`dragTextSize`, `settleTextSize`,
+`acceptTextSize`, `rejectTextSize`), and a refused save puts the page and the
+thumb back on the stored size with a Russian message. A second release while a
+save is in flight waits for it instead of racing, and a control mounted after a
+client-side navigation takes the size the page is actually drawn at
+(`percentOfScale`) rather than the possibly older server value.
 
 The panel polls `/api/sync/status` once a second while a run exists and calls
 `router.refresh()` when it ends; on the first render it starts a crawl itself if

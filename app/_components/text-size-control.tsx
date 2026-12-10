@@ -1,9 +1,19 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { TEXT_SCALE_MAX, TEXT_SCALE_MIN, TEXT_SCALE_STEP } from "@/lib/settings";
-import { applyTextScale } from "@/lib/text-scale";
+import {
+  acceptTextSize,
+  applyTextScale,
+  dragTextSize,
+  initialTextSizeView,
+  percentOfScale,
+  rejectTextSize,
+  settleTextSize,
+  TEXT_SCALE_PROPERTY,
+  type TextSizeView,
+} from "@/lib/text-scale";
 
 export interface TextSizeControlProps {
   /** The percent the server read from the database: what the page is drawn at. */
@@ -14,43 +24,77 @@ export interface TextSizeControlProps {
  * «Размер текста»: the slider that scales the whole page.
  *
  * Every font size in `globals.css` is in `rem`, so the page follows one root
- * multiplier. Moving the thumb sets that multiplier on the document — the text
- * grows under the hand, no request in the way — and the value is stored when
- * the drag ends. A failed save puts back the last stored size instead of
- * leaving the screen and the database disagreeing.
+ * multiplier. Dragging moves only the number under the thumb — growing the page
+ * mid-drag would shift the slider itself, since every line around it grows too —
+ * and the release is what turns the page and sends the value. A refused save
+ * puts the page and the thumb back on the stored size instead of leaving the
+ * screen and the database disagreeing.
  */
 export function TextSizeControl({ initialPercent }: TextSizeControlProps) {
-  const [percent, setPercent] = useState(initialPercent);
-  const saved = useRef(initialPercent);
+  const [view, setView] = useState<TextSizeView>(() => initialTextSizeView(initialPercent));
+  const current = useRef(view);
+  /** A request is on its way; the next release waits for it instead of racing. */
+  const inFlight = useRef(false);
+  /** The percent a second release asked for while the first was in flight. */
+  const queued = useRef<number | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function preview(next: number): void {
-    setPercent(next);
-    applyTextScale(next, document.documentElement);
+  // The root layout is not re-rendered on a client-side navigation, so the page
+  // may already be drawn at a size the server value here does not know: taking
+  // the drawn one keeps the thumb and the text telling the same story.
+  useEffect(() => {
+    const drawn = percentOfScale(
+      document.documentElement.style.getPropertyValue(TEXT_SCALE_PROPERTY),
+      current.current.saved,
+    );
+    if (drawn === current.current.saved) return;
+    update(initialTextSizeView(drawn));
+  }, []);
+
+  function update(next: TextSizeView): void {
+    current.current = next;
+    setView(next);
   }
 
-  async function store(next: number): Promise<void> {
-    if (next === saved.current) return;
-    setPending(true);
+  function onDrag(percent: number): void {
+    update(dragTextSize(current.current, percent));
+  }
+
+  function onRelease(): void {
+    const settled = settleTextSize(current.current);
+    update(settled.view);
+    applyTextScale(settled.view.applied, document.documentElement);
     setError(null);
+    if (settled.store !== null) void store(settled.store);
+  }
+
+  async function store(percent: number): Promise<void> {
+    if (inFlight.current) {
+      queued.current = percent;
+      return;
+    }
+    inFlight.current = true;
+    setPending(true);
     try {
       const response = await fetch("/api/settings", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ textScale: next }),
+        body: JSON.stringify({ textScale: percent }),
       });
-      if (!response.ok) {
-        setError("Не удалось сохранить размер текста. Попробуйте ещё раз.");
-        preview(saved.current);
-        return;
-      }
-      saved.current = next;
+      if (!response.ok) throw new Error(`settings refused ${percent}`);
+      update(acceptTextSize(current.current));
     } catch {
+      const back = rejectTextSize(current.current);
+      update(back);
+      applyTextScale(back.applied, document.documentElement);
       setError("Не удалось сохранить размер текста. Попробуйте ещё раз.");
-      preview(saved.current);
     } finally {
+      inFlight.current = false;
       setPending(false);
+      const next = queued.current;
+      queued.current = null;
+      if (next !== null && next !== current.current.saved) void store(next);
     }
   }
 
@@ -65,19 +109,19 @@ export function TextSizeControl({ initialPercent }: TextSizeControlProps) {
         min={TEXT_SCALE_MIN}
         max={TEXT_SCALE_MAX}
         step={TEXT_SCALE_STEP}
-        value={percent}
+        value={view.shown}
         aria-label="Размер текста"
-        aria-valuetext={`${percent} процентов`}
-        onChange={(event) => preview(Number(event.target.value))}
-        onPointerUp={() => void store(percent)}
-        onKeyUp={() => void store(percent)}
-        onBlur={() => void store(percent)}
+        aria-valuetext={`${view.shown} процентов`}
+        onChange={(event) => onDrag(Number(event.target.value))}
+        onPointerUp={onRelease}
+        onKeyUp={onRelease}
+        onBlur={onRelease}
       />
       <span className="text-size-hint is-large" aria-hidden="true">
         А
       </span>
       <output className="text-size-value" aria-live="polite">
-        {percent} %
+        {view.shown} %
       </output>
       {error === null ? null : (
         <p className="text-size-error" role="alert">
