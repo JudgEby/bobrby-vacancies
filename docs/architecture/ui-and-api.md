@@ -1,11 +1,12 @@
 # UI and API
 
 Covers: `app/` (layouts, pages, components, route handlers), `lib/sidebar.ts` (the
-frame's column data), `lib/state.ts` (the state commands behind `/api/state`) and
-the routes the browser calls.
-Read when: adding a screen, changing the frame or the sidebar, changing a tab,
-changing what a card shows, changing a mark, the note or employer hiding, or
-wiring a new request between the page and the database.
+frame's column data), `lib/state.ts` (the state commands behind `/api/state`),
+`lib/search.ts` (the search word and the list addresses) and the routes the
+browser calls.
+Read when: adding a screen, changing the frame or the sidebar, changing a tab or
+the search, changing what a card shows, changing a mark, the note or employer
+hiding, or wiring a new request between the page and the database.
 
 Status: the **list screen is implemented** (Phase 5) with **marks, notes and
 employer hiding** (Phase 6), the **detail page** (Phase 7), the **sync route,
@@ -56,8 +57,9 @@ automatic crawl may start on any screen, not only the list.
 `export const dynamic = "force-dynamic"`: a crawl runs in another process, so
 the page reads SQLite on every request instead of serving a cached copy.
 Everything it prints comes from `buildListPage` in `lib/list-page.ts`, which
-takes the query string (`?tab=`, `?shown=`) and `now` and returns the tab, the
-six counters, the sync state and the rows of the depth it renders. One render
+takes the query string (`?tab=`, `?shown=`, `?q=`) and `now` and returns the tab,
+the six counters, the search word with its match count, the sync state and the
+rows of the depth it renders. One render
 carries one page of cards — 60 by default, more when the address asks for a
 deeper slice, never more than the tab holds — because rendering every row of
 «Все» meant 5.25 MB of HTML for 910 cards and a browser that could not answer a
@@ -121,6 +123,37 @@ it.
 | Архивные | `archived` | `removed_at IS NOT NULL` and `status != 'hidden'` |
 | Скрытые | `hidden` | `status = 'hidden'` or `unp IN employer_hidden` |
 
+#### Search
+
+`SearchBox` (`app/_components/search-box.tsx`) sits above the tab bar. Typing
+pauses 300 ms (`SEARCH_DELAY_MS`), then the island pushes the address with
+`?q=`; Enter searches at once, and the form itself is a plain GET, so the
+field works with JavaScript off. The word is read by `parseSearchQuery` in
+`lib/search.ts`: trimmed, inner spaces collapsed, capped at `SEARCH_MAX_LENGTH`
+(100 characters); a blank value is no search at all.
+
+The search is always **inside the open tab**, never the whole base: the tab's
+`WHERE` still applies, so «Скрытые» and «Все» search different lists. The
+counters keep their tab sizes, and `matchCount` is the separate number printed
+as «Найдено N по запросу „…“ · Сбросить»; switching a tab carries `q` along
+(`tabHref(tab, query)`), and the result line's «Сбросить» returns the bare tab.
+An empty result on any tab but «Все» offers «Поискать во вкладке „Все“».
+
+Fields searched are the title, the company, the contact name and the plain
+description text — notes, phones and e-mails are not. Comparison folds case,
+`ё` as `е` and whitespace (`normaliseSearchText`), and the word matches inside
+a longer one, so «грузчик» finds «грузчики» and «погрузчик». SQLite's `lower()`
+folds ASCII only, so the filtering happens in code: `listVacancies` and
+`countVacancies` take `search` (a `ListWindow.search`), and with one they take
+the tab's rows without a SQL window, keep the matches and slice afterwards —
+`offset` then counts matching rows, never rows outside the search. Without a
+search the SQL window is unchanged.
+
+The word travels with everything that carries the tab: `/api/list?q=` pages a
+search, the rewritten `?shown=` address keeps it, the no-JavaScript «Показать
+ещё» link keeps it, a card links to `/vacancy/<id>?from=<tab>&q=<word>`, and
+the detail page's «← ко всем вакансиям» returns to the same search.
+
 The cards and their endless scroll are `VacancyFeed` in
 `app/_components/vacancy-feed.tsx`, a client island that owns the rendered
 rows. It is seeded with the server's first page, watches a sentinel past the
@@ -138,8 +171,8 @@ on a response that brings no new id (a card was hidden between two requests —
 the guard that keeps the scroll from asking forever), and on a failure, which
 prints «Не удалось догрузить. Повторить» and pauses the automatic loading until
 that button is pressed. Depth rules live in `lib/list-paging.ts`: one page is
-60 cards, and `?shown` is clamped to at least 60 and at most the tab's count,
-with junk falling back to 60.
+60 cards, and `?shown` is clamped to at least 60 and at most the tab's count
+(the number of matches while a search is on), with junk falling back to 60.
 
 Without JavaScript the island never runs and a `<noscript>` link under the
 cards opens `/?tab=<tab>&shown=<rows + 60>#card-<last id>`; the server renders
@@ -249,11 +282,12 @@ shared frame under the sidebar; the vacancy title is the page's `h1`: «← ко
 (link to the company page) · city, the publication date · contact name, the
 salary, the contacts block, the whole description and the actions.
 
-The card on the list links to `/vacancy/<id>?from=<tab>` (no `?from=` for the
-default «Без метки»), and the page turns that value through the list's own
-`resolveTab` into `backHref` via `tabHref`, so «← ко всем вакансиям» returns to
-the tab the card was opened from — plain `/` for the default tab; an unknown or
-repeated value falls back to «Без метки».
+The card on the list links to `/vacancy/<id>?from=<tab>&q=<word>` (no `?from=`
+for the default «Без метки», no `q` without a search), and the page turns those
+values through the list's own `resolveTab` and `parseSearchQuery` into
+`backHref` via `tabHref`, so «← ко всем вакансиям» returns to the same tab and
+the same search — plain `/` for the default tab; an unknown or repeated value
+falls back to «Без метки».
 
 - Contacts are the same list as on a card — every phone and e-mail as a
   `tel:`/`mailto:` link with its own copy button — plus the picture the site
@@ -276,6 +310,8 @@ repeated value falls back to «Без метки».
 ### Empty and error states
 
 - No rows on the current tab: «Здесь пока пусто», pointing at `npm run sync`.
+- No rows for a search word: «По запросу «…» ничего не нашлось», plus a
+  «Поискать во вкладке «Все»» link on every tab but «Все».
 - A failed sync: the recorded error plus a retry hint.
 - A vacancy with no contacts: no contacts block at all.
 
@@ -289,9 +325,10 @@ repeated value falls back to «Без метки».
 | `/api/settings` | POST | turn the automatic refresh on or off | Implemented (Phase 8) |
 | `/api/list` | GET | one page of the list for the endless scroll | Implemented (Phase 10) |
 
-`GET /api/list` takes `tab` (unknown values fall back to «Все», as on the page),
-`offset` (missing is the start) and `limit` (missing is one page, anything above
-200 is clamped), and answers `200 {items, total}` with `cache-control:
+`GET /api/list` takes `tab` (unknown values fall back to «Без метки», as on the
+page), `q` (the search word, parsed like the page's own), `offset` (missing is
+the start) and `limit` (missing is one page, anything above 200 is clamped), and
+answers `200 {items, total}` with `cache-control:
 no-store`. A non-numeric, fractional, negative or zero `offset`/`limit` is a
 `400 {"error"}` naming the parameter, so a caller typo never quietly serves the
 first page again.

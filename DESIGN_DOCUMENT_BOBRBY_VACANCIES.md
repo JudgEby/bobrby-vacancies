@@ -44,8 +44,9 @@ nothing already rejected comes back, and contacts are readable.
 
 - No authentication, no multi-user support, no remote deployment. The app is
   bound to the owner's machine.
-- No word search, salary filter or any filter other than status tabs (owner
-  decision, 2026-12-09: "пока только по категориям").
+- No salary filter and no filter other than the status tabs and the search
+  field. The search is local and works inside the open tab (owner decision,
+  2026-12-11); the site's own keyword search stays off-limits (`robots.txt`).
 - No collection of other sections (`/job/trebuyutsya-na-podrabotku/`,
   `/job/resume/`, the catalogue). Only `/job/vacancy/`.
 - No outgoing actions on bobr.by: no applying, no messaging, no publishing.
@@ -399,6 +400,14 @@ Header: title, total count, «Обновить» button, the «Обновлят�
 switch, a progress bar and a status line while a sync runs (`Собираем: 7 из 19
 страниц`), and the last-run line with the details behind it.
 
+Search field above the tabs: typing pauses 300 ms, then the list narrows to the
+vacancies of the open tab where the word appears in the title, the company, the
+contact name or the description (case-insensitive, `ё` as `е`, matches inside
+longer words). The address carries it as `?tab=…&q=…&shown=…`; the tab counters
+keep their sizes, «Найдено N по запросу «…» · Сбросить» sits above the cards,
+and an empty result offers «Поискать во вкладке „Все“». Switching tabs keeps the
+word; cards and their back link keep it too.
+
 Tabs with counters, in this order; `/` opens «Без метки»:
 
 | Tab | Query |
@@ -455,6 +464,10 @@ nothing rather than an empty block.
   survives a restart and is seen by both the page render and the spawn route.
 - The header reports the last crawl — outcome, pages, found/inserted/updated,
   contacts and duration (owner decision, 2026-12-10).
+- Search lives inside the open tab (owner decision, 2026-12-11, variant B of the
+  three offered); it looks at the title, the company, the contact name and the
+  description (variant A), and the list updates live after a 300 ms pause
+  (variant A with debounce).
 - `views` is not collected and has no database column: the live HTML leaves the
   counter empty and the site fills it with JavaScript (owner decision,
   2026-12-09).

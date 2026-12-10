@@ -177,6 +177,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 ## After the roadmap
 
 Ideas that are explicitly **not** in scope now, kept so they are not invented
-back into the phases: word and salary filters, other sections of bobr.by,
-notifications, multiple users. Any of them starts as a new request from the
+back into the phases: salary filters, other sections of bobr.by, notifications,
+multiple users. (Local word search inside the open tab was added after the
+roadmap, on the owner's request of 2026-12-11.) Any of them starts as a new request from the
 owner, not as a silent addition.
