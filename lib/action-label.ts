@@ -11,9 +11,22 @@ import type { VacancyStatus } from "./repository";
 export function chipLabel(
   chip:
     | { action: "status"; prevStatus: VacancyStatus | null; nextStatus: VacancyStatus | null }
+    | { action: "status-batch"; nextStatus: VacancyStatus | null }
     | { action: "hide-employer" }
     | { action: "unhide-employer" },
 ): string {
+  if (chip.action === "status-batch") {
+    switch (chip.nextStatus) {
+      case "favorite":
+        return "В избранное";
+      case "responded":
+        return "Ответил";
+      case "hidden":
+        return "Не интересно";
+      default:
+        return "Снял отметку";
+    }
+  }
   switch (chip.action) {
     case "status":
       switch (chip.nextStatus) {

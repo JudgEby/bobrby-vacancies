@@ -9,7 +9,7 @@ import {
 } from "../lib/action-log";
 import { chipLabel } from "../lib/action-label";
 import { applyStateCommand } from "../lib/state";
-import { upsertVacancy } from "../lib/repository";
+import { setVacancyState, upsertVacancy } from "../lib/repository";
 import { makeCard } from "./helpers/card";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
@@ -65,6 +65,13 @@ describe("chipLabel", () => {
   it("names the employer actions", () => {
     expect(chipLabel({ action: "hide-employer" })).toBe("Скрыл работодателя");
     expect(chipLabel({ action: "unhide-employer" })).toBe("Вернул работодателя");
+  });
+
+  it("names a batch by the status it set, with one wording for clearing", () => {
+    expect(chipLabel({ action: "status-batch", nextStatus: "favorite" })).toBe("В избранное");
+    expect(chipLabel({ action: "status-batch", nextStatus: "responded" })).toBe("Ответил");
+    expect(chipLabel({ action: "status-batch", nextStatus: "hidden" })).toBe("Не интересно");
+    expect(chipLabel({ action: "status-batch", nextStatus: "none" })).toBe("Снял отметку");
   });
 });
 
@@ -212,5 +219,122 @@ describe("undoAction", () => {
     const id = vacancy("1");
     applyStateCommand(db, { action: "note", id, note: "перезвонить" }, NOW);
     expect(readRecentActions(db)).toHaveLength(0);
+  });
+});
+
+function statusOf(id: number): string {
+  const row = db.prepare("SELECT status FROM vacancy_state WHERE vacancy_id = ?").get(id) as
+    | { status: string }
+    | undefined;
+  return row?.status ?? "none";
+}
+
+describe("a batch chip", () => {
+  it("writes one chip for the whole batch and replaces the single chips it touches", () => {
+    const first = vacancy("1");
+    const second = vacancy("2");
+    recordAction(db, { action: "status", vacancyId: first, prev: "none", next: "responded" }, NOW);
+
+    recordAction(
+      db,
+      {
+        action: "status-batch",
+        status: "hidden",
+        entries: [
+          { vacancyId: first, prev: "responded" },
+          { vacancyId: second, prev: "favorite" },
+        ],
+      },
+      NOW,
+    );
+
+    const chips = readRecentActions(db);
+    expect(chips).toHaveLength(1);
+    expect(chips[0]).toMatchObject({
+      action: "status-batch",
+      title: "2 вакансии",
+      nextStatus: "hidden",
+    });
+  });
+
+  it("names one card in the singular", () => {
+    const only = vacancy("1");
+    recordAction(
+      db,
+      { action: "status-batch", status: "favorite", entries: [{ vacancyId: only, prev: "none" }] },
+      NOW,
+    );
+    expect(readRecentActions(db)[0].title).toBe("1 вакансия");
+  });
+
+  it("puts every card back to its own previous status", () => {
+    const first = vacancy("1");
+    const second = vacancy("2");
+    setVacancyState(db, first, { status: "hidden" }, NOW);
+    setVacancyState(db, second, { status: "hidden" }, NOW);
+    recordAction(
+      db,
+      {
+        action: "status-batch",
+        status: "hidden",
+        entries: [
+          { vacancyId: first, prev: "responded" },
+          { vacancyId: second, prev: "favorite" },
+        ],
+      },
+      NOW,
+    );
+
+    undoAction(db, readRecentActions(db)[0].id, NOW);
+
+    expect(statusOf(first)).toBe("responded");
+    expect(statusOf(second)).toBe("favorite");
+    expect(readRecentActions(db)).toHaveLength(0);
+  });
+
+  it("leaves a card alone when it was marked again after the batch", () => {
+    const first = vacancy("1");
+    const second = vacancy("2");
+    setVacancyState(db, first, { status: "hidden" }, NOW);
+    setVacancyState(db, second, { status: "hidden" }, NOW);
+    recordAction(
+      db,
+      {
+        action: "status-batch",
+        status: "hidden",
+        entries: [
+          { vacancyId: first, prev: "none" },
+          { vacancyId: second, prev: "favorite" },
+        ],
+      },
+      NOW,
+    );
+    // The owner changed their mind about the second card only.
+    setVacancyState(db, second, { status: "responded" }, new Date(NOW.getTime() + 1000));
+
+    undoAction(db, readRecentActions(db)[0].id, NOW);
+
+    expect(statusOf(first)).toBe("none");
+    expect(statusOf(second)).toBe("responded");
+  });
+
+  it("survives a card the batch remembers but the database no longer holds", () => {
+    const first = vacancy("1");
+    setVacancyState(db, first, { status: "hidden" }, NOW);
+    recordAction(
+      db,
+      {
+        action: "status-batch",
+        status: "hidden",
+        entries: [
+          { vacancyId: first, prev: "none" },
+          { vacancyId: 999, prev: "none" },
+        ],
+      },
+      NOW,
+    );
+
+    expect(() => undoAction(db, readRecentActions(db)[0].id, NOW)).not.toThrow();
+    expect(statusOf(first)).toBe("none");
   });
 });

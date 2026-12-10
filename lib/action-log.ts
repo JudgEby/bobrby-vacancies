@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 
+import { pluralVacancies } from "./format";
 import {
   hideEmployer,
   setVacancyState,
@@ -15,11 +16,20 @@ import {
  */
 export const ACTION_LOG_LIMIT = 20;
 
-export type LoggedAction = "status" | "hide-employer" | "unhide-employer";
+/** The statuses a vacancy may carry, for reading a batch back from JSON. */
+const STATUSES: VacancyStatus[] = ["none", "favorite", "responded", "hidden"];
+
+export type LoggedAction = "status" | "hide-employer" | "unhide-employer" | "status-batch";
 
 /** One change worth offering to undo. Notes are absent on purpose. */
 export type NewAction =
   | { action: "status"; vacancyId: number; prev: VacancyStatus; next: VacancyStatus }
+  | {
+      /** A bulk mark: one chip for many cards, each with the status to put back. */
+      action: "status-batch";
+      status: VacancyStatus;
+      entries: { vacancyId: number; prev: VacancyStatus }[];
+    }
   | { action: "hide-employer"; unp: string; company: string | null }
   | { action: "unhide-employer"; unp: string; company: string | null };
 
@@ -51,10 +61,11 @@ interface ChipDbRow {
   company: string | null;
   prev_status: VacancyStatus | null;
   next_status: VacancyStatus | null;
+  batch: string | null;
   created_at: string;
 }
 
-const CHIP_COLUMNS = `id, action, vacancy_id, unp, title, company, prev_status, next_status, created_at`;
+const CHIP_COLUMNS = `id, action, vacancy_id, unp, title, company, prev_status, next_status, batch, created_at`;
 
 function toChip(row: ChipDbRow): ActionChip {
   return {
@@ -92,6 +103,24 @@ export function recordAction(
         `INSERT INTO action_log (created_at, action, vacancy_id, unp, title, company, prev_status, next_status)
          VALUES (?, 'status', ?, NULL, ?, ?, ?, ?)`,
       ).run(created, entry.vacancyId, vacancy.title, vacancy.company, entry.prev, entry.next);
+    } else if (entry.action === "status-batch") {
+      // One chip for the whole batch. The single chips of these vacancies are
+      // dropped: their old state was replaced by the batch, so undoing one of
+      // them later would quietly undo the batch's work.
+      const ids = entry.entries.map((item) => item.vacancyId);
+      if (ids.length > 0) {
+        const marks = ids.map(() => "?").join(", ");
+        db.prepare(`DELETE FROM action_log WHERE vacancy_id IN (${marks})`).run(...ids);
+      }
+      db.prepare(
+        `INSERT INTO action_log (created_at, action, vacancy_id, unp, title, company, prev_status, next_status, batch)
+         VALUES (?, 'status-batch', NULL, NULL, ?, NULL, NULL, ?, ?)`,
+      ).run(
+        created,
+        pluralVacancies(entry.entries.length),
+        entry.status,
+        JSON.stringify(entry.entries.map((item) => [item.vacancyId, item.prev])),
+      );
     } else {
       // An employer action is keyed by its UNP: hiding it from one card hides
       // every card of that employer, so one chip must undo all of them.
@@ -126,9 +155,36 @@ export function readRecentActions(db: Database.Database, limit = ACTION_LOG_LIMI
 }
 
 /**
+ * The pairs a batch chip remembers: the vacancy and the status to put back.
+ * Anything that is not such a list — an older chip before the column existed —
+ * reads as an empty batch rather than a crash.
+ */
+function parseBatch(text: string | null): [number, VacancyStatus][] {
+  if (text === null) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const entries: [number, VacancyStatus][] = [];
+  for (const item of parsed) {
+    if (!Array.isArray(item) || item.length !== 2) continue;
+    const [id, status] = item as [unknown, unknown];
+    if (typeof id !== "number" || !Number.isInteger(id)) continue;
+    if (typeof status !== "string" || !STATUSES.includes(status as VacancyStatus)) continue;
+    entries.push([id, status as VacancyStatus]);
+  }
+  return entries;
+}
+
+/**
  * Reverses one chip: a status press puts the status it replaced back, a hide is
- * lifted, a restore re-hides. The chip is dropped and the undo itself is never
- * logged, so pressing undo twice cannot cancel the cancel.
+ * lifted, a restore re-hides. A batch chip puts every card back, but only while
+ * the card still carries the status the batch wrote — a later mark on that card
+ * is the owner's newer word and stays. The chip is dropped and the undo itself
+ * is never logged, so pressing undo twice cannot cancel the cancel.
  */
 export function undoAction(db: Database.Database, id: number, now: Date = new Date()): void {
   const run = db.transaction((): void => {
@@ -137,7 +193,17 @@ export function undoAction(db: Database.Database, id: number, now: Date = new Da
       .get(id) as ChipDbRow | undefined;
     if (row === undefined) throw new UndoNotFoundError(id);
 
-    if (row.action === "status") {
+    if (row.action === "status-batch") {
+      for (const [vacancyId, prev] of parseBatch(row.batch)) {
+        const exists = db.prepare("SELECT 1 FROM vacancies WHERE id = ?").get(vacancyId);
+        if (exists === undefined) continue;
+        const current = db
+          .prepare("SELECT status FROM vacancy_state WHERE vacancy_id = ?")
+          .get(vacancyId) as { status: VacancyStatus } | undefined;
+        if ((current?.status ?? "none") !== row.next_status) continue;
+        setVacancyState(db, vacancyId, { status: prev }, now);
+      }
+    } else if (row.action === "status") {
       const vacancyId = row.vacancy_id;
       if (vacancyId === null) throw new UndoNotFoundError(id);
       setVacancyState(db, vacancyId, { status: row.prev_status ?? "none" }, now);
