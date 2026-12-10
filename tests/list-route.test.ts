@@ -1,0 +1,103 @@
+import type Database from "better-sqlite3";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { GET as listRoute } from "../app/api/list/route";
+import { closeDatabase, getDatabase } from "../lib/db";
+import { upsertVacancy } from "../lib/repository";
+import { makeCard } from "./helpers/card";
+
+const NOW = new Date("2026-12-10T12:00:00.000Z");
+
+let dir: string;
+let db: Database.Database;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "bobrby-list-route-"));
+  process.env.BOBRBY_DB_PATH = join(dir, "app.db");
+  closeDatabase();
+  db = getDatabase();
+  upsertVacancy(
+    db,
+    makeCard({
+      externalId: "15_1",
+      title: "Первая",
+      publishedAt: "2026-12-10T10:00:00.000Z",
+    }),
+    NOW,
+  );
+  upsertVacancy(
+    db,
+    makeCard({
+      externalId: "15_2",
+      title: "Вторая",
+      publishedAt: "2026-12-09T10:00:00.000Z",
+    }),
+    NOW,
+  );
+});
+
+afterEach(() => {
+  closeDatabase();
+  delete process.env.BOBRBY_DB_PATH;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function get(query: string): Promise<Response> {
+  return listRoute(new Request(`http://localhost/api/list${query}`));
+}
+
+describe("GET /api/list", () => {
+  it("answers one window with the tab's total", async () => {
+    const response = await get("?tab=all&offset=0&limit=1");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({
+      total: 2,
+      items: [{ title: "Первая" }],
+    });
+  });
+
+  it("walks past the first window and ends on an empty tail", async () => {
+    const second = (await (await get("?tab=all&offset=1&limit=1")).json()) as {
+      items: { title: string }[];
+    };
+    expect(second.items.map((row) => row.title)).toEqual(["Вторая"]);
+
+    const tail = (await (await get("?tab=all&offset=5&limit=1")).json()) as {
+      items: unknown[];
+      total: number;
+    };
+    expect(tail).toEqual({ items: [], total: 2 });
+  });
+
+  it("falls back to the all tab and defaults a missing window", async () => {
+    const answer = (await (await get("?tab=bogus")).json()) as { items: unknown[]; total: number };
+    expect(answer.total).toBe(2);
+    expect(answer.items).toHaveLength(2);
+  });
+
+  it("clamps a large limit", async () => {
+    const response = await get("?tab=all&limit=500");
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { items: unknown[] }).items).toHaveLength(2);
+  });
+
+  it("rejects junk offsets", async () => {
+    for (const query of ["?offset=abc", "?offset=-1", "?offset=1.5"]) {
+      const response = await get(query);
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as { error: string }).error).toContain("offset");
+    }
+  });
+
+  it("rejects junk limits", async () => {
+    for (const query of ["?limit=0", "?limit=abc", "?limit=-3"]) {
+      const response = await get(query);
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as { error: string }).error).toContain("limit");
+    }
+  });
+});
