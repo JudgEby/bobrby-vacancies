@@ -6,7 +6,7 @@ import {
   type VacancySummary,
   type VacancyTab,
 } from "./repository";
-import { getCurrentSyncRun, getLastCompletedSyncRun, getLastSyncRun, type SyncRun } from "./sync-runs";
+import { buildSyncStatus, type SyncStatus } from "./sync-control";
 
 /** The order the tabs appear in, straight from the design's tab table. */
 export const TAB_ORDER: VacancyTab[] = [
@@ -47,10 +47,8 @@ export interface ListPageState {
   total: number;
   /** Finish time of the newest `ok` or `partial` run; null before the first one. */
   lastCompletedAt: string | null;
-  /** A crawl holding the lock right now, for the progress line. */
-  currentRun: SyncRun | null;
-  /** The newest run, when it failed: the error text and when it happened. */
-  failure: { finishedAt: string | null; error: string } | null;
+  /** The crawl in progress, the last run and the automatic-refresh switch. */
+  sync: SyncStatus;
   vacancies: VacancySummary[];
 }
 
@@ -81,19 +79,14 @@ export function buildListPage(
     count: countVacancies(db, name, now),
   }));
 
-  const newest = getLastSyncRun(db);
-  const failure =
-    newest !== null && newest.status === "failed"
-      ? { finishedAt: newest.finishedAt, error: newest.error ?? "сбор не назвал причину" }
-      : null;
+  const sync = buildSyncStatus(db, now);
 
   return {
     tab,
     tabs,
     total: tabs[0].count,
-    lastCompletedAt: getLastCompletedSyncRun(db)?.finishedAt ?? null,
-    currentRun: getCurrentSyncRun(db),
-    failure,
+    lastCompletedAt: sync.lastCompleted?.finishedAt ?? null,
+    sync,
     vacancies: listVacancies(db, tab, now),
   };
 }

@@ -1,7 +1,8 @@
-import { formatSyncMoment, pluralVacancies } from "@/lib/format";
+import { pluralVacancies } from "@/lib/format";
 import { getDatabase } from "@/lib/db";
 import { buildListPage } from "@/lib/list-page";
 
+import { SyncPanel } from "./_components/sync-panel";
 import { VacancyCard } from "./_components/vacancy-card";
 
 /**
@@ -26,31 +27,14 @@ export default async function HomePage({
           <h1>Вакансии Бобруйска</h1>
           <p className="page-sub">локальный трекер · {pluralVacancies(page.total)} в базе</p>
         </div>
-        <p className="sync-stamp">
-          {page.lastCompletedAt === null
-            ? "ещё не собирали"
-            : `сверено ${formatSyncMoment(page.lastCompletedAt, now)}`}
-        </p>
+        <SyncPanel
+          autoSyncEnabled={page.sync.autoSyncEnabled}
+          autoSyncDue={page.sync.autoSyncDue}
+          currentRun={page.sync.current}
+          lastRun={page.sync.last}
+          serverNow={now.toISOString()}
+        />
       </header>
-
-      {page.failure !== null ? (
-        <div className="notice notice-error" role="alert">
-          <strong>Последний сбор не удался.</strong> {page.failure.error}
-          {page.failure.finishedAt === null
-            ? null
-            : ` (${formatSyncMoment(page.failure.finishedAt, now)})`}{" "}
-          <span className="notice-hint">
-            Повторите: <code>npm run sync</code>
-          </span>
-        </div>
-      ) : null}
-
-      {page.currentRun !== null ? (
-        <p className="notice">
-          Сейчас идёт сбор: {page.currentRun.pagesDone} из{" "}
-          {page.currentRun.pagesTotal ?? "?"} страниц, найдено {page.currentRun.found}.
-        </p>
-      ) : null}
 
       <nav className="tabs" aria-label="Вкладки">
         {page.tabs.map((tab) => {
@@ -73,8 +57,9 @@ export default async function HomePage({
         <div className="empty">
           <h2>Здесь пока пусто</h2>
           <p>
-            Вакансий в этой вкладке нет. Если база ещё не наполнялась, запустите сбор
-            командой <code>npm run sync</code> — список появится после него.
+            Вакансий в этой вкладке нет. Если база ещё не наполнялась, первый сбор
+            начнётся сам — за прогрессом следите в шапке. Если не начался, нажмите
+            «Обновить».
           </p>
         </div>
       ) : (

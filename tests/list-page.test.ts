@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildListPage, resolveTab, TAB_LABEL, TAB_ORDER } from "../lib/list-page";
 import { hideEmployer, listVacancies, setVacancyState, upsertVacancy } from "../lib/repository";
+import { setAutoSyncEnabled } from "../lib/settings";
 import { finishSyncRun, startSyncRun } from "../lib/sync-runs";
 import { makeCard, twoPhones } from "./helpers/card";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
@@ -118,8 +119,11 @@ describe("buildListPage", () => {
   it("has no sync information before the first run", () => {
     const page = buildListPage(db, "all", NOW);
     expect(page.lastCompletedAt).toBeNull();
-    expect(page.currentRun).toBeNull();
-    expect(page.failure).toBeNull();
+    expect(page.sync.current).toBeNull();
+    expect(page.sync.last).toBeNull();
+    expect(page.sync.lastCompleted).toBeNull();
+    expect(page.sync.autoSyncEnabled).toBe(true);
+    expect(page.sync.autoSyncDue).toBe(true);
   });
 
   it("reports the last completed run, a running crawl and a failure", () => {
@@ -129,20 +133,35 @@ describe("buildListPage", () => {
 
     let page = buildListPage(db, "all", NOW);
     expect(page.lastCompletedAt).toBe(doneAt.toISOString());
-    expect(page.currentRun).toBeNull();
-    expect(page.failure).toBeNull();
+    expect(page.sync.current).toBeNull();
+    expect(page.sync.lastCompleted?.id).toBe(done.id);
 
     const failedAt = new Date(NOW.getTime() - 500_000);
     const failed = startSyncRun(db, null, new Date(NOW.getTime() - 600_000));
     finishSyncRun(db, failed.id, "failed", { error: "page 3: 502" }, failedAt);
 
     page = buildListPage(db, "all", NOW);
-    expect(page.failure).toEqual({ finishedAt: failedAt.toISOString(), error: "page 3: 502" });
+    expect(page.sync.last).toEqual(
+      expect.objectContaining({ id: failed.id, status: "failed", error: "page 3: 502" }),
+    );
     expect(page.lastCompletedAt).toBe(doneAt.toISOString());
 
     startSyncRun(db, null, new Date(NOW.getTime() - 60_000));
     page = buildListPage(db, "all", NOW);
-    expect(page.currentRun?.status).toBe("running");
+    expect(page.sync.current?.status).toBe("running");
+  });
+
+  it("keeps the automatic refresh off when the switch says so", () => {
+    setAutoSyncEnabled(db, false);
+    const page = buildListPage(db, "all", NOW);
+    expect(page.sync.autoSyncEnabled).toBe(false);
+    expect(page.sync.autoSyncDue).toBe(false);
+  });
+
+  it("stops asking for a crawl once the last one is fresh", () => {
+    const run = startSyncRun(db, null, new Date(NOW.getTime() - 2_000));
+    finishSyncRun(db, run.id, "partial", undefined, new Date(NOW.getTime() - 1_000));
+    expect(buildListPage(db, "all", new Date(NOW.getTime() + 60_000)).sync.autoSyncDue).toBe(false);
   });
 
   it("treats a partial run as a completed one", () => {
