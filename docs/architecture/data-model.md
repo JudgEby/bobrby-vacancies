@@ -67,13 +67,14 @@ CREATE TABLE employer_hidden (
 CREATE TABLE action_log (
   id                INTEGER PRIMARY KEY,
   created_at        TEXT NOT NULL,
-  action            TEXT NOT NULL,             -- status|hide-employer|unhide-employer
+  action            TEXT NOT NULL,             -- status|status-batch|hide-employer|unhide-employer
   vacancy_id        INTEGER REFERENCES vacancies(id) ON DELETE CASCADE,
   unp               TEXT,
   title             TEXT NOT NULL,             -- snapshot: the card's title at the time
   company           TEXT,
   prev_status       TEXT,                      -- status rows: what to put back
-  next_status       TEXT                       -- status rows: what the press set
+  next_status       TEXT,                      -- status rows: what the press set
+  batch             TEXT                       -- status-batch rows: [[vacancy_id, prev_status], …]
 );
 
 CREATE TABLE contact_images (
@@ -170,6 +171,17 @@ falls back to 100 % instead of stretching the page to the stored number.
   deletes the chip and writes nothing, so only the strip's own press can undo an
   undo. Notes never enter the table; `title` and `company` are snapshots, so a
   chip still names what it named when it was made.
+- **A batch is one chip.** A bulk mark writes a single row with `action =
+  'status-batch'`, `vacancy_id` and `unp` NULL, `title` like «12 вакансий» and
+  `next_status` the mark it wrote; `batch` holds `[[vacancy_id, prev_status],
+  …]`. Recording it first deletes the single chips of every vacancy it touches,
+  because their old state is gone and undoing one of them later would quietly
+  undo the batch. `undoAction` puts each card back only while it still carries
+  the status the batch wrote — a mark made after the batch is the owner's newer
+  word and stays — and skips an id whose vacancy the crawl removed. The column
+  is added to an older file by `migrateSchema` in `lib/schema.ts`, which
+  `openDatabase` runs on every open and which does nothing once the column is
+  there.
 - **Contacts are per image.** A card with four phone images yields four
   `vacancy_contacts` rows. Storing one number on the vacancy would silently drop
   the rest, and the numbers are the main value of the project.

@@ -209,8 +209,46 @@ follow from the server component, and the island keeps no copy of the list. A
 status mark also shows as a `badge badge-mark` — «в избранном» or «ответил» —
 so «Все» tells at a glance what is already handled.
 
-A press that takes the card off the current tab gets a goodbye: the article
-fades out in place over 0.31 s, rising 20 px, shrinking to 0.90 and softening
+#### Bulk selection
+
+Several cards can be picked and marked at once. `VacancyFeed` owns the
+selection (`SelectionState` from `lib/selection.ts`); `VacancyCard` renders the
+checkbox in its top-right corner — 1.25 rem, deliberately larger than the
+sidebar's auto-sync switch — with the label «Выбрать вакансию: <название>», and
+adds `is-selected` to the article, an accent frame with a soft tint. A picked
+card next to an archived one keeps both frames.
+
+| Gesture | What it does |
+|---|---|
+| checkbox press | toggles one card and makes it the anchor |
+| Shift + press on the checkbox or on the card's free area | picks the whole range from the anchor, replacing the earlier selection like a file manager; links, buttons and the note field keep their own behaviour |
+| right-click on a card | toggles the card and makes it the anchor; the browser menu is suppressed except inside the note field |
+| right button held while the pointer crosses the list | toggles each card it enters; a card ignores a second toggle for `SWEEP_GUARD_MS` (200 ms) |
+
+The rules themselves are pure functions in `lib/selection.ts` — `toggleCard`,
+`selectRange`, `sweepApplies`, `pruneSelection`, `clearSelection` — so they are
+tested without a browser: the vitest environment is `node`, with no DOM. The
+feed keeps the anchor, the swept card and a map of when each card last toggled,
+forgets a picked card that left the list (`pruneSelection`), and ends the sweep
+on `pointerup` or `pointercancel` anywhere.
+
+While anything is picked, `BulkBar` (`app/_components/bulk-bar.tsx`) sits fixed
+at the bottom centre: «Выбрано: N» and five buttons — «Не интересно», «В
+избранное», «В Ответил», «Снять метку», «Снять выделение». A spacer under the
+cards keeps the last row out from under it. Each button opens `ConfirmDialog`
+(`app/_components/confirm-dialog.tsx`, the same native `<dialog>` the undo strip
+uses), whose sentence is built by `bulkQuestion(key, count)` with
+`pluralVacancies` and a matching verb form, so «1 вакансия получит» and «12
+вакансий получат» both read right.
+
+Four buttons post `{"action":"status-many","ids":[…],"status":…}`; «Снять
+выделение» only drops the picks. A successful batch plays the same goodbye for
+the cards the tab drops (`cardsLeaving` in `lib/bulk-mark.ts`, which asks the
+single card's own `leavesTab`), waits 540 ms — the fade, its fallback and the
+beat — then calls `router.refresh()` and clears the selection. A failure prints
+a Russian line in the bar and keeps the picks.
+
+A press that takes the card off the current tab gets a goodbye: the articlefades out in place over 0.31 s, rising 20 px, shrinking to 0.90 and softening
 with a 7 px blur (`.card.is-leaving`, `@keyframes card-leave` — the owner picked
 these numbers by eye in a throwaway sandbox page, and `tests/card-leave-animation.test.ts`
 keeps the stylesheet to them). A beat of 160 ms follows the animation before
@@ -353,9 +391,12 @@ caller must not be able to stretch the page.
 `POST /api/state` takes exactly one command and answers
 `200 {"ok":true}`, `400 {"error":"…"}` for a rejected body, `404` for an id the
 database does not hold and `409` for an employer hide on a vacancy without a
-UNP. The four bodies are `{"action":"status","id","status"}`,
-`{"action":"note","id","note"}`, `{"action":"hide-employer","id"}` and
-`{"action":"unhide-employer","unp"}`. `parseStateCommand` in `lib/state.ts`
+UNP. The five bodies are `{"action":"status","id","status"}`,
+`{"action":"status-many","ids","status"}`, `{"action":"note","id","note"}`,
+`{"action":"hide-employer","id"}` and `{"action":"unhide-employer","unp"}`.
+`status-many` carries 1…`BULK_MAX_IDS` (1000) positive ids without repeats,
+applied in one transaction: every card is read first, so a single unknown id
+answers 404 with nothing written. `parseStateCommand` in `lib/state.ts`
 requires precisely the keys of the named action — an extra or missing field is a
 400, so a caller typo never half-writes — checks the type of each value, and
 trims a note (an empty one becomes `null`, more than `NOTE_MAX_LENGTH` = 2000

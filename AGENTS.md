@@ -15,19 +15,19 @@ notes and the sync panel. The approved design is
 
 ## Workflow
 
-Owner decisions for this repository (2026-12-09):
+Owner decisions (2026-12-09):
 
 - **No ticket board.** Work starts from the owner's request, not from a tracker.
 - **The build order is `docs/ROADMAP.md`.** «приступаем к следующему пункту
   плана разработки» means: take the first unchecked phase, plan it, get
-  approval, execute it, tick the box, stop — the next phase is a new session.
+  approval, execute, tick the box, stop; the next phase is a new session.
 - **No pull requests.** Changes are committed to `main` directly.
 - Commit locally as you work; **push only after the owner's explicit yes** for
   that push. Never force-push.
 - Commit messages in English, Conventional Commits
   (`feat:`, `fix:`, `docs:`, `chore:`); tickets do not exist, so no ticket keys.
-- Describe a change to the owner in Russian, in plain language; code, comments
-  and documentation stay English.
+- Describe a change to the owner in Russian, plainly; code, comments and
+  documentation stay English.
 
 ## Commands
 
@@ -44,15 +44,15 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run sync` | crawl the section and read the contact images into the database: exit 0 `ok`, 1 `partial`/`failed`, 2 locked |
 | `npm run sync -- --no-ocr` | the same crawl without contact recognition (half a minute instead of minutes) |
 
-Every test builds its own SQLite file in a temporary directory: `npm test` never
+Every test builds its own SQLite file in a temp directory: `npm test` never
 touches `data/app.db`.
 
 ## Structure
 
 | Path | Contents |
 |---|---|
-| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, actions, copy, sync, text-size, undo), `globals.css`, `icon.svg` (icon), `api/` (list, state, undo, sync, settings) |
-| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts`, `repository.ts` (vacancies, marks, images), `sync-runs.ts` (runs, lock), `sync.ts` (the crawl), `ocr.ts` (recognition, cache), `ocr-validate.ts` (checks), `list-page.ts`, `list-paging.ts` (paging), `search.ts` (search), `tab-membership.ts` (which tab keeps a card), `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts` (frame data), `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
+| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, actions, copy, sync, text-size, undo, bulk-bar, confirm-dialog), `globals.css`, `icon.svg` (icon), `api/` (list, state, undo, sync, settings) |
+| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
@@ -63,10 +63,9 @@ touches `data/app.db`.
 
 ## Skills
 
-Project rules decide WHAT happens and WHEN: approval, size of the work,
-verification commands. Skills decide HOW each step is done. Following this file
-never replaces a skill: if a skill named below is available in your session,
-invoke it at that step.
+Project rules decide WHAT happens and WHEN (approval, size of the work,
+verification); skills decide HOW. If a skill named below is available in your
+session, invoke it at that step.
 
 | Step in this project | Skill | Limits here |
 |---|---|---|
@@ -77,28 +76,27 @@ invoke it at that step.
 | before saying "done" | `verification-before-completion` | run the commands from the Read Map row of the touched area |
 | review before finishing | `requesting-code-review` | findings only; no PRs and no branches — changes land on `main` |
 
-Skill artifacts (design specs, plans) are working files, not deferred work and
-not project documentation: they live in `docs/superpowers/` and are never
-committed.
+Design specs and plans are working files in `docs/superpowers/`, never
+committed; they are not project documentation.
 
 ## Gotchas
 
 - **`examples/` holds the owner's browser saves** — leave them alone; the parser
   is tested against the frozen live copies in `tests/fixtures/`, which differ
   from those saves (relative links, no `inited`).
-- **Contact images use `src="data: image/png;base64,..."` with a space after
-  `data:`.** A selector `[src^="data:image/png"]` silently matches nothing.
-- **Page 1 holds 49 cards, later pages 50:** page 1's first slot is a promo
-  banner. A document-wide `rec_id` count also catches an ad — see `parser.md`
-  §Where each field comes from.
+- **Contact images use `src="data: image/png;base64,..."` — a space after
+  `data:`**, so `[src^="data:image/png"]` matches nothing.
+- **Page 1 holds 49 cards, later pages 50:** its first slot is a promo banner,
+  and a document-wide `rec_id` count also catches an ad — `parser.md` §Where each
+  field comes from.
 - **A card may carry several phone numbers** (11 of 49 cards on page 1 carry
   2–3, all inside one `li.card-simple__phones`). Never keep only the first.
 - **VIP cards have no `a.obn__item-title`**; the title is in
   `a.obn__item_topsw_title`. `parser.md` §Fields lists every selector and trap.
 - **The site hides contacts on purpose.** OCR is best-effort; every recognised
   contact is shown next to its image and labelled automatic.
-- **The OCR model ships in `node_modules`** (`@tesseract.js-data/eng`): after
-  `npm install` recognition needs no network. Recipe: `sync-pipeline.md`
+- **The OCR model ships in `node_modules`** (`@tesseract.js-data/eng`), so
+  recognition needs no network after `npm install` — `sync-pipeline.md`
   §Contact recognition.
 - **`robots.txt`** disallows the site's keyword search and some service filters;
   listing pagination is allowed. Keep one request at a time, 1.2 s apart.
@@ -114,11 +112,12 @@ committed.
 | change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `lib/ocr.ts` (`runOcrPass`, `createEngine`), `lib/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (the OCR tests), `npm run typecheck` |
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` | `npm test` (vacancy-tabs tests) |
-| change a tab, the search, a card or the endless scroll | `ui-and-api.md` (List) | `app/page.tsx`, `app/_components/`, `lib/search.ts`, `lib/list-page.ts`, `lib/list-paging.ts`, `lib/tab-membership.ts`, `app/api/list/route.ts` | `npm test` (list-page, list-paging, list-route, vacancy-feed), `npm run build`, check in the browser |
+| change a tab, the search, a card or the endless scroll | `ui-and-api.md` (List) | `app/page.tsx`, `app/_components/`, `lib/list-*.ts`, `lib/search.ts`, `lib/tab-membership.ts`, `app/api/list/route.ts` | `npm test` (list-page, list-paging, list-route, vacancy-feed), `npm run build`, check in the browser |
 | change the frame, the sidebar or its settings view | `ui-and-api.md` (Frame and sidebar) | `app/layout.tsx`, `app/_components/sidebar.tsx`, `lib/sidebar.ts`, `app/globals.css` | `npm test` (sidebar, sidebar-view, root-layout), `npm run build`, check in the browser |
 | change the detail page or its contact images | `ui-and-api.md` (Detail), `data-model.md` (`contact_images`) | `app/vacancy/[id]/page.tsx`, `lib/detail-page.ts`, `app/_components/vacancy-detail.tsx` | `npm test` (detail-page, vacancy-detail, contact-images), `npm run build`, `/vacancy/<id>` and a bad id in the browser |
 | change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `lib/state.ts`, `lib/action-log.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, undo tests), `npm run build` |
-| add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | the route rejects a bad body with 400, `npm test` (state-route), `npm run typecheck` |
+| change the bulk selection, its bar or a batch mark | `ui-and-api.md` (Bulk selection), `data-model.md` (a batch is one chip) | `lib/selection.ts`, `lib/bulk-mark.ts`, `app/_components/bulk-bar.tsx`, `app/_components/vacancy-feed.tsx` | `npm test` (selection and bulk tests), `npm run build`, check in the browser |
+| add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | `npm test` (state-route), `npm run typecheck` |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |
 | Anything not listed above | `overview.md` | — | — |
 
