@@ -184,8 +184,8 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
         setBulkError("Не удалось сохранить. Попробуйте ещё раз.");
         return;
       }
-      // The cards the tab drops say goodbye before the list closes the gap.
-      const going = cardsLeaving(rows, tab, status);
+      // The picked cards the tab drops say goodbye before the list closes the gap.
+      const going = cardsLeaving(rows, tab, ids, status);
       if (going.length > 0) {
         setLeaving(new Set(going));
         await new Promise<void>((resolve) => window.setTimeout(resolve, LEAVE_SETTLE_MS));
@@ -385,7 +385,13 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
             return;
           }
           const id = cardOf(event.target);
-          if (id === null || id === hovered.current) return;
+          if (id === null) {
+            // The pointer is between cards, so the card it leaves may be
+            // entered again — after the guard, that must toggle it again.
+            hovered.current = null;
+            return;
+          }
+          if (id === hovered.current) return;
           hovered.current = id;
           sweepToggle(id);
         }}

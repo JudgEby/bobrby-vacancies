@@ -765,7 +765,8 @@ h1 {
   letter-spacing: 0.02em;
 }
 
-/* The action row keeps the card's own type; only the note field wraps. */
+/* The action row keeps the card's own type; only the note field wraps. The
+   same pills are used by the bulk bar at the bottom of the window. */
 .card-actions {
   display: flex;
   flex-wrap: wrap;
@@ -775,7 +776,8 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
-.card-actions button {
+.card-actions button,
+.bulk-bar button {
   font: inherit;
   font-size: 0.82rem;
   line-height: 1.2;
@@ -787,7 +789,8 @@ h1 {
   cursor: pointer;
 }
 
-.card-actions button:hover:not(:disabled) {
+.card-actions button:hover:not(:disabled),
+.bulk-bar button:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
 }
@@ -799,7 +802,8 @@ h1 {
   font-weight: 600;
 }
 
-.card-actions button:disabled {
+.card-actions button:disabled,
+.bulk-bar button:disabled {
   opacity: 0.55;
   cursor: progress;
 }

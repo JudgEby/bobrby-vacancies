@@ -9,9 +9,10 @@ export interface MarkableRow {
 }
 
 /**
- * Which cards a bulk mark takes off the open tab, and therefore which ones owe
- * the owner a goodbye before the list reflows. The rule is the single card's
- * own (`leavesTab`), asked once per row in the batch.
+ * Which picked cards a bulk mark takes off the open tab, and therefore which
+ * ones owe the owner a goodbye before the list reflows. The rule is the single
+ * card's own (`leavesTab`), asked only about the picked rows: a card nobody
+ * picked keeps its place and stays still.
  *
  * Kept apart from the feed and free of React, so the answer is tested without a
  * browser.
@@ -19,16 +20,20 @@ export interface MarkableRow {
 export function cardsLeaving(
   rows: readonly MarkableRow[],
   tab: VacancyTab | undefined,
+  picked: readonly number[],
   status: VacancyStatus,
 ): number[] {
   if (tab === undefined) return [];
+  const chosen = new Set(picked);
   return rows
-    .filter((row) =>
-      leavesTab(
-        tab,
-        { status: row.status, employerHidden: row.hiddenByEmployer },
-        { action: "status", status },
-      ),
+    .filter(
+      (row) =>
+        chosen.has(row.id) &&
+        leavesTab(
+          tab,
+          { status: row.status, employerHidden: row.hiddenByEmployer },
+          { action: "status", status },
+        ),
     )
     .map((row) => row.id);
 }
