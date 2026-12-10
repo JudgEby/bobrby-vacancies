@@ -29,7 +29,9 @@ icon metadata; a colour change is one hex value in that file.
 is a two-column grid, and `Sidebar` (`app/_components/sidebar.tsx`) is the left
 column — the name «Вакансии Бобруйска», «локальный трекер · N вакансий в базе»,
 the sync panel and the «Настройки» button. The name is a link home rather than
-the page's `h1`: the vacancy page already has one.
+the page's `h1`: the vacancy page already has one. The list screen keeps a
+visually hidden `h1` of the same name (`.sr-only`) so its outline still opens
+with a heading.
 
 `buildSidebar` in `lib/sidebar.ts` reads what the column shows once per request:
 `total` is `countVacancies("all")` (archived and hidden excluded, the number the

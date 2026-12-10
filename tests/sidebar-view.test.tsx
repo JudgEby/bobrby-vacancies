@@ -41,7 +41,7 @@ describe("Sidebar", () => {
   it("always shows the name and the live count", () => {
     const html = render();
 
-    expect(html).toMatch(/<a[^>]*class="sidebar-brand"[^>]*href="\/"|<a[^>]*href="\/"[^>]*class="sidebar-brand"/);
+    expect(html).toMatch(/<a[^>]*class="sidebar-title"[^>]*href="\/"|<a[^>]*href="\/"[^>]*class="sidebar-title"/);
     expect(html).toContain("Вакансии Бобруйска");
     expect(html).toContain("локальный трекер · 880 вакансий в базе");
   });
@@ -61,6 +61,24 @@ describe("Sidebar", () => {
     const settings = html.slice(html.indexOf("sidebar-settings-view"));
     expect(settings).toContain("← Назад");
     expect(settings).toContain("Настройки");
+  });
+
+  it("names the brand link after the title only", () => {
+    const html = render();
+
+    const brandStart = html.indexOf('class="sidebar-brand"');
+    const linkEnd = html.indexOf("</a>", brandStart);
+    const link = html.slice(brandStart, linkEnd);
+    expect(link).toContain("Вакансии Бобруйска");
+    expect(link).not.toContain("локальный трекер");
+  });
+
+  it("points the settings button at the settings view, not a toggle it cannot show", () => {
+    const html = render();
+
+    expect(html).toContain('aria-controls="sidebar-settings-view"');
+    expect(html).toContain('id="sidebar-settings-view"');
+    expect(html).not.toContain("aria-expanded");
   });
 
   it("draws the saved text size in the settings view", () => {

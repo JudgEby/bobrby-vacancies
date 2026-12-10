@@ -33,26 +33,29 @@ export function Sidebar({ total, sync, textScalePercent, serverNow }: SidebarPro
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
-  /** The switch on the first render is the initial state, not a move. */
-  const moved = useRef(false);
+  /**
+   * The previous value, not a "first render" flag: in development React runs
+   * mount effects twice, and a flag would make the second run steal focus.
+   */
+  const previous = useRef(settingsOpen);
 
   useEffect(() => {
-    if (!moved.current) {
-      moved.current = true;
-      return;
-    }
+    if (previous.current === settingsOpen) return;
+    previous.current = settingsOpen;
     const target = settingsOpen ? backButton.current : settingsButton.current;
     target?.focus();
   }, [settingsOpen]);
 
   return (
     <aside className="sidebar" aria-label="Вакансии Бобруйска">
-      <a className="sidebar-brand" href="/">
-        <span className="sidebar-title">Вакансии Бобруйска</span>
+      <div className="sidebar-brand">
+        <a className="sidebar-title" href="/">
+          Вакансии Бобруйска
+        </a>
         <span className="sidebar-sub">
           локальный трекер · {pluralVacancies(total)} в базе
         </span>
-      </a>
+      </div>
 
       <div className="sidebar-view sidebar-main" hidden={settingsOpen}>
         <SyncPanel
@@ -66,14 +69,14 @@ export function Sidebar({ total, sync, textScalePercent, serverNow }: SidebarPro
           ref={settingsButton}
           type="button"
           className="sidebar-settings"
-          aria-expanded={settingsOpen}
+          aria-controls="sidebar-settings-view"
           onClick={() => setSettingsOpen(true)}
         >
           Настройки
         </button>
       </div>
 
-      <div className="sidebar-view sidebar-settings-view" hidden={!settingsOpen}>
+      <div id="sidebar-settings-view" className="sidebar-view sidebar-settings-view" hidden={!settingsOpen}>
         <button
           ref={backButton}
           type="button"

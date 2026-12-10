@@ -22,6 +22,8 @@ export default async function HomePage({
 
   return (
     <main className="shell">
+      {/* The name is a link in the sidebar; the page itself must still open with a heading. */}
+      <h1 className="sr-only">Вакансии Бобруйска</h1>
       <nav className="tabs" aria-label="Вкладки">
         {page.tabs.map((tab) => {
           const active = tab.tab === page.tab;

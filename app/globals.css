@@ -93,12 +93,12 @@ code {
 
 .sidebar-brand {
   display: block;
-  color: inherit;
-  text-decoration: none;
 }
 
 .sidebar-title {
   display: block;
+  color: inherit;
+  text-decoration: none;
   font-family: var(--display);
   font-size: 1.5rem;
   font-weight: 600;
@@ -109,6 +109,19 @@ code {
 .sidebar-brand:hover .sidebar-title {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+
+/* The name and the count are one block on screen, but only the name is a link. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .sidebar-sub {
@@ -134,16 +147,6 @@ code {
 
 .sidebar-main {
   flex: 1;
-}
-
-/* The crawl block is narrower than the header was: never push the column out. */
-.sidebar .sync-panel {
-  min-width: 0;
-  max-width: none;
-}
-
-.sidebar .text-size {
-  margin-top: 0;
 }
 
 .sidebar .text-size-label {
@@ -192,7 +195,10 @@ code {
 
 /*
  * Narrow screen: the column stacks above the page and returns to the shape of
- * the old header, with the same heavy rule under it.
+ * the old header, with the same heavy rule under it. `rem` in a media query
+ * reads the browser's initial 16 px, not the saved `--text-scale` (the spec
+ * forbids that), so the breakpoint answers "is the window narrow?" and does not
+ * move when the text grows: at 150 % the two columns still fit a wide window.
  */
 @media (max-width: 60rem) {
   .frame {
@@ -226,7 +232,6 @@ h1 {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
-  margin-top: 0.6rem;
   color: var(--muted);
   font-size: 0.82rem;
 }
@@ -269,8 +274,6 @@ h1 {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  min-width: 18rem;
-  max-width: 30rem;
 }
 
 .sync-row {
@@ -388,13 +391,6 @@ h1 {
   margin: 0;
   color: var(--warn);
   font-size: 0.82rem;
-}
-
-@media (max-width: 40rem) {
-  .sync-panel {
-    min-width: 100%;
-    max-width: none;
-  }
 }
 
 .notice {
