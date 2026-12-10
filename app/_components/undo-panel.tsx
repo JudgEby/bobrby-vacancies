@@ -8,6 +8,8 @@ import type { ActionChip } from "@/lib/action-log";
 import { formatPublished } from "@/lib/format";
 import { UNDO_CHIPS_EXPANDED, UNDO_CHIPS_FOLDED } from "@/lib/undo-strip";
 
+import { ConfirmDialog } from "./confirm-dialog";
+
 /** The chips the strip shows in each state; a short list is never padded. */
 export function visibleChips(chips: ActionChip[], expanded: boolean): ActionChip[] {
   return chips.slice(0, expanded ? UNDO_CHIPS_EXPANDED : UNDO_CHIPS_FOLDED);
@@ -47,7 +49,6 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
   const [asked, setAsked] = useState<ActionChip | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const dialog = useRef<HTMLDialogElement | null>(null);
 
   if (chips.length === 0) return null;
 
@@ -57,11 +58,9 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
   function ask(chip: ActionChip): void {
     setError(null);
     setAsked(chip);
-    dialog.current?.showModal();
   }
 
   function close(): void {
-    dialog.current?.close();
     setAsked(null);
   }
 
@@ -132,45 +131,16 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
         </p>
       )}
 
-      <dialog
-        ref={dialog}
-        className="undo-dialog"
-        aria-labelledby="undo-question"
-        onClose={() => setAsked(null)}
-        onClick={(event) => {
-          // A press on the page behind the dialog closes it, like Escape does;
-          // a press on the dialog's own padding must not.
-          const node = dialog.current;
-          if (node === null || event.target !== node) return;
-          const rect = node.getBoundingClientRect();
-          const inside =
-            event.clientX >= rect.left &&
-            event.clientX <= rect.right &&
-            event.clientY >= rect.top &&
-            event.clientY <= rect.bottom;
-          if (!inside) close();
-        }}
-      >
-        <h2 id="undo-question" className="undo-dialog-title">
-          Отменить действие?
-        </h2>
-        <p className="undo-dialog-text">
-          {asked === null ? "" : chipText(asked)} — вернётся как было.
-        </p>
-        <div className="undo-dialog-actions">
-          <button
-            type="button"
-            className="action-button"
-            disabled={busy}
-            onClick={() => asked !== null && void undo(asked.id)}
-          >
-            Отменить действие
-          </button>
-          <button type="button" className="undo-dialog-close" disabled={busy} onClick={close}>
-            Закрыть
-          </button>
-        </div>
-      </dialog>
+      <ConfirmDialog
+        open={asked !== null}
+        title="Отменить действие?"
+        text={asked === null ? "" : `${chipText(asked)} — вернётся как было.`}
+        confirmLabel="Отменить действие"
+        cancelLabel="Закрыть"
+        busy={busy}
+        onConfirm={() => asked !== null && void undo(asked.id)}
+        onClose={close}
+      />
     </section>
   );
 }
