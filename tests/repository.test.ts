@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   UnknownVacancyError,
+  countVacancies as countTab,
   hideEmployer,
+  listVacancies,
   setVacancyState,
   unhideEmployer,
   upsertVacancy,
@@ -174,5 +176,118 @@ describe("hideEmployer", () => {
     expect(unhideEmployer(db, "100000000")).toBe(1);
     expect(db.prepare("SELECT COUNT(*) AS c FROM employer_hidden").get()).toEqual({ c: 0 });
     expect(unhideEmployer(db, "100000000")).toBe(0);
+  });
+});
+
+describe("search inside a tab", () => {
+  const NOW = new Date("2026-12-10T12:00:00.000Z");
+
+  function titles(tab: "unmarked" | "all" | "favorite", search: string | null): string[] {
+    return listVacancies(db, tab, NOW, { search }).map((row) => row.title);
+  }
+
+  beforeEach(() => {
+    upsertVacancy(
+      db,
+      makeCard({
+        externalId: "15_1",
+        title: "Грузчик",
+        publishedAt: "2026-12-10T10:00:00.000Z",
+      }),
+      NOW,
+    );
+    upsertVacancy(
+      db,
+      makeCard({
+        externalId: "15_2",
+        title: "Повар",
+        descriptionText: "Работа на складе, горячий цех.",
+        publishedAt: "2026-12-10T09:00:00.000Z",
+      }),
+      NOW,
+    );
+    upsertVacancy(
+      db,
+      makeCard({
+        externalId: "15_3",
+        title: "Продавец",
+        company: "ГрузСервис",
+        publishedAt: "2026-12-10T08:00:00.000Z",
+      }),
+      NOW,
+    );
+    upsertVacancy(
+      db,
+      makeCard({
+        externalId: "15_4",
+        title: "Грузчик в избранном",
+        contactName: "Пётр",
+        publishedAt: "2026-12-10T07:00:00.000Z",
+      }),
+      NOW,
+    );
+    const favourite = db.prepare("SELECT id FROM vacancies WHERE external_id = ?").get("15_4") as {
+      id: number;
+    };
+    setVacancyState(db, favourite.id, { status: "favorite" });
+
+    upsertVacancy(
+      db,
+      makeCard({
+        externalId: "15_5",
+        title: "Грузчик снятый",
+        publishedAt: "2026-12-10T06:00:00.000Z",
+      }),
+      NOW,
+    );
+    const archived = db.prepare("SELECT id FROM vacancies WHERE external_id = ?").get("15_5") as {
+      id: number;
+    };
+    db.prepare("UPDATE vacancies SET removed_at = ? WHERE id = ?").run(
+      "2026-12-09T00:00:00.000Z",
+      archived.id,
+    );
+  });
+
+  it("finds a word in the title, the description and the company", () => {
+    expect(titles("all", "грузчик")).toEqual(["Грузчик", "Грузчик в избранном"]);
+    expect(titles("all", "складе")).toEqual(["Повар"]);
+    expect(titles("all", "грузсервис")).toEqual(["Продавец"]);
+  });
+
+  it("stays inside the tab: a favourite is found only on «Избранное»", () => {
+    expect(titles("unmarked", "грузчик")).toEqual(["Грузчик"]);
+    expect(titles("favorite", "грузчик")).toEqual(["Грузчик в избранном"]);
+  });
+
+  it("never brings an archived row back to «Все»", () => {
+    expect(titles("all", "снятый")).toEqual([]);
+  });
+
+  it("counts the matches the same way the list slices them", () => {
+    for (const window of [{}, { limit: 1 }, { limit: 1, offset: 1 }]) {
+      const rows = listVacancies(db, "all", NOW, { ...window, search: "грузчик" });
+      expect(countTab(db, "all", NOW, "грузчик")).toBe(2);
+      expect(rows.length).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("pages a search without repeating or skipping a card", () => {
+    expect(titles("all", "грузчик")).toEqual(["Грузчик", "Грузчик в избранном"]);
+    const first = listVacancies(db, "all", NOW, { limit: 1, offset: 0, search: "грузчик" });
+    const second = listVacancies(db, "all", NOW, { limit: 1, offset: 1, search: "грузчик" });
+    expect([...first, ...second].map((row) => row.title)).toEqual([
+      "Грузчик",
+      "Грузчик в избранном",
+    ]);
+  });
+
+  it("ignores an empty or whitespace-only search", () => {
+    expect(titles("all", "")).toHaveLength(titles("all", null).length);
+    expect(titles("all", "   ")).toHaveLength(titles("all", null).length);
+  });
+
+  it("finds across case and ё", () => {
+    expect(titles("all", "ПЁТР")).toEqual(["Грузчик в избранном"]);
   });
 });

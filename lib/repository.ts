@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
 
 import type { ContactImage, VacancyCard } from "./types";
+import { matchesQuery } from "./search";
 
 /** One recognised or still-unread contact image of a vacancy. */
 export interface VacancyContactRow {
@@ -518,11 +519,52 @@ function toSummary(
 /**
  * A slice of one tab: the endless scroll asks for one page after another, and
  * the first render asks for a deeper slice than the first page on a reload.
- * Without `limit` every row is returned.
+ * Without `limit` every row is returned. `search` narrows the tab to the rows
+ * whose title, company, contact name or description contain the word.
  */
 export interface ListWindow {
   limit?: number;
   offset?: number;
+  search?: string | null;
+}
+
+/**
+ * Whether one database row contains the search word. The row carries the site's
+ * snake_case column names, so it is mapped to the matcher's own shape here.
+ */
+function rowMatches(row: VacancyDbRow, search: string): boolean {
+  return matchesQuery(
+    {
+      title: row.title,
+      company: row.company,
+      contactName: row.contact_name,
+      descriptionText: row.description_text,
+    },
+    search,
+  );
+}
+
+/**
+ * Every row of a tab, newest first, before contacts are attached. Only the
+ * search path needs more than one window at a time: SQLite folds case for ASCII
+ * only, so a Cyrillic search is filtered in code over the whole tab.
+ */
+function selectTabRows(
+  db: Database.Database,
+  tab: VacancyTab,
+  now: Date,
+): VacancyDbRow[] {
+  const params: unknown[] = [];
+  if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+  return db
+    .prepare(
+      `SELECT ${SUMMARY_COLUMNS}
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE ${TAB_PREDICATE[tab]}
+       ORDER BY v.published_at DESC, v.id DESC`,
+    )
+    .all(...params) as VacancyDbRow[];
 }
 
 /**
@@ -530,6 +572,10 @@ export interface ListWindow {
  * first, every contact image of every card attached. The list is small enough
  * that an offset is as cheap as a cursor key, and an offset always counts from
  * the tab's own first row, so a window never drifts between requests.
+ *
+ * Without a search the window is cut by SQL. With one, the tab's rows are
+ * filtered in code first and sliced afterwards, so `offset` counts matching
+ * rows and a page never carries a card outside the search.
  */
 export function listVacancies(
   db: Database.Database,
@@ -537,20 +583,32 @@ export function listVacancies(
   now: Date = new Date(),
   slice: ListWindow = {},
 ): VacancySummary[] {
-  const params: unknown[] = [];
-  if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
-  if (slice.limit !== undefined) params.push(slice.limit, slice.offset ?? 0);
-  const windowClause = slice.limit === undefined ? "" : " LIMIT ? OFFSET ?";
+  const search = slice.search?.trim() ?? "";
+  let rows: VacancyDbRow[];
 
-  const rows = db
-    .prepare(
-      `SELECT ${SUMMARY_COLUMNS}
-       FROM vacancies v
-       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
-       WHERE ${TAB_PREDICATE[tab]}
-       ORDER BY v.published_at DESC, v.id DESC${windowClause}`,
-    )
-    .all(...params) as VacancyDbRow[];
+  if (search === "") {
+    const params: unknown[] = [];
+    if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+    if (slice.limit !== undefined) params.push(slice.limit, slice.offset ?? 0);
+    const windowClause = slice.limit === undefined ? "" : " LIMIT ? OFFSET ?";
+
+    rows = db
+      .prepare(
+        `SELECT ${SUMMARY_COLUMNS}
+         FROM vacancies v
+         LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+         WHERE ${TAB_PREDICATE[tab]}
+         ORDER BY v.published_at DESC, v.id DESC${windowClause}`,
+      )
+      .all(...params) as VacancyDbRow[];
+  } else {
+    const offset = slice.offset ?? 0;
+    const matched = selectTabRows(db, tab, now).filter((row) => rowMatches(row, search));
+    rows =
+      slice.limit === undefined
+        ? matched.slice(offset)
+        : matched.slice(offset, offset + slice.limit);
+  }
 
   const contacts = contactsByVacancy(
     db,
@@ -563,13 +621,21 @@ export function listVacancies(
 
 /**
  * How many rows a tab holds, by the same `WHERE` its list uses. The counters in
- * the header and the lists on the screen can therefore never disagree.
+ * the header and the lists on the screen can therefore never disagree. With a
+ * search it counts the rows the list would slice, so «Найдено N» matches the
+ * endless scroll's total.
  */
 export function countVacancies(
   db: Database.Database,
   tab: VacancyTab,
   now: Date = new Date(),
+  search: string | null = null,
 ): number {
+  const trimmed = search?.trim() ?? "";
+  if (trimmed !== "") {
+    return selectTabRows(db, tab, now).filter((row) => rowMatches(row, trimmed)).length;
+  }
+
   const params: unknown[] = [];
   if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
 
