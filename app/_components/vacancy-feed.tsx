@@ -50,6 +50,10 @@ export function VacancyFeed({ initialItems, initialTotal, tab, now }: VacancyFee
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const sentinel = useRef<HTMLDivElement | null>(null);
+  /**
+   * The cards, in the order the server sent them: the measurement reads a
+   * child's position by its row index, so nothing but a card may live here.
+   */
   const section = useRef<HTMLElement | null>(null);
   /** The depth the address currently carries, so it is written only on a change. */
   const address = useRef<number | null>(null);

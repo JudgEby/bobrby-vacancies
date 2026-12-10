@@ -101,7 +101,8 @@ export function lastVisibleIndex(
   return found;
 }
 
-/** What one answered page means for the list on screen. */export type PageStep<T> =
+/** What one answered page means for the list on screen. */
+export type PageStep<T> =
   | { kind: "append"; add: T[]; total: number }
   | { kind: "retry"; offset: number; total: number }
   | { kind: "end" };
