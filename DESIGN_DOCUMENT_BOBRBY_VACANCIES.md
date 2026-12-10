@@ -399,10 +399,11 @@ Header: title, total count, «Обновить» button, the «Обновлят�
 switch, a progress bar and a status line while a sync runs (`Собираем: 7 из 19
 страниц`), and the last-run line with the details behind it.
 
-Tabs with counters, in this order:
+Tabs with counters, in this order; `/` opens «Без метки»:
 
 | Tab | Query |
 |---|---|
+| Без метки | `removed_at IS NULL` and status = none and `unp NOT IN employer_hidden` |
 | Все | `removed_at IS NULL` and status ≠ hidden and `unp NOT IN employer_hidden` |
 | Новые | Все + `first_seen_at` within the last 3 days; a `новое` badge on the card |
 | Избранное | `status = 'favorite'` |
@@ -439,7 +440,7 @@ nothing rather than an empty block.
 - Approach A (Next.js + SQLite + separate sync process).
 - Variant A for contact recognition (`tesseract.js`, local, no cloud).
 - Tabs only, no word/salary filters for now.
-- Tabs: Все, Новые, Избранное, Ответил, Архивные, Скрытые.
+- Tabs: Без метки (the default), Все, Новые, Избранное, Ответил, Архивные, Скрытые.
 - Automatic daily refresh, plus a manual button.
 - A single status per vacancy (not a set of checkboxes); setting "ответил"
   removes it from "Избранное".

@@ -50,14 +50,18 @@ The panel polls `/api/sync/status` once a second while a run exists and calls
 `router.refresh()` when it ends; on the first render it starts a crawl itself if
 the server said `autoSyncDue`.
 
-Tabs are plain links (`/?tab=…`), so the whole list works without JavaScript.
+Tabs are plain links (`/?tab=…`, and plain `/` for the default «Без метки»), so
+the whole list works without JavaScript.
 The tab named by the query string is resolved by `resolveTab`: a missing,
-empty, repeated or unknown value lands on «Все». Counters use
-`countVacancies`, which shares the `WHERE` of `listVacancies`, so a counter can
-never disagree with the list behind it.
+empty, repeated or unknown value lands on «Без метки» (`DEFAULT_TAB`). Counters
+use `countVacancies`, which shares the `WHERE` of `listVacancies`, so a counter
+can never disagree with the list behind it. The header's «N вакансий в базе» is
+the «Все» count, never the default tab's, so marking vacancies does not shrink
+it.
 
 | Tab | `?tab=` | Condition |
 |---|---|---|
+| Без метки | `unmarked` (default, `/`) | `removed_at IS NULL` and `status = 'none'` and `unp NOT IN employer_hidden` |
 | Все | `all` | `removed_at IS NULL` and `status != 'hidden'` and `unp NOT IN employer_hidden` |
 | Новые | `new` | «Все» plus `first_seen_at` within the last 3 days; the card carries a "новое" badge |
 | Избранное | `favorite` | `status = 'favorite'` |
@@ -149,10 +153,11 @@ Each contact comes back as `DetailPageContact` — the `VacancyContactRow` plus
 (link to the company page) · city, the publication date · contact name, the
 salary, the contacts block, the whole description and the actions.
 
-The card on the list links to `/vacancy/<id>?from=<tab>` (no `?from=` for
-«Все»), and the page turns that value through the list's own `resolveTab` into
-`backHref`, so «← ко всем вакансиям» returns to the tab the card was opened
-from; an unknown or repeated value falls back to «Все».
+The card on the list links to `/vacancy/<id>?from=<tab>` (no `?from=` for the
+default «Без метки»), and the page turns that value through the list's own
+`resolveTab` into `backHref` via `tabHref`, so «← ко всем вакансиям» returns to
+the tab the card was opened from — plain `/` for the default tab; an unknown or
+repeated value falls back to «Без метки».
 
 - Contacts are the same list as on a card — every phone and e-mail as a
   `tel:`/`mailto:` link with its own copy button — plus the picture the site

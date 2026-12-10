@@ -1,6 +1,6 @@
 import { pluralVacancies } from "@/lib/format";
 import { getDatabase } from "@/lib/db";
-import { buildListPage } from "@/lib/list-page";
+import { buildListPage, tabHref } from "@/lib/list-page";
 
 import { SyncPanel } from "./_components/sync-panel";
 import { VacancyFeed } from "./_components/vacancy-feed";
@@ -43,7 +43,7 @@ export default async function HomePage({
             <a
               key={tab.tab}
               className={active ? "tab is-active" : "tab"}
-              href={`/?tab=${tab.tab}`}
+              href={tabHref(tab.tab)}
               aria-current={active ? "page" : undefined}
             >
               {tab.label}

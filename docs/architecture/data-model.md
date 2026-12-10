@@ -139,8 +139,9 @@ needs no seed.
   restored vacancy that was marked `hidden` keeps a harmless
   `status = 'none'` row in `vacancy_state`, which is the same as no mark.
 - **One status per vacancy.** `none` is the absence of a mark; the list tabs map
-  to `status = 'favorite'`, `'responded'`, `'hidden'`. There is no combination
-  of marks.
+  to `status = 'favorite'`, `'responded'`, `'hidden'`, and «Без метки» is
+  `status = 'none'`. There is no combination of marks. A note lives beside the
+  status, so a vacancy with a note but no mark still sits on «Без метки».
 - **Contacts are per image.** A card with four phone images yields four
   `vacancy_contacts` rows. Storing one number on the vacancy would silently drop
   the rest, and the numbers are the main value of the project.

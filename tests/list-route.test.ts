@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { GET as listRoute } from "../app/api/list/route";
 import { closeDatabase, getDatabase } from "../lib/db";
-import { upsertVacancy } from "../lib/repository";
+import { upsertVacancy, setVacancyState } from "../lib/repository";
 import { makeCard } from "./helpers/card";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -73,10 +73,24 @@ describe("GET /api/list", () => {
     expect(tail).toEqual({ items: [], total: 2 });
   });
 
-  it("falls back to the all tab and defaults a missing window", async () => {
+  it("falls back to the default tab and defaults a missing window", async () => {
     const answer = (await (await get("?tab=bogus")).json()) as { items: unknown[]; total: number };
     expect(answer.total).toBe(2);
     expect(answer.items).toHaveLength(2);
+  });
+
+  it("answers the unmarked tab when the address names no tab", async () => {
+    const first = db.prepare("SELECT id FROM vacancies WHERE external_id = ?").get("15_1") as {
+      id: number;
+    };
+    setVacancyState(db, first.id, { status: "favorite" });
+
+    const answer = (await (await get("?offset=0&limit=60")).json()) as {
+      items: { title: string }[];
+      total: number;
+    };
+    expect(answer.items.map((row) => row.title)).toEqual(["Вторая"]);
+    expect(answer.total).toBe(1);
   });
 
   it("clamps a large limit", async () => {

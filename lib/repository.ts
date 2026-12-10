@@ -269,8 +269,15 @@ export function unhideEmployer(db: Database.Database, unp: string): number {
   return info.changes;
 }
 
-/** The six tabs of the list screen (design §11.1). */
-export type VacancyTab = "all" | "new" | "favorite" | "responded" | "archived" | "hidden";
+/** The tabs of the list screen (design §11.1). */
+export type VacancyTab =
+  | "unmarked"
+  | "all"
+  | "new"
+  | "favorite"
+  | "responded"
+  | "archived"
+  | "hidden";
 export interface VacancySummary {
   id: number;
   externalId: string;
@@ -313,11 +320,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const HIDDEN_EMPLOYER = "(v.unp IS NULL OR v.unp NOT IN (SELECT unp FROM employer_hidden))";
 
 /**
- * The `WHERE` of each tab. «Все» and «Новые» are the only tabs an employer hide
- * filters: a favourite stays reachable even when its employer is hidden, which
- * is what the design's tab table says.
+ * The `WHERE` of each tab. «Без метки», «Все» and «Новые» are the only tabs an
+ * employer hide filters: a favourite stays reachable even when its employer is
+ * hidden, which is what the design's tab table says.
  */
 const TAB_PREDICATE: Record<VacancyTab, string> = {
+  unmarked: `v.removed_at IS NULL AND COALESCE(s.status, 'none') = 'none' AND ${HIDDEN_EMPLOYER}`,
   all: `v.removed_at IS NULL AND COALESCE(s.status, 'none') <> 'hidden' AND ${HIDDEN_EMPLOYER}`,
   new: `v.removed_at IS NULL AND COALESCE(s.status, 'none') <> 'hidden' AND ${HIDDEN_EMPLOYER} AND v.first_seen_at >= ?`,
   favorite: `COALESCE(s.status, 'none') = 'favorite'`,

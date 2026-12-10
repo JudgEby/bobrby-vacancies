@@ -80,6 +80,15 @@ describe("listVacancies", () => {
     ]);
   });
 
+  it("lists only live unmarked vacancies on the unmarked tab", () => {
+    expect(titles("unmarked")).toEqual(["Вакансия 1", "Вакансия 8", "Вакансия 2"]);
+  });
+
+  it("keeps a vacancy with a note but no mark on the unmarked tab", () => {
+    setVacancyState(db, ids.old, { note: "позвонить в пятницу" });
+    expect(titles("unmarked")).toContain("Вакансия 2");
+  });
+
   it("puts vacancies first seen within three days on the new tab", () => {
     const rows = listVacancies(db, "new", NOW);
     expect(rows.map((row) => row.title)).toEqual(["Вакансия 1"]);
@@ -135,7 +144,15 @@ describe("listVacancies", () => {
   it("returns empty lists on an empty database", () => {
     const empty = createTestDatabase();
     try {
-      for (const tab of ["all", "new", "favorite", "responded", "archived", "hidden"] as const) {
+      for (const tab of [
+        "unmarked",
+        "all",
+        "new",
+        "favorite",
+        "responded",
+        "archived",
+        "hidden",
+      ] as const) {
         expect(listVacancies(empty.db, tab, NOW)).toEqual([]);
       }
     } finally {

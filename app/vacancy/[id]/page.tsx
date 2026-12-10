@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { VacancyDetail } from "@/app/_components/vacancy-detail";
 import { getDatabase } from "@/lib/db";
 import { buildDetailPage } from "@/lib/detail-page";
-import { resolveTab } from "@/lib/list-page";
+import { resolveTab, tabHref } from "@/lib/list-page";
 
 /** The database changes under a running server, so this page is never cached. */
 export const dynamic = "force-dynamic";
@@ -22,9 +22,9 @@ export default async function VacancyPage({
   if (page === null) notFound();
 
   // `?from=` is the tab the card was opened from: an unknown value, like a
-  // missing one, goes back to «Все» rather than to a page with nothing on it.
-  const tab = resolveTab(from);
-  const backHref = tab === "all" ? "/" : `/?tab=${tab}`;
+  // missing one, goes back to the default tab rather than to a page with
+  // nothing on it.
+  const backHref = tabHref(resolveTab(from));
 
   return (
     <main className="shell">

@@ -96,7 +96,7 @@ Facts verified on 2026-12-09 against the live site and the saved pages in
   The recipe and its measurement are in `sync-pipeline.md` §Contact recognition.
 - Status model: one status per vacancy (`none`, `favorite`, `responded`,
   `hidden`), not a set of checkboxes.
-- Tabs: Все, Новые, Избранное, Ответил, Архивные, Скрытые.
+- Tabs: Без метки (the default), Все, Новые, Избранное, Ответил, Архивные, Скрытые.
 - Daily automatic refresh plus a manual button.
 - Views are not collected: the counter is filled by the site's JavaScript and the
   field is dropped from the model (2026-12-09).

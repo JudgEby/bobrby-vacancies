@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { buildListPage, resolveTab, TAB_LABEL, TAB_ORDER } from "../lib/list-page";
+import { buildListPage, resolveTab, TAB_LABEL, TAB_ORDER, tabHref } from "../lib/list-page";
 import { hideEmployer, listVacancies, setVacancyState, upsertVacancy } from "../lib/repository";
 import { setAutoSyncEnabled } from "../lib/settings";
 import { finishSyncRun, startSyncRun } from "../lib/sync-runs";
@@ -60,10 +60,10 @@ describe("resolveTab", () => {
     for (const tab of TAB_ORDER) expect(resolveTab(tab)).toBe(tab);
   });
 
-  it("falls back to the all tab for a missing or unknown value", () => {
-    expect(resolveTab(undefined)).toBe("all");
-    expect(resolveTab("")).toBe("all");
-    expect(resolveTab("bogus")).toBe("all");
+  it("falls back to the unmarked tab for a missing or unknown value", () => {
+    expect(resolveTab(undefined)).toBe("unmarked");
+    expect(resolveTab("")).toBe("unmarked");
+    expect(resolveTab("bogus")).toBe("unmarked");
   });
 
   it("takes the first value when the parameter repeats", () => {
@@ -71,9 +71,21 @@ describe("resolveTab", () => {
   });
 });
 
+describe("tabHref", () => {
+  it("leaves the default tab out of the address", () => {
+    expect(tabHref("unmarked")).toBe("/");
+  });
+
+  it("names every other tab in the address", () => {
+    expect(tabHref("all")).toBe("/?tab=all");
+    expect(tabHref("hidden")).toBe("/?tab=hidden");
+  });
+});
+
 describe("buildListPage", () => {
-  it("keeps the six tabs in the design order with Russian labels", () => {
+  it("keeps the seven tabs in the design order with Russian labels", () => {
     expect(buildListPage(db, "all", NOW).tabs.map((tab) => tab.label)).toEqual([
+      TAB_LABEL.unmarked,
       TAB_LABEL.all,
       TAB_LABEL.new,
       TAB_LABEL.favorite,
@@ -82,6 +94,7 @@ describe("buildListPage", () => {
       TAB_LABEL.hidden,
     ]);
     expect(buildListPage(db, "all", NOW).tabs.map((tab) => tab.label)).toEqual([
+      "Без метки",
       "Все",
       "Новые",
       "Избранное",
@@ -93,10 +106,18 @@ describe("buildListPage", () => {
 
   it("counts exactly what each tab lists", () => {
     const page = buildListPage(db, "all", NOW);
-    expect(page.tabs).toHaveLength(6);
+    expect(page.tabs).toHaveLength(7);
     for (const tab of page.tabs) {
       expect(tab.count).toBe(listVacancies(db, tab.tab, NOW).length);
     }
+  });
+
+  it("opens on the unmarked tab and keeps the all count in the header", () => {
+    const page = buildListPage(db, undefined, NOW);
+    expect(page.tab).toBe("unmarked");
+    expect(page.tabCount).toBe(listVacancies(db, "unmarked", NOW).length);
+    expect(page.total).toBe(listVacancies(db, "all", NOW).length);
+    expect(page.tabCount).toBeLessThan(page.total);
   });
 
   it("returns the rows of the requested tab", () => {
@@ -105,9 +126,9 @@ describe("buildListPage", () => {
     expect(page.vacancies.map((row) => row.title)).toEqual(["Вакансия 4"]);
   });
 
-  it("falls back to the all tab for an unknown value and still shows data", () => {
+  it("falls back to the default tab for an unknown value and still shows data", () => {
     const page = buildListPage(db, "bogus", NOW);
-    expect(page.tab).toBe("all");
+    expect(page.tab).toBe("unmarked");
     expect(page.vacancies.length).toBeGreaterThan(0);
   });
 

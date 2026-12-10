@@ -69,7 +69,8 @@ describe("VacancyCard", () => {
 
   it("remembers the tab it was opened from, so «назад» lands on it", () => {
     expect(render({}, "favorite")).toContain('href="/vacancy/1?from=favorite"');
-    expect(render({}, "all")).toContain('href="/vacancy/1"');
+    expect(render({}, "all")).toContain('href="/vacancy/1?from=all"');
+    expect(render({}, "unmarked")).toContain('href="/vacancy/1"');
     expect(render()).toContain('href="/vacancy/1"');
   });
 

@@ -49,6 +49,7 @@ recognition needs no network after this step.
 
 | Tab | What it shows |
 |---|---|
+| Без метки | live vacancies you have not marked at all; this is what the app opens on |
 | Все | every live vacancy, without the hidden ones |
 | Новые | live vacancies first seen in the last 3 days; the card carries a «новое» badge |
 | Избранное | vacancies marked as favourite |

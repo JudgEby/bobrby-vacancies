@@ -81,7 +81,7 @@ export function VacancyCard({
 }: {
   vacancy: VacancySummary;
   now: Date;
-  /** The tab the card is shown on; «Все» needs no marker in the link. */
+  /** The tab the card is shown on; the default tab needs no marker in the link. */
   tab?: string;
 }) {
   const meta = [vacancy.company, vacancy.city, formatPublished(vacancy.publishedAt, now)].filter(
@@ -90,7 +90,7 @@ export function VacancyCard({
   const mark = vacancy.status === "favorite" ? "в избранном" : vacancy.status === "responded" ? "ответил" : null;
   const hasBadges = vacancy.isVip || vacancy.isNew || mark !== null;
   const localHref =
-    tab === undefined || tab === "all" ? `/vacancy/${vacancy.id}` : `/vacancy/${vacancy.id}?from=${tab}`;
+    tab === undefined || tab === "unmarked" ? `/vacancy/${vacancy.id}` : `/vacancy/${vacancy.id}?from=${tab}`;
 
   return (
     <article className="card" id={`card-${vacancy.id}`}>
