@@ -6,22 +6,21 @@ addresses that the site draws as images, and keeps the owner's marks: favourite,
 answered with a note, not interesting. Next.js (App Router, TypeScript) serves
 the UI; a detached Node process does the crawl; nothing leaves the machine.
 
-Status: **Phase 9 done**. The whole roadmap is built and
-covered by `npm test`: the parser, the database and its repositories, the crawl,
-contact recognition, the screens with marks and notes, and the sync panel
-with its progress bar, last-run line and automatic refresh. The approved design
-is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is in
-`docs/architecture/`, the next phase in `docs/ROADMAP.md`.
+Status: **Phase 10 done**. The whole roadmap is built and covered by
+`npm test`: the parser, the database, the crawl, contact
+recognition and the screens — list with its endless scroll, detail, marks,
+notes and the sync panel. The approved design is
+`DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is in
+`docs/architecture/`, the build order in `docs/ROADMAP.md`.
 
 ## Workflow
 
 Owner decisions for this repository (2026-12-09):
 
 - **No ticket board.** Work starts from the owner's request, not from a tracker.
-- **The build order is `docs/ROADMAP.md`.** When the owner says «приступаем к
-  следующему пункту плана разработки», take the first unchecked phase there,
-  plan it in detail, get approval, execute it, tick the box, and stop — the
-  next phase starts in a new session.
+- **The build order is `docs/ROADMAP.md`.** «приступаем к следующему пункту
+  плана разработки» means: take the first unchecked phase, plan it, get
+  approval, execute it, tick the box, stop — the next phase is a new session.
 - **No pull requests.** Changes are committed to `main` directly.
 - Commit locally as you work; **push only after the owner's explicit yes** for
   that push. Never force-push.
@@ -40,7 +39,7 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run dev` | start the app on http://localhost:3000 |
 | `npm run build` | production build (also type-checks the app) |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | `vitest run`: the parser, the database, the crawl, the repositories, contact recognition and the list screen |
+| `npm test` | `vitest run`: every unit, the crawl and the screens |
 | `npm run start` | serve a finished build |
 | `npm run sync` | crawl the section and read the contact images into the database: exit 0 `ok`, 1 `partial`/`failed`, 2 locked |
 | `npm run sync -- --no-ocr` | the same crawl without contact recognition (half a minute instead of minutes) |
@@ -52,8 +51,8 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (card, detail, actions, copy, sync), `globals.css`, `icon.svg` (tab icon), `api/` (state, sync, settings) |
-| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, contact images), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `detail-page.ts` (the detail screen's data), `format.ts` (Russian dates and counters), `settings.ts` (preferences), `sync-control.ts` (auto-refresh rule, spawn), `sync-poll.ts` (what one status answer means), `sync-summary.ts` (the last-run line) |
+| `app/` | App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (card, feed, detail, actions, copy, sync), `globals.css`, `icon.svg` (tab icon), `api/` (list, state, sync, settings) |
+| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, contact images), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `list-paging.ts` (page size and depth), `detail-page.ts` (the detail screen's data), `format.ts` (Russian dates and counters), `settings.ts` (preferences), `sync-control.ts` (auto-refresh rule, spawn), `sync-poll.ts` (what one status answer means), `sync-summary.ts` (the last-run line) |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
@@ -116,7 +115,7 @@ committed.
 | change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `lib/ocr.ts` (`runOcrPass`, `createEngine`), `lib/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (`tests/ocr-samples.test.ts`, `tests/ocr-pass.test.ts`, `tests/ocr-validate.test.ts`), `npm run typecheck` |
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` (`listVacancies`, `getVacancy`) | `npm test` (vacancy-tabs tests) |
-| change a tab, a card or a screen | `ui-and-api.md` | `app/page.tsx`, `app/_components/`, `lib/list-page.ts` | `npm test` (list-page and format tests), `npm run build`, check in the browser |
+| change a tab, a card, the screen or the endless scroll | `ui-and-api.md` (List) | `app/page.tsx`, `app/_components/`, `lib/list-page.ts`, `lib/list-paging.ts`, `app/api/list/route.ts` | `npm test` (list-page, list-paging, list-route, vacancy-feed), `npm run build`, check in the browser |
 | change the detail page or its contact images | `ui-and-api.md` (Detail), `data-model.md` (`contact_images`) | `app/vacancy/[id]/page.tsx`, `lib/detail-page.ts`, `app/_components/vacancy-detail.tsx`, `readContactImages` | `npm test` (detail-page, vacancy-detail, contact-images), `npm run build`, `/vacancy/<id>` and a bad id in the browser |
 | change a mark, the note, hiding or restoring | `ui-and-api.md` (card actions, route), `data-model.md` (read model, hiding) | `lib/state.ts`, `app/api/state/route.ts`, `app/_components/vacancy-actions.tsx` | `npm test` (state-command, state-route, vacancy-card, vacancy-tabs tests), `npm run build` |
 | add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | the route rejects a bad body with 400, `npm test` (state-route), `npm run typecheck` |

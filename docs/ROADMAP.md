@@ -161,6 +161,19 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ---
 
+## Phase 10 — A light list
+
+- [x] **Goal:** the list screen stays fast however many vacancies the database holds.
+- **Build:** the server renders 60 cards; `VacancyFeed` appends further pages as
+  the owner scrolls and keeps the depth in `?shown=`; `GET /api/list` serves one
+  page; without JavaScript a link pages the list.
+- **Done when:** `/` with `?tab=all` ships about 350 KB instead of 5.25 MB on the
+  owner's database, scrolling reaches the last card without a button, a reload
+  keeps the depth, and the page still pages with JavaScript turned off.
+- **Depends on:** Phase 5.
+
+---
+
 ## After the roadmap
 
 Ideas that are explicitly **not** in scope now, kept so they are not invented

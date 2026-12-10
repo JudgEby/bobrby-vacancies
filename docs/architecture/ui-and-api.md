@@ -27,8 +27,11 @@ icon metadata; a colour change is one hex value in that file.
 `export const dynamic = "force-dynamic"`: a crawl runs in another process, so
 the page reads SQLite on every request instead of serving a cached copy.
 Everything it prints comes from `buildListPage` in `lib/list-page.ts`, which
-takes the query string and `now` and returns the tab, the six counters, the
-header state and the rows.
+takes the query string (`?tab=`, `?shown=`) and `now` and returns the tab, the
+six counters, the header state, the depth and the rows. One render carries one
+page of cards — 60 by default, more when the address asks for a deeper slice,
+never more than the tab holds — because rendering every row of «Все» meant 5.25
+MB of HTML for 910 cards and a browser that could not answer a scroll.
 
 Header: «Вакансии Бобруйска», `pluralVacancies(total)`, and the `SyncPanel`
 island (`app/_components/sync-panel.tsx`) with four parts:
@@ -60,6 +63,27 @@ never disagree with the list behind it.
 | Ответил | `responded` | `status = 'responded'`; the note is visible on the card |
 | Архивные | `archived` | `removed_at IS NOT NULL` and `status != 'hidden'` |
 | Скрытые | `hidden` | `status = 'hidden'` or `unp IN employer_hidden` |
+
+The cards and their endless scroll are `VacancyFeed` in
+`app/_components/vacancy-feed.tsx`, a client island that owns the rendered
+rows. It is seeded with the server's first page, watches a sentinel past the
+last card, and once that sentinel comes within 1200 px of the viewport fetches
+the next page from `GET /api/list`, drops ids it already shows, appends the
+rest and rewrites the address with `window.history.replaceState` to
+`?shown=<rows on screen>`. Next.js keeps that call in its router, so the
+`router.refresh()` after a mark, a note or a finished crawl renders the page at
+the same depth instead of at the first page. Paging stops at the tab's total,
+on a response that brings no new id (a card was hidden between two requests —
+the guard that keeps the scroll from asking forever), and on a failure, which
+prints «Не удалось догрузить. Повторить» and pauses the automatic loading until
+that button is pressed. Depth rules live in `lib/list-paging.ts`: one page is
+60 cards, and `?shown` is clamped to at least 60 and at most the tab's count,
+with junk falling back to 60.
+
+Without JavaScript the island never runs and a `<noscript>` link under the
+cards opens `/?tab=<tab>&shown=<rows + 60>#card-<last id>`; the server renders
+that deeper page whole and the browser jumps to the last card the owner had
+already read. Cards therefore carry `id="card-<id>"`.
 
 A card (`VacancyCard` in `app/_components/vacancy-card.tsx`) shows: VIP and
 «новое» badges, the title linking to the vacancy's own page at `/vacancy/<id>`
@@ -95,8 +119,10 @@ The client islands are `CopyButton` (`app/_components/copy-button.tsx`),
 `VacancyActions` and `SyncPanel`; everything else is a server component. The
 tab switch is a plain link and the description toggle is `<details>` +
 `<summary>`, so the list reads and every card's text is readable without
-JavaScript; only copying, the marks, the note, the employer actions and the
-sync panel need it.
+JavaScript; only copying, the marks, the note, the employer actions, the
+endless scroll and the sync panel need it. `VacancyCard` in
+`app/_components/vacancy-card.tsx` is marked `"use client"` because the feed
+renders it in the browser too.
 
 ### Detail — `/vacancy/[id]`
 
@@ -155,6 +181,14 @@ from; an unknown or repeated value falls back to «Все».
 | `/api/sync` | POST | start a sync (spawns the detached process) | Implemented (Phase 8) |
 | `/api/sync/status` | GET | current run, last runs and the auto-refresh switch | Implemented (Phase 8) |
 | `/api/settings` | POST | turn the automatic refresh on or off | Implemented (Phase 8) |
+| `/api/list` | GET | one page of the list for the endless scroll | Implemented (Phase 10) |
+
+`GET /api/list` takes `tab` (unknown values fall back to «Все», as on the page),
+`offset` (missing is the start) and `limit` (missing is one page, anything above
+200 is clamped), and answers `200 {items, total}` with `cache-control:
+no-store`. A non-numeric, fractional, negative or zero `offset`/`limit` is a
+`400 {"error"}` naming the parameter, so a caller typo never quietly serves the
+first page again.
 
 `POST /api/sync` answers `202 {"ok":true,"pid"}` when the process was spawned,
 `409 {"error":"sync already running","currentRunId"}` when a live run holds the
