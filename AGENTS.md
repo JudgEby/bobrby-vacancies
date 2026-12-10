@@ -6,12 +6,12 @@ addresses that the site draws as images, and keeps the owner's marks: favourite,
 answered with a note, not interesting. Next.js (App Router, TypeScript) serves
 the UI; a detached Node process does the crawl; nothing leaves the machine.
 
-Status: **Phase 8 done**. Everything through the sync button is implemented and
+Status: **Phase 9 done**. The whole roadmap is built and
 covered by `npm test`: the parser, the database and its repositories, the crawl,
-the contact recognition, the list and detail screens with marks and notes, and
-the «Обновить» button with its progress bar, last-run report and automatic
-refresh. The approved design is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the
-code does is in `docs/architecture/`, the next phase in `docs/ROADMAP.md`.
+contact recognition, the screens with marks and notes, and the sync panel
+with its progress bar, last-run line and automatic refresh. The approved design
+is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is in
+`docs/architecture/`, the next phase in `docs/ROADMAP.md`.
 
 ## Workflow
 
@@ -53,13 +53,13 @@ touches `data/app.db`.
 | Path | Contents |
 |---|---|
 | `app/` | Next.js App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail page), `not-found.tsx`, `_components/` (card, detail view, actions, copy button, sync panel), `globals.css`, `api/` (state, sync, settings) |
-| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, contact images), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `detail-page.ts` (the detail screen's data), `format.ts` (Russian dates and counters), `settings.ts` (preferences), `sync-control.ts` (auto-refresh rule, spawn), `sync-summary.ts` (the last-run line) |
+| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, contact images), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `detail-page.ts` (the detail screen's data), `format.ts` (Russian dates and counters), `settings.ts` (preferences), `sync-control.ts` (auto-refresh rule, spawn), `sync-poll.ts` (what one status answer means), `sync-summary.ts` (the last-run line) |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
 | `docs/architecture/` | what the code does, one topic per file |
 | `docs/ROADMAP.md` | the build order: one phase per session, with acceptance checks |
-| `data/` | the SQLite file and caches, git-ignored except `.gitkeep` |
+| `data/` | the SQLite file, its caches and logs; contents git-ignored except `.gitkeep` |
 | `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` | the approved design and its reasoning |
 
 ## Skills

@@ -90,7 +90,7 @@ Facts verified on 2026-12-09 against the live site and the saved pages in
 
 - Stack: Next.js (App Router, TypeScript) + SQLite file through
   `better-sqlite3`; the crawl is a separate detached Node process
-  (`scripts/sync.mjs`), not a request handler.
+  (`scripts/sync.ts`), not a request handler.
 - OCR: `tesseract.js` locally with the `4.0.0_best_int` English model shipped by
   `@tesseract.js-data/eng`, images preprocessed with `sharp`; no cloud service.
   The recipe and its measurement are in `sync-pipeline.md` §Contact recognition.

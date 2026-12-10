@@ -82,11 +82,12 @@ follow from the server component, and the island keeps no copy of the list. A
 status mark also shows as a `badge badge-mark` — «в избранном» or «ответил» —
 so «Все» tells at a glance what is already handled.
 
-The only client islands are `CopyButton` (`app/_components/copy-button.tsx`) and
-the card's `VacancyActions`. The tab switch is a plain link and the description
-toggle is `<details>` + `<summary>`, so the list reads and every card's text is
-readable without JavaScript; only copying and the marks, the note and the
-employer actions need it.
+The client islands are `CopyButton` (`app/_components/copy-button.tsx`),
+`VacancyActions` and `SyncPanel`; everything else is a server component. The
+tab switch is a plain link and the description toggle is `<details>` +
+`<summary>`, so the list reads and every card's text is readable without
+JavaScript; only copying, the marks, the note, the employer actions and the
+sync panel need it.
 
 ### Detail — `/vacancy/[id]`
 

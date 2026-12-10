@@ -62,7 +62,6 @@ Notes that cost time if forgotten:
   silence.
 - VIP cards have no `a.obn__item-title`; reading only that selector leaves 40 of
   49 titles empty.
-- The operator class on `div.null-phone` is often absent and is not required.
 - `data-page` also sits on the prev/next links, so `lastPage` is the maximum
   `data-page` in the pagination, never the last match.
 
@@ -90,8 +89,8 @@ The parser must fail loudly, never return an empty list:
 | a title link that is not a valid URL | `ParserError` naming the card |
 | an unknown date format or a day the month does not have | `ParserError` |
 
-This matters in Phase 3: an empty card list on a complete pass would archive the
-whole database.
+An empty card list on a complete pass would archive the whole database, so the
+crawl treats a `ParserError` as a failed run and writes nothing.
 
 ## Fixtures
 

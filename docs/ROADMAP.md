@@ -52,7 +52,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
   rest of the app uses to read and write it.
 - **Build:**
   - `better-sqlite3`; `lib/db.ts` opens `data/app.db` (path overridable by an
-    env var for tests), sets WAL and foreign keys, applies `lib/schema.sql` on
+    env var for tests), sets WAL and foreign keys, applies `lib/schema.ts` on
     first start.
   - `lib/repository.ts`: `upsertVacancy`, `archiveMissing`, `setVacancyState`,
     `hideEmployer`, `listVacancies(tab)`, `getVacancy`, and the `sync_runs`
@@ -148,7 +148,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 9 — Owner guide and docs review
 
-- [ ] **Goal:** the owner can run it a month later without help, and the docs
+- [x] **Goal:** the owner can run it a month later without help, and the docs
   match the code.
 - **Build:** `README.md` becomes a short owner guide (install, run, where the
   database lives, what each tab means, what to do when the site changes);

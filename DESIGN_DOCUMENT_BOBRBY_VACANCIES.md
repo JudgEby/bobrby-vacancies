@@ -1,7 +1,8 @@
 # bobr.by Vacancy Tracker — Design
 
 Date: 2026-12-09
-Status: approved by the owner (product decisions), waiting for the build plan
+Status: approved by the owner; implemented through Phase 8 (2026-12-10); the
+documentation was reconciled with the code in Phase 9.
 
 ## 1. Intent
 
@@ -142,7 +143,8 @@ about 1 100 phone images and 700 e-mail images at about 939 listings.
 Windows 10/11, Node.js 22.15.0 (has a built-in `node:sqlite`, but it is
 experimental — the project uses `better-sqlite3` instead for a stable API and a
 prebuilt binary), npm 10.9.2, no pnpm. The owner's working folder is
-`W:\pets\bobrby-vacancies`, not a git repository yet.
+`W:\pets\bobrby-vacancies`; it is a git repository since Phase 1, with `data/`
+contents and `node_modules/` ignored.
 
 ### 5.5 Language rules
 
@@ -155,7 +157,8 @@ Only user-visible UI strings are Russian.
 
 The Next.js server renders the UI and exposes small API routes. Data lives in
 `data/app.db` through `better-sqlite3`. The crawl is a standalone Node script
-(`scripts/sync.mjs`) started as a detached child process by an API route. It
+(`scripts/sync.ts`, run through `tsx`) started as a detached child process by
+an API route. It
 writes its progress into a `sync_runs` table; the UI polls it once a second and
 shows a progress bar. Auto-refresh is triggered by a page load when the last
 successful run is older than 12 hours.
@@ -168,8 +171,8 @@ progress/lock table and one guard against concurrent runs — small for one user
 
 Prisma or Drizzle brings typed queries and migrations, and the sync could be a
 worker started by `concurrently`. Rejected: two processes to remember, Prisma
-ships a large query engine and a code-generation step, and for a schema of five
-tables and one user the benefit does not pay for the ceremony.
+ships a large query engine and a code-generation step, and for a schema of this
+size and one user the benefit does not pay for the ceremony.
 
 ### C. Everything in one process (crawl inside an API route / server action)
 
@@ -185,11 +188,12 @@ browser  ──>  Next.js (App Router, TypeScript)
                 ├── page /vacancy/[id]      detail, note, status
                 ├── API /api/state          marks and notes
                 ├── API /api/sync           start a sync (spawn)
-                └── API /api/sync/status    progress for polling
+                ├── API /api/sync/status    progress for polling
+                └── API /api/settings       the auto-refresh switch
                         │
                         ├── better-sqlite3 ──> data/app.db
                         │
-                        └── spawn(detached) ──> scripts/sync.mjs
+                        └── spawn(detached) ──> scripts/sync.ts
                                                    ├── fetch 19 pages (cheerio)
                                                    ├── upsert vacancies
                                                    ├── OCR contact images (tesseract.js)
@@ -198,7 +202,8 @@ browser  ──>  Next.js (App Router, TypeScript)
 
 Libraries: `next`, `react`, `better-sqlite3`, `cheerio`, `tesseract.js`,
 `sharp` for image upscaling (fallback `jimp` if `sharp` cannot install on this
-machine), `zod` for request validation (optional, builder's call).
+machine). Request validation is hand-written in `lib/state.ts`: four small
+bodies did not justify a schema library.
 
 ## 8. Data model
 
@@ -232,7 +237,7 @@ CREATE TABLE vacancy_contacts (
   vacancy_id        INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
   kind              TEXT NOT NULL,             -- phone|email
   position          INTEGER NOT NULL DEFAULT 0,-- order on the card
-  operator          TEXT,                      -- velcom|mts|life|btc, from the image class
+  operator          TEXT,                      -- phone-image class; may be absent
   image_hash        TEXT NOT NULL,             -- joins ocr_cache
   value             TEXT,                      -- recognised, normalised
   value_raw         TEXT,                      -- OCR output before normalisation
@@ -251,6 +256,18 @@ CREATE TABLE employer_hidden (
   unp               TEXT PRIMARY KEY,
   company           TEXT,
   created_at        TEXT NOT NULL
+);
+
+CREATE TABLE contact_images (
+  image_hash        TEXT PRIMARY KEY,          -- sha256 of the PNG bytes
+  bytes             BLOB NOT NULL,             -- the PNG, shown beside the recognised text
+  created_at        TEXT NOT NULL
+);
+
+CREATE TABLE settings (
+  key               TEXT PRIMARY KEY,          -- e.g. "auto-sync-enabled"
+  value             TEXT NOT NULL,
+  updated_at        TEXT NOT NULL
 );
 
 CREATE TABLE sync_runs (
@@ -286,6 +303,7 @@ CREATE INDEX idx_vac_published ON vacancies(published_at DESC);
 CREATE INDEX idx_vac_last_seen ON vacancies(last_seen_at DESC);
 CREATE INDEX idx_vac_removed   ON vacancies(removed_at);
 CREATE INDEX idx_contact_vac    ON vacancy_contacts(vacancy_id);
+CREATE INDEX idx_contact_hash   ON vacancy_contacts(image_hash);
 ```
 
 Why contacts have their own table: a card can carry several phone numbers (6
@@ -353,9 +371,11 @@ dev-server restart does not kill the crawl. Progress is visible only through
 
 - Extract `src` of the contact images, decode the base64 payload to PNG bytes.
 - `image_hash = sha256(bytes)`. Look up `ocr_cache` first; a hit costs nothing.
-- Preprocess with `sharp`: upscale x4 with a nearest-neighbour kernel, greyscale,
-  normalise, threshold. This turns 140x28 into 560x112, which is comfortable for
-  Tesseract.
+- Preprocess with `sharp`: `median(3)` filter, x4 upscale with a
+  nearest-neighbour kernel, greyscale, normalise, **no threshold**. The recipe
+  was measured, not assumed: threshold variants scored 5/10 and 0/10 on ten
+  reference images while this one scores 10/10 (see
+  `docs/architecture/sync-pipeline.md`).
 - Recognise with `tesseract.js`, language `eng`, `tessedit_char_whitelist`:
   - phone: `0123456789+()- `,
   - e-mail: `abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@._-`.
@@ -368,16 +388,17 @@ dev-server restart does not kill the crawl. Progress is visible only through
   - e-mail: `^[^@\s]+@[^@\s]+\.[a-z]{2,}$` after lowercasing.
   - A row that fails validation keeps its `value_raw` and is shown as
     "распознано приблизительно".
-- The UI always shows the original image next to the recognised text, with a
-  copy button per contact. Recognised text is marked as automatic ("распознано
-  автоматически"), because a single wrong digit is possible.
+- The vacancy page shows the original image next to the recognised text, and
+  every contact has a copy button. Recognised text is marked as automatic
+  ("распознано автоматически"), because a single wrong digit is possible.
 
 ## 11. Screens
 
 ### 11.1 List — `/`
 
-Header: title, total count, last sync time, "Обновить" button, progress bar and a
-status line while a sync runs (`Собираем: 7 из 19 страниц`).
+Header: title, total count, «Обновить» button, the «Обновлять автоматически»
+switch, a progress bar and a status line while a sync runs (`Собираем: 7 из 19
+страниц`), and the last-run line with the details behind it.
 
 Tabs with counters, in this order:
 
@@ -459,23 +480,37 @@ nothing rather than an empty block.
 
 - Exact file layout inside `app/`, component split, and whether to use server
   components with server actions or a small REST surface — the design only
-  requires that marks are saved without a full page reload.
+  requires that marks are saved without a full page reload. **Decided in
+  Phases 5–8:** server components render both pages, the client islands live in
+  `app/_components/`, and the browser talks to four route handlers under
+  `app/api/` (`state`, `sync`, `sync/status`, `settings`); every successful
+  command calls `router.refresh()` instead of reloading the page.
 - Styling approach (plain CSS modules or Tailwind) and the visual details.
+  **Decided in Phase 5:** plain CSS in `app/globals.css`, no component library.
 - Whether to initialise a git repository in `W:\pets\bobrby-vacancies`
-  (recommended: yes, with `data/` and `node_modules/` ignored).
+  (recommended: yes, with `data/` and `node_modules/` ignored). **Decided in
+  Phase 1:** yes, commits go to `main` directly; the database, logs, the OCR
+  weights and `docs/superpowers/` are ignored.
 - `sharp` vs `jimp`, and how the Tesseract English model is shipped
   (`@tesseract.js-data/eng` package or a `langPath` pointing to a local file).
   **Decided in Phase 4:** `sharp`, and the `@tesseract.js-data/eng` package
   (`langPath` points into `node_modules`). The preprocessing recipe was measured
-  rather than assumed: x4 nearest-neighbour upscale, greyscale, normalise,
-  median filter, no threshold, `4.0.0_best_int` model, single-line segmentation
-  — 10 of 10 reference images read exactly and every live contact validated
+  rather than assumed: median filter, x4 nearest-neighbour upscale, greyscale,
+  normalise, no threshold, `4.0.0_best_int` model, single-line segmentation —
+  10 of 10 reference images read exactly and every live contact validated
   (see `docs/architecture/sync-pipeline.md`).
-- Migration strategy for the schema: one `schema.sql` applied on boot with
-  `CREATE TABLE IF NOT EXISTS` is enough for this project.
+- Migration strategy for the schema: one SQL file applied on boot with
+  `CREATE TABLE IF NOT EXISTS` is enough for this project. **Decided in
+  Phase 2:** the DDL lives in `lib/schema.ts`, is applied on every database
+  open with `CREATE TABLE IF NOT EXISTS`, and no migration tool was added.
 - Tests: the plan must cover at least the parser against the two saved pages,
   the date inference, phone/e-mail validation, the "partial sync archives
-  nothing" rule and the "re-sync keeps owner marks" rule.
+  nothing" rule and the "re-sync keeps owner marks" rule. **Decided across
+  Phases 1–8:** `vitest`; `tests/parse-listing-page.test.ts` and
+  `tests/parse-card.test.ts` cover the fixtures, `tests/published-date.test.ts`
+  the year rule, `tests/ocr-validate.test.ts` the contact checks,
+  `tests/sync.test.ts` the partial-run rule, `tests/repository.test.ts` the
+  surviving marks, and the screen and route tests complete the set.
 
 ## 14. Risks
 
