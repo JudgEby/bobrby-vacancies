@@ -1,6 +1,7 @@
 import { getDatabase } from "@/lib/db";
 import { buildListPage, tabHref } from "@/lib/list-page";
 
+import { SearchBox } from "./_components/search-box";
 import { UndoPanel } from "./_components/undo-panel";
 import { VacancyFeed } from "./_components/vacancy-feed";
 
@@ -18,12 +19,15 @@ export default async function HomePage({
   const params = await searchParams;
   const now = new Date();
   const db = getDatabase();
-  const page = buildListPage(db, params.tab, now, params.shown);
+  const page = buildListPage(db, params.tab, now, params.shown, params.q);
 
   return (
     <main className="shell">
       {/* The name is a link in the sidebar; the page itself must still open with a heading. */}
       <h1 className="sr-only">Вакансии Бобруйска</h1>
+
+      <SearchBox initialQuery={page.query ?? ""} tab={page.tab} />
+
       <nav className="tabs" aria-label="Вкладки">
         {page.tabs.map((tab) => {
           const active = tab.tab === page.tab;
@@ -31,7 +35,7 @@ export default async function HomePage({
             <a
               key={tab.tab}
               className={active ? "tab is-active" : "tab"}
-              href={tabHref(tab.tab)}
+              href={tabHref(tab.tab, page.query)}
               aria-current={active ? "page" : undefined}
             >
               {tab.label}
@@ -41,23 +45,46 @@ export default async function HomePage({
         })}
       </nav>
 
+      {page.query === null || page.vacancies.length === 0 ? null : (
+        <p className="search-result">
+          Найдено {page.matchCount} по запросу «{page.query}» ·{" "}
+          <a className="search-clear" href={tabHref(page.tab)}>
+            Сбросить
+          </a>
+        </p>
+      )}
+
       {page.recentActions.length === 0 ? null : (
         <UndoPanel chips={page.recentActions} now={now} />
       )}
 
       {page.vacancies.length === 0 ? (
         <div className="empty">
-          <h2>Здесь пока пусто</h2>
-          <p>
-            Вакансий в этой вкладке нет. Если база ещё не наполнялась, первый сбор
-            начнётся сам — за прогрессом следите в блоке сбора. Если не начался,
-            нажмите «Обновить».
-          </p>
+          {page.query === null ? (
+            <>
+              <h2>Здесь пока пусто</h2>
+              <p>
+                Вакансий в этой вкладке нет. Если база ещё не наполнялась, первый сбор
+                начнётся сам — за прогрессом следите в блоке сбора. Если не начался,
+                нажмите «Обновить».
+              </p>
+            </>
+          ) : (
+            <>
+              <h2>По запросу «{page.query}» ничего не нашлось</h2>
+              <p>В этой вкладке нет вакансий с таким словом.</p>
+              {page.tab === "all" ? null : (
+                <p>
+                  <a href={tabHref("all", page.query)}>Поискать во вкладке «Все»</a>
+                </p>
+              )}
+            </>
+          )}
         </div>
       ) : (
         <VacancyFeed
           initialItems={page.vacancies}
-          initialTotal={page.tabCount}
+          initialTotal={page.matchCount ?? page.tabCount}
           tab={page.tab}
           now={now}
         />

@@ -1,0 +1,36 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
+
+import { SearchBox } from "../app/_components/search-box";
+import type { VacancyTab } from "../lib/repository";
+
+function render(initialQuery = "", tab: VacancyTab = "unmarked"): string {
+  return renderToStaticMarkup(<SearchBox initialQuery={initialQuery} tab={tab} />);
+}
+
+describe("SearchBox", () => {
+  it("renders a named search field with the current query", () => {
+    const html = render("грузчик");
+    expect(html).toMatch(/<input[^>]*type="search"/);
+    expect(html).toMatch(/name="q"/);
+    expect(html).toMatch(/value="грузчик"/);
+    expect(html).toContain('aria-label="Поиск по вакансиям"');
+  });
+
+  it("carries the open tab in a hidden field", () => {
+    expect(render("", "responded")).toMatch(/name="tab"[^>]*value="responded"/);
+  });
+
+  it("omits the hidden tab on the default tab", () => {
+    expect(render("", "unmarked")).not.toContain('name="tab"');
+  });
+
+  it("works without JavaScript as a plain GET form", () => {
+    const html = render();
+    expect(html).toMatch(/<form[^>]*action="\/"/);
+    expect(html).toMatch(/<form[^>]*method="get"/);
+    expect(html).toContain('role="search"');
+  });
+});

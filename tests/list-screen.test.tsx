@@ -8,6 +8,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }))
 
 import HomePage from "../app/page";
 import { closeDatabase, getDatabase } from "../lib/db";
+import { upsertVacancy } from "../lib/repository";
+import { makeCard } from "./helpers/card";
 
 let dir: string;
 
@@ -31,5 +33,40 @@ describe("HomePage", () => {
 
     expect(html).toMatch(/<h1[^>]*class="sr-only"[^>]*>Вакансии Бобруйска<\/h1>/);
     expect(html).toContain("Здесь пока пусто");
+  });
+});
+
+describe("HomePage search", () => {
+  function render(params: Record<string, string>): Promise<string> {
+    return HomePage({ searchParams: Promise.resolve(params) }).then((tree) =>
+      renderToStaticMarkup(tree),
+    );
+  }
+
+  it("shows the search field above the tabs", async () => {
+    const html = await render({});
+    expect(html).toContain('class="search-bar"');
+    expect(html.indexOf('class="search-bar"')).toBeLessThan(html.indexOf('class="tabs"'));
+  });
+
+  it("prints how many were found and offers «Сбросить»", async () => {
+    const db = getDatabase();
+    upsertVacancy(db, makeCard({ externalId: "15_1", title: "Грузчик на склад" }));
+    upsertVacancy(db, makeCard({ externalId: "15_2", title: "Грузчик-мебельщик" }));
+    upsertVacancy(db, makeCard({ externalId: "15_3", title: "Продавец" }));
+
+    const html = await render({ q: "грузчик" });
+    expect(html).toContain("Найдено 2");
+    expect(html).toContain("Сбросить");
+  });
+
+  it("points an empty search at «Все»", async () => {
+    const db = getDatabase();
+    upsertVacancy(db, makeCard({ externalId: "15_1", title: "Грузчик на склад" }));
+
+    const html = await render({ q: "сварщик" });
+    expect(html).toContain("ничего не нашлось");
+    expect(html).toContain("Поискать во вкладке");
+    expect(html).toContain("tab=all");
   });
 });

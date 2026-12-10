@@ -406,6 +406,37 @@ h1 {
 
 
 
+/* Search: a plain GET form, so Enter works even without JavaScript. */
+.search-bar {
+  margin: 0 0 0.75rem;
+}
+
+.search-input {
+  width: 100%;
+  max-width: 28rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+
+.search-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.search-result {
+  margin: 0 0 1rem;
+  color: var(--muted, var(--ink));
+  font-size: 0.95rem;
+}
+
+.search-clear {
+  color: var(--accent);
+}
+
 /* Tabs: plain links, so the whole list works without JavaScript. */
 .tabs {
   display: flex;
