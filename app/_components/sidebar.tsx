@@ -1,0 +1,90 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { pluralVacancies } from "@/lib/format";
+import type { SyncStatus } from "@/lib/sync-control";
+
+import { SyncPanel } from "./sync-panel";
+import { TextSizeControl } from "./text-size-control";
+
+export interface SidebarProps {
+  /** The live list count, the number the old header printed. */
+  total: number;
+  /** The crawl block: the button, the progress bar and the last-run report. */
+  sync: SyncStatus;
+  /** The saved text size, so the settings view opens on the current one. */
+  textScalePercent: number;
+  /** The server's clock, so a relative time renders the same on both sides. */
+  serverNow: string;
+}
+
+/**
+ * The frame column: who this app is, what state the base is in, and the way to
+ * the settings.
+ *
+ * Both views stay mounted and only one is visible, so the crawl panel keeps
+ * polling while the settings are open and the list is refreshed when a run
+ * ends, whichever view the owner is looking at. Focus follows the switch: a
+ * press that hides the pressed button would otherwise drop the keyboard user
+ * back to the top of the page.
+ */
+export function Sidebar({ total, sync, textScalePercent, serverNow }: SidebarProps) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  /** The switch on the first render is the initial state, not a move. */
+  const moved = useRef(false);
+
+  useEffect(() => {
+    if (!moved.current) {
+      moved.current = true;
+      return;
+    }
+    const target = settingsOpen ? backButton.current : settingsButton.current;
+    target?.focus();
+  }, [settingsOpen]);
+
+  return (
+    <aside className="sidebar" aria-label="Вакансии Бобруйска">
+      <a className="sidebar-brand" href="/">
+        <span className="sidebar-title">Вакансии Бобруйска</span>
+        <span className="sidebar-sub">
+          локальный трекер · {pluralVacancies(total)} в базе
+        </span>
+      </a>
+
+      <div className="sidebar-view sidebar-main" hidden={settingsOpen}>
+        <SyncPanel
+          autoSyncEnabled={sync.autoSyncEnabled}
+          autoSyncDue={sync.autoSyncDue}
+          currentRun={sync.current}
+          lastRun={sync.last}
+          serverNow={serverNow}
+        />
+        <button
+          ref={settingsButton}
+          type="button"
+          className="sidebar-settings"
+          aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen(true)}
+        >
+          Настройки
+        </button>
+      </div>
+
+      <div className="sidebar-view sidebar-settings-view" hidden={!settingsOpen}>
+        <button
+          ref={backButton}
+          type="button"
+          className="sidebar-back"
+          onClick={() => setSettingsOpen(false)}
+        >
+          ← Назад
+        </button>
+        <h2 className="sidebar-heading">Настройки</h2>
+        <TextSizeControl initialPercent={textScalePercent} />
+      </div>
+    </aside>
+  );
+}

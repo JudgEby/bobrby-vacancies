@@ -51,8 +51,8 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (card, feed, detail, actions, copy, sync, text-size, undo), `globals.css`, `icon.svg` (icon), `api/` (list, state, undo, sync, settings) |
-| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, images), `sync-runs.ts` (runs, lock), `sync.ts` (the crawl), `ocr.ts` (recognition, cache), `ocr-validate.ts` (checks), `list-page.ts` (list screen data), `list-paging.ts` (paging), `tab-membership.ts` (which tab keeps a card), `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts` (detail data), `format.ts` (dates), `settings.ts` (preferences), `text-scale.ts` (text size), `sync-control.ts`, `sync-poll.ts` (polling), `sync-summary.ts` (last run) |
+| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, card, feed, detail, actions, copy, sync, text-size, undo), `globals.css`, `icon.svg` (icon), `api/` (list, state, undo, sync, settings) |
+| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts`, `repository.ts` (vacancies, marks, images), `sync-runs.ts` (runs, lock), `sync.ts` (the crawl), `ocr.ts` (recognition, cache), `ocr-validate.ts` (checks), `list-page.ts`, `list-paging.ts` (paging), `tab-membership.ts` (which tab keeps a card), `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts` (frame data), `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
@@ -83,10 +83,9 @@ committed.
 
 ## Gotchas
 
-- **`examples/` holds the owner's browser saves** — both are page 2, with
-  absolute links and `inited` classes. Leave them alone; the parser is tested
-  against the frozen live copies in `tests/fixtures/` (live HTML has relative
-  links and no `inited`).
+- **`examples/` holds the owner's browser saves** — leave them alone; the parser
+  is tested against the frozen live copies in `tests/fixtures/`, which differ
+  from those saves (relative links, no `inited`).
 - **Contact images use `src="data: image/png;base64,..."` with a space after
   `data:`.** A selector `[src^="data:image/png"]` silently matches nothing.
 - **Page 1 holds 49 cards, later pages 50:** page 1's first slot is a promo
@@ -98,9 +97,9 @@ committed.
   `a.obn__item_topsw_title`. `parser.md` §Fields lists every selector and trap.
 - **The site hides contacts on purpose.** OCR is best-effort; every recognised
   contact is shown next to its image and labelled automatic.
-- **The OCR model ships in `node_modules`** (`@tesseract.js-data/eng`), not in
-  `data/tessdata/`: after `npm install` recognition needs no network. The
-  recipe is in `sync-pipeline.md` §Contact recognition.
+- **The OCR model ships in `node_modules`** (`@tesseract.js-data/eng`): after
+  `npm install` recognition needs no network. Recipe: `sync-pipeline.md`
+  §Contact recognition.
 - **`robots.txt`** disallows the site's keyword search and some service filters;
   listing pagination is allowed. Keep one request at a time, 1.2 s apart.
 - `data/` is git-ignored: never commit the database, a WAL file or OCR weights.
@@ -111,11 +110,12 @@ committed.
 |---|---|---|---|
 | parse a card field, or the site markup changed | `overview.md` §3, `parser.md` | `lib/parser.ts`, `tests/fixtures/` | `npm test`, then `npm run typecheck` |
 | change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `lib/sync.ts` (`runSync`), `lib/sync-runs.ts`, `lib/repository.ts` (`archiveMissing`), `scripts/sync.ts` | `npm test` (`tests/sync.test.ts`, sync-runs and archival tests) |
-| change the sync button, the progress bar or the auto-refresh rule | `sync-pipeline.md` (§Automatic refresh) | `lib/sync-control.ts`, `lib/sync-poll.ts`, `lib/sync-summary.ts`, `app/api/sync/`, `app/_components/sync-panel.tsx` | `npm test` (sync-control, sync-poll, sync-routes, sync-summary, sync-panel), `npm run build` |
-| change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `lib/ocr.ts` (`runOcrPass`, `createEngine`), `lib/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (`tests/ocr-samples.test.ts`, `tests/ocr-pass.test.ts`, `tests/ocr-validate.test.ts`), `npm run typecheck` |
+| change the sync button, the progress bar or the auto-refresh rule | `sync-pipeline.md` (§Automatic refresh) | `lib/sync-control.ts`, `lib/sync-poll.ts`, `lib/sync-summary.ts`, `app/api/sync/` | `npm test` (the sync tests), `npm run build` |
+| change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `lib/ocr.ts` (`runOcrPass`, `createEngine`), `lib/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (the OCR tests), `npm run typecheck` |
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` | `npm test` (vacancy-tabs tests) |
 | change a tab, a card, the screen or the endless scroll | `ui-and-api.md` (List) | `app/page.tsx`, `app/_components/`, `lib/list-page.ts`, `lib/list-paging.ts`, `lib/tab-membership.ts`, `app/api/list/route.ts` | `npm test` (list-page, list-paging, list-route, vacancy-feed), `npm run build`, check in the browser |
+| change the frame, the sidebar or its settings view | `ui-and-api.md` (Frame and sidebar) | `app/layout.tsx`, `app/_components/sidebar.tsx`, `lib/sidebar.ts`, `app/globals.css` | `npm test` (sidebar, sidebar-view, root-layout), `npm run build`, check in the browser |
 | change the detail page or its contact images | `ui-and-api.md` (Detail), `data-model.md` (`contact_images`) | `app/vacancy/[id]/page.tsx`, `lib/detail-page.ts`, `app/_components/vacancy-detail.tsx` | `npm test` (detail-page, vacancy-detail, contact-images), `npm run build`, `/vacancy/<id>` and a bad id in the browser |
 | change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `lib/state.ts`, `lib/action-log.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, undo tests), `npm run build` |
 | add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | the route rejects a bad body with 400, `npm test` (state-route), `npm run typecheck` |

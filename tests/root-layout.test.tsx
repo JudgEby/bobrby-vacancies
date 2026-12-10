@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 import RootLayout from "../app/layout";
 import { closeDatabase, getDatabase } from "../lib/db";
@@ -42,5 +44,15 @@ describe("RootLayout", () => {
   it("ignores a stored value the slider could not have written", () => {
     setSetting(db, "text-scale-percent", "107");
     expect(renderShell()).toContain("--text-scale:1");
+  });
+
+  it("wraps every page in the frame with the sidebar next to it", () => {
+    const html = renderShell();
+
+    expect(html).toContain('class="frame"');
+    expect(html).toContain('class="sidebar"');
+    expect(html).toContain("Вакансии Бобруйска");
+    expect(html).toContain("локальный трекер · 0 вакансий в базе");
+    expect(html).toContain("Настройки");
   });
 });

@@ -1,14 +1,16 @@
 # UI and API
 
-Covers: `app/` (layouts, pages, components, route handlers), `lib/state.ts` (the
-state commands behind `/api/state`) and the routes the browser calls.
-Read when: adding a screen, changing a tab, changing what a card shows, changing
-a mark, the note or employer hiding, or wiring a new request between the page and
-the database.
+Covers: `app/` (layouts, pages, components, route handlers), `lib/sidebar.ts` (the
+frame's column data), `lib/state.ts` (the state commands behind `/api/state`) and
+the routes the browser calls.
+Read when: adding a screen, changing the frame or the sidebar, changing a tab,
+changing what a card shows, changing a mark, the note or employer hiding, or
+wiring a new request between the page and the database.
 
 Status: the **list screen is implemented** (Phase 5) with **marks, notes and
-employer hiding** (Phase 6), the **detail page** (Phase 7) and the **sync route,
-progress bar and automatic refresh** (Phase 8).
+employer hiding** (Phase 6), the **detail page** (Phase 7), the **sync route,
+progress bar and automatic refresh** (Phase 8) and the **shared frame with the
+sidebar and its settings view**.
 
 ## Screens
 
@@ -21,6 +23,29 @@ two tabs apart. Next.js reads the `icon` file convention from `app/` and emits
 `<link rel="icon" type="image/svg+xml">` itself, so `app/layout.tsx` carries no
 icon metadata; a colour change is one hex value in that file.
 
+### Frame and sidebar
+
+`RootLayout` in `app/layout.tsx` draws the frame every screen shares: `.frame`
+is a two-column grid, and `Sidebar` (`app/_components/sidebar.tsx`) is the left
+column — the name «Вакансии Бобруйска», «локальный трекер · N вакансий в базе»,
+the sync panel and the «Настройки» button. The name is a link home rather than
+the page's `h1`: the vacancy page already has one.
+
+`buildSidebar` in `lib/sidebar.ts` reads what the column shows once per request:
+`total` is `countVacancies("all")` (archived and hidden excluded, the number the
+old header printed), `sync` is `buildSyncStatus`, `textScalePercent` is the
+saved slider value. The column is `position: sticky`, so it holds while the list
+scrolls and scrolls inside itself when the crawl report is long; below `60rem`
+of width it stacks above the page, back in the shape of the old header with the
+heavy rule under it.
+
+«Настройки» swaps the column's main view for the settings view — «← Назад», a
+heading and `TextSizeControl` — without touching the address. Both views stay
+mounted and the inactive one carries `hidden`, so the sync panel keeps polling
+and refreshes the list while the settings are open. Focus moves to «Назад» on
+opening and back to «Настройки» on return. Because the frame is shared, an
+automatic crawl may start on any screen, not only the list.
+
 ### List — `/`
 
 `HomePage` in `app/page.tsx` is a server component with
@@ -28,14 +53,15 @@ icon metadata; a colour change is one hex value in that file.
 the page reads SQLite on every request instead of serving a cached copy.
 Everything it prints comes from `buildListPage` in `lib/list-page.ts`, which
 takes the query string (`?tab=`, `?shown=`) and `now` and returns the tab, the
-six counters, the header state and the rows of the depth it renders. One render
+six counters, the sync state and the rows of the depth it renders. One render
 carries one page of cards — 60 by default, more when the address asks for a
 deeper slice, never more than the tab holds — because rendering every row of
 «Все» meant 5.25 MB of HTML for 910 cards and a browser that could not answer a
 scroll.
 
-Header: «Вакансии Бобруйска», `pluralVacancies(total)`, and the `SyncPanel`
-island (`app/_components/sync-panel.tsx`) with four parts:
+The page starts with the tab bar: the name, the count and the crawl block moved
+to the frame's sidebar. The `SyncPanel` island
+(`app/_components/sync-panel.tsx`) has four parts:
 
 - «Обновить» (it reads «Повторить» after a failed run, «Обновляю…» while a press
   is in flight), disabled while a crawl is shown;
@@ -48,11 +74,11 @@ island (`app/_components/sync-panel.tsx`) with four parts:
 - the last-run line from `describeLastRun`, a `<details>` with
   `describeRunDetails` behind it, and the error text of a failed run.
 
-Under the count sits `TextSizeControl` (`app/_components/text-size-control.tsx`),
-the «Размер текста» slider: a small «а», the track, a large «А» and the saved
-percent. It is the same island on the vacancy page, in a `.detail-text-size` row
-above the article. Every font size in `globals.css` is in `rem`, so the slider
-moves one root multiplier — `html { font-size: calc(100% * var(--text-scale, 1)) }` —
+`TextSizeControl` (`app/_components/text-size-control.tsx`) in the settings view
+is the «Размер текста» slider: a small «а», the track, a large «А» and the saved
+percent. It is the only place the size is changed, on every screen. Every font
+size in `globals.css` is in `rem`, so the slider moves one root multiplier —
+`html { font-size: calc(100% * var(--text-scale, 1)) }` —
 and the whole page follows, the way browser zoom would, but saved. `RootLayout`
 reads the saved percent itself, so the first byte of HTML is already the right
 size. Dragging changes only the number under the thumb: growing the page
@@ -77,7 +103,7 @@ the whole list works without JavaScript.
 The tab named by the query string is resolved by `resolveTab`: a missing,
 empty, repeated or unknown value lands on «Без метки» (`DEFAULT_TAB`). Counters
 use `countVacancies`, which shares the `WHERE` of `listVacancies`, so a counter
-can never disagree with the list behind it. The header's «N вакансий в базе» is
+can never disagree with the list behind it. The sidebar's «N вакансий в базе» is
 the «Все» count, never the default tab's, so marking vacancies does not shrink
 it.
 
@@ -213,7 +239,8 @@ builder returns `null`, so a hand-typed or stale address lands on
 Each contact comes back as `DetailPageContact` — the `VacancyContactRow` plus
 `imageUrl`, a `data:` URL or `null` when the bytes were never stored.
 
-`VacancyDetail` in `app/_components/vacancy-detail.tsx` renders it: «← ко всем
+`VacancyDetail` in `app/_components/vacancy-detail.tsx` renders it, inside the
+shared frame under the sidebar; the vacancy title is the page's `h1`: «← ко всем
 вакансиям», the badges and the mark, the title (link to the site), the company
 (link to the company page) · city, the publication date · contact name, the
 salary, the contacts block, the whole description and the actions.

@@ -53,21 +53,163 @@ code {
   border-radius: 4px;
 }
 
-.shell {
-  max-width: 72rem;
+/*
+ * The frame: the sidebar on the left, the page on the right, on every screen.
+ * The column is sticky and scrolls on its own, so a long crawl report never
+ * pushes the page away and the settings stay reachable while the list scrolls.
+ */
+.frame {
+  display: grid;
+  grid-template-columns: 19rem minmax(0, 1fr);
+  gap: 2rem;
+  max-width: 88rem;
   margin: 0 auto;
-  padding: 2.5rem 1.5rem 4rem;
+  padding: 2rem 1.5rem 4rem;
 }
 
-/* Header: the title, the count, and the stamp of when the data was checked. */
-.page-head {
+.frame-main {
+  min-width: 0;
+}
+
+/* The page no longer owns the page margins: the frame does. */
+.shell {
+  margin: 0;
+  padding: 0;
+}
+
+.sidebar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-bottom: 1.25rem;
-  border-bottom: 2px solid var(--ink);
+  flex-direction: column;
+  gap: 1.25rem;
+  align-self: start;
+  position: sticky;
+  top: 2rem;
+  min-height: calc(100vh - 4rem);
+  max-height: calc(100vh - 4rem);
+  overflow-y: auto;
+  padding-right: 1.5rem;
+  border-right: 1px solid var(--line);
+}
+
+.sidebar-brand {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.sidebar-title {
+  display: block;
+  font-family: var(--display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.sidebar-brand:hover .sidebar-title {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.sidebar-sub {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/*
+ * Both views stay mounted and one is hidden: the crawl panel keeps polling
+ * while the settings are open, so the list is fresh on return.
+ */
+.sidebar-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.sidebar-view[hidden] {
+  display: none;
+}
+
+.sidebar-main {
+  flex: 1;
+}
+
+/* The crawl block is narrower than the header was: never push the column out. */
+.sidebar .sync-panel {
+  min-width: 0;
+  max-width: none;
+}
+
+.sidebar .text-size {
+  margin-top: 0;
+}
+
+.sidebar .text-size-label {
+  flex-basis: 100%;
+}
+
+.sidebar-settings {
+  margin-top: auto;
+  padding: 0.9rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-settings:hover {
+  color: var(--accent);
+}
+
+.sidebar-back {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.sidebar-back:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sidebar-heading {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+/*
+ * Narrow screen: the column stacks above the page and returns to the shape of
+ * the old header, with the same heavy rule under it.
+ */
+@media (max-width: 60rem) {
+  .frame {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 1.25rem;
+  }
+
+  .sidebar {
+    position: static;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+    padding-bottom: 1.25rem;
+    border-right: 0;
+    border-bottom: 2px solid var(--ink);
+  }
 }
 
 h1 {
@@ -76,12 +218,6 @@ h1 {
   font-weight: 600;
   letter-spacing: -0.01em;
   margin: 0;
-}
-
-.page-sub {
-  margin: 0.25rem 0 0;
-  color: var(--muted);
-  font-size: 0.95rem;
 }
 
 /* Text size: a small and a large «а» around the track, the saved percent after it. */
@@ -126,11 +262,6 @@ h1 {
   flex-basis: 100%;
   margin: 0.15rem 0 0;
   color: var(--warn);
-}
-
-/* On the vacancy page the row sits above the article, right under «назад». */
-.detail-text-size {
-  margin-bottom: 0.75rem;
 }
 
 /* Sync panel: the button, the switch, the progress bar and the last-run report. */
@@ -283,7 +414,7 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  margin: 1.25rem 0 1.5rem;
+  margin: 0 0 1.5rem;
   border-bottom: 1px solid var(--line);
   padding-bottom: 0.6rem;
 }
