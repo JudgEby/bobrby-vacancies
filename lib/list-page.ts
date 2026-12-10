@@ -9,6 +9,7 @@ import {
 import { readRecentActions, type ActionChip } from "./action-log";
 import { UNDO_CHIPS_EXPANDED } from "./undo-strip";
 import { resolveShown } from "./list-paging";
+import { parseSearchQuery, searchHref } from "./search";
 import { buildSyncStatus, type SyncStatus } from "./sync-control";
 
 /** The order the tabs appear in, straight from the design's tab table. */
@@ -38,9 +39,12 @@ export const TAB_LABEL: Record<VacancyTab, string> = {
   hidden: "Скрытые",
 };
 
-/** The address of one tab; the default tab needs no parameter at all. */
-export function tabHref(tab: VacancyTab): string {
-  return tab === DEFAULT_TAB ? "/" : `/?tab=${tab}`;
+/**
+ * The address of one tab; the default tab needs no parameter at all. A search
+ * word travels with it, so switching tabs keeps the search alive.
+ */
+export function tabHref(tab: VacancyTab, query: string | null = null): string {
+  return searchHref(tab, query);
 }
 
 /** One tab with its counter, as the tab bar renders it. */
@@ -63,6 +67,10 @@ export interface ListPageState {
   total: number;
   /** The current tab's own count; `total` is the «Все» count and differs on every other tab. */
   tabCount: number;
+  /** The word the owner is searching for, or null when the tab is whole. */
+  query: string | null;
+  /** How many rows of the current tab match `query`; null when nothing is searched. */
+  matchCount: number | null;
   /** Finish time of the newest `ok` or `partial` run; null before the first one. */
   lastCompletedAt: string | null;
   /** The crawl in progress, the last run and the automatic-refresh switch. */
@@ -92,8 +100,12 @@ export function buildListPage(
   rawTab: string | string[] | undefined,
   now: Date = new Date(),
   rawShown?: string | string[],
+  rawQuery?: string | string[],
 ): ListPageState {
   const tab = resolveTab(rawTab);
+  const query = parseSearchQuery(rawQuery);
+  // A search changes what the list holds, not what the tabs hold: the counters
+  // keep their tab sizes, and «Найдено N» is the separate number.
   const tabs = TAB_ORDER.map((name) => ({
     tab: name,
     label: TAB_LABEL[name],
@@ -101,18 +113,21 @@ export function buildListPage(
   }));
 
   const tabCount = tabs.find((entry) => entry.tab === tab)!.count;
-  const shown = resolveShown(rawShown, tabCount);
+  const matchCount = query === null ? null : countVacancies(db, tab, now, query);
+  const shown = resolveShown(rawShown, matchCount ?? tabCount);
 
   const sync = buildSyncStatus(db, now);
 
   return {
     tab,
     tabs,
+    query,
+    matchCount,
     recentActions: readRecentActions(db, UNDO_CHIPS_EXPANDED),
     total: tabs.find((entry) => entry.tab === "all")!.count,
     tabCount,
     lastCompletedAt: sync.lastCompleted?.finishedAt ?? null,
     sync,
-    vacancies: listVacancies(db, tab, now, { limit: shown, offset: 0 }),
+    vacancies: listVacancies(db, tab, now, { limit: shown, offset: 0, search: query }),
   };
 }

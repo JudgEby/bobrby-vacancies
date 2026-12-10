@@ -115,3 +115,41 @@ describe("GET /api/list", () => {
     }
   });
 });
+
+describe("GET /api/list with a search", () => {
+  it("filters one window by q and reports the number of matches", async () => {
+    const answer = (await (await get("?tab=all&q=%D0%9F%D0%B5%D1%80%D0%B2%D0%B0%D1%8F")).json()) as {
+      items: { title: string }[];
+      total: number;
+    };
+    expect(answer.items.map((row) => row.title)).toEqual(["Первая"]);
+    expect(answer.total).toBe(1);
+  });
+
+  it("returns an empty window when nothing matches", async () => {
+    const answer = (await (await get("?tab=all&q=%D1%81%D0%B2%D0%B0%D1%80%D1%89%D0%B8%D0%BA")).json()) as {
+      items: unknown[];
+      total: number;
+    };
+    expect(answer).toEqual({ items: [], total: 0 });
+  });
+
+  it("keeps the tab predicate during a search", async () => {
+    const first = db.prepare("SELECT id FROM vacancies WHERE external_id = ?").get("15_1") as {
+      id: number;
+    };
+    setVacancyState(db, first.id, { status: "favorite" });
+
+    const unmarked = (await (await get("?q=%D0%9F%D0%B5%D1%80%D0%B2%D0%B0%D1%8F")).json()) as {
+      items: unknown[];
+      total: number;
+    };
+    expect(unmarked).toEqual({ items: [], total: 0 });
+
+    const all = (await (await get("?tab=all&q=%D0%9F%D0%B5%D1%80%D0%B2%D0%B0%D1%8F")).json()) as {
+      items: unknown[];
+      total: number;
+    };
+    expect(all.total).toBe(1);
+  });
+});

@@ -256,3 +256,49 @@ describe("buildListPage and the undo strip", () => {
     expect(buildListPage(db, "all", NOW).recentActions).toEqual([]);
   });
 });
+
+describe("search in the list page", () => {
+  it("carries the query into every tab link", () => {
+    expect(tabHref("all", "грузчик")).toContain("tab=all");
+    expect(tabHref("all", "грузчик")).toContain("q=");
+    expect(tabHref("all")).toBe("/?tab=all");
+  });
+
+  it("reports the query and how many rows match in the tab", () => {
+    const page = buildListPage(db, "all", NOW, undefined, "Вакансия 1");
+    expect(page.query).toBe("Вакансия 1");
+    expect(page.matchCount).toBe(1);
+    expect(page.tabCount).toBe(4);
+    expect(page.vacancies.map((row) => row.title)).toEqual(["Вакансия 1"]);
+  });
+
+  it("stays inside the tab the address names", () => {
+    expect(buildListPage(db, "unmarked", NOW, undefined, "Вакансия 4").matchCount).toBe(0);
+    expect(buildListPage(db, "responded", NOW, undefined, "Вакансия 4").matchCount).toBe(1);
+  });
+
+  it("pages a search: a huge ?shown is clamped to the match count", () => {
+    const big = createTestDatabase();
+    try {
+      for (let i = 0; i < 70; i += 1) {
+        upsertVacancy(
+          big.db,
+          makeCard({ externalId: `15_${100 + i}`, title: `Вакансия ${i}` }),
+          NOW,
+        );
+      }
+      const page = buildListPage(big.db, "all", NOW, "9999", "Вакансия");
+      expect(page.matchCount).toBe(70);
+      expect(page.vacancies).toHaveLength(70);
+    } finally {
+      big.close();
+    }
+  });
+
+  it("ignores a blank query", () => {
+    const page = buildListPage(db, "all", NOW, undefined, "   ");
+    expect(page.query).toBeNull();
+    expect(page.matchCount).toBeNull();
+    expect(page.vacancies).toHaveLength(4);
+  });
+});

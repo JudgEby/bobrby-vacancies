@@ -2,6 +2,7 @@ import { getDatabase } from "@/lib/db";
 import { resolveTab } from "@/lib/list-page";
 import { parseLimit, parseOffset } from "@/lib/list-paging";
 import { countVacancies, listVacancies } from "@/lib/repository";
+import { parseSearchQuery } from "@/lib/search";
 
 /**
  * One page of the list for the endless scroll. The page itself renders the
@@ -23,11 +24,12 @@ export async function GET(request: Request): Promise<Response> {
 
   const db = getDatabase();
   const tab = resolveTab(params.get("tab") ?? undefined);
+  const search = parseSearchQuery(params.get("q") ?? undefined);
   const now = new Date();
   return Response.json(
     {
-      items: listVacancies(db, tab, now, { limit, offset }),
-      total: countVacancies(db, tab, now),
+      items: listVacancies(db, tab, now, { limit, offset, search }),
+      total: countVacancies(db, tab, now, search),
     },
     { headers: { "cache-control": "no-store" } },
   );
