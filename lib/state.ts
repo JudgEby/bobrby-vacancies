@@ -19,9 +19,16 @@ export const NOTE_MAX_LENGTH = 2000;
 /** One change the list screen asks for. The route turns a JSON body into this. */
 export type StateCommand =
   | { action: "status"; id: number; status: VacancyStatus }
+  | { action: "status-many"; ids: number[]; status: VacancyStatus }
   | { action: "note"; id: number; note: string | null }
   | { action: "hide-employer"; id: number }
   | { action: "unhide-employer"; unp: string };
+
+/**
+ * How many cards one bulk mark may carry. A number this large covers a whole
+ * tab; beyond it something is wrong with the caller, not with the owner.
+ */
+export const BULK_MAX_IDS = 1000;
 
 export type ParseStateResult =
   | { ok: true; command: StateCommand }
@@ -32,6 +39,7 @@ const STATUSES: VacancyStatus[] = ["none", "favorite", "responded", "hidden"];
 /** Exactly the keys each action takes: nothing extra, nothing missing. */
 const COMMAND_KEYS: Record<StateCommand["action"], string[]> = {
   status: ["action", "id", "status"],
+  "status-many": ["action", "ids", "status"],
   note: ["action", "id", "note"],
   "hide-employer": ["action", "id"],
   "unhide-employer": ["action", "unp"],
@@ -93,6 +101,26 @@ export function parseStateCommand(input: unknown): ParseStateResult {
       return { ok: false, error: "unp must be 9 digits" };
     }
     return { ok: true, command: { action: name, unp } };
+  }
+
+  if (name === "status-many") {
+    const ids = input.ids;
+    if (!Array.isArray(ids)) return { ok: false, error: "ids must be an array" };
+    if (ids.length === 0) return { ok: false, error: "ids must not be empty" };
+    if (ids.length > BULK_MAX_IDS) {
+      return { ok: false, error: `ids is longer than ${BULK_MAX_IDS} entries` };
+    }
+    for (const item of ids) {
+      if (typeof item !== "number" || !Number.isInteger(item) || item < 1) {
+        return { ok: false, error: "every id must be a positive integer" };
+      }
+    }
+    if (new Set(ids).size !== ids.length) return { ok: false, error: "ids must not repeat" };
+    if (!isVacancyStatus(input.status)) return { ok: false, error: "unknown status" };
+    return {
+      ok: true,
+      command: { action: name, ids: ids as number[], status: input.status },
+    };
   }
 
   const id = input.id;
@@ -187,6 +215,23 @@ export function applyStateCommand(
             { action: "status", vacancyId: command.id, prev: vacancy.status, next: command.status },
             now,
           );
+        }
+        return;
+      }
+      case "status-many": {
+        // Every card is read before anything is written, so an id that is not
+        // in the database leaves the whole batch unwritten.
+        const entries: { vacancyId: number; prev: VacancyStatus }[] = [];
+        for (const id of command.ids) {
+          const vacancy = vacancyFacts(db, id);
+          if (vacancy === null) throw new UnknownVacancyError(id);
+          if (vacancy.status !== command.status) entries.push({ vacancyId: id, prev: vacancy.status });
+        }
+        for (const id of command.ids) {
+          setVacancyState(db, id, { status: command.status }, now);
+        }
+        if (entries.length > 0) {
+          recordAction(db, { action: "status-batch", status: command.status, entries }, now);
         }
         return;
       }

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { UnknownVacancyError, upsertVacancy } from "../lib/repository";
 import {
+  BULK_MAX_IDS,
   MissingEmployerError,
   NOTE_MAX_LENGTH,
   applyStateCommand,
@@ -10,6 +11,7 @@ import {
   normaliseNote,
   parseStateCommand,
 } from "../lib/state";
+import { readRecentActions } from "../lib/action-log";
 import { makeCard } from "./helpers/card";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
@@ -94,6 +96,38 @@ describe("parseStateCommand", () => {
     expect(normaliseNote("")).toBeNull();
     expect(normaliseNote("x".repeat(NOTE_MAX_LENGTH))).toBe("x".repeat(NOTE_MAX_LENGTH));
   });
+
+  it("accepts a batch of ids", () => {
+    expect(parseStateCommand({ action: "status-many", ids: [3, 1], status: "favorite" })).toEqual({
+      ok: true,
+      command: { action: "status-many", ids: [3, 1], status: "favorite" },
+    });
+  });
+
+  it("rejects a batch that is empty, too large, repeated or not a list of ids", () => {
+    expect(parseStateCommand({ action: "status-many", ids: [], status: "favorite" }).ok).toBe(false);
+    const big = Array.from({ length: BULK_MAX_IDS + 1 }, (_, index) => index + 1);
+    expect(parseStateCommand({ action: "status-many", ids: big, status: "favorite" }).ok).toBe(false);
+    const widest = Array.from({ length: BULK_MAX_IDS }, (_, index) => index + 1);
+    expect(parseStateCommand({ action: "status-many", ids: widest, status: "favorite" }).ok).toBe(true);
+    expect(parseStateCommand({ action: "status-many", ids: [1, 1], status: "favorite" }).ok).toBe(
+      false,
+    );
+    expect(parseStateCommand({ action: "status-many", ids: [1, 0], status: "favorite" }).ok).toBe(
+      false,
+    );
+    expect(parseStateCommand({ action: "status-many", ids: [1, 1.5], status: "favorite" }).ok).toBe(
+      false,
+    );
+    expect(parseStateCommand({ action: "status-many", ids: "1,2", status: "favorite" }).ok).toBe(
+      false,
+    );
+    expect(parseStateCommand({ action: "status-many", ids: [1], status: "seen" }).ok).toBe(false);
+    expect(
+      parseStateCommand({ action: "status-many", ids: [1], status: "favorite", x: 1 }).ok,
+    ).toBe(false);
+    expect(parseStateCommand({ action: "status-many", ids: [1] }).ok).toBe(false);
+  });
 });
 
 describe("applyStateCommand", () => {
@@ -158,5 +192,39 @@ describe("applyStateCommand", () => {
     expect(employerRows()).toEqual({ c: 0 });
     applyStateCommand(db, { action: "unhide-employer", unp: "100000000" });
     expect(employerRows()).toEqual({ c: 0 });
+  });
+
+  function statusOf(vacancyId: number): string {
+    const row = db.prepare("SELECT status FROM vacancy_state WHERE vacancy_id = ?").get(vacancyId) as
+      | { status: string }
+      | undefined;
+    return row?.status ?? "none";
+  }
+
+  it("marks every card of a batch and leaves one chip", () => {
+    const second = upsertVacancy(db, makeCard({ externalId: "15_2" })).id;
+    const third = upsertVacancy(db, makeCard({ externalId: "15_3" })).id;
+
+    applyStateCommand(db, { action: "status-many", ids: [id, second, third], status: "favorite" });
+
+    expect(statusOf(id)).toBe("favorite");
+    expect(statusOf(second)).toBe("favorite");
+    expect(statusOf(third)).toBe("favorite");
+    expect(readRecentActions(db)).toHaveLength(1);
+  });
+
+  it("writes nothing when one id of the batch is unknown", () => {
+    expect(() =>
+      applyStateCommand(db, { action: "status-many", ids: [id, 999], status: "favorite" }),
+    ).toThrow(UnknownVacancyError);
+    expect(statusOf(id)).toBe("none");
+    expect(readRecentActions(db)).toHaveLength(0);
+  });
+
+  it("writes no chip when every card already carries the status", () => {
+    applyStateCommand(db, { action: "status", id, status: "hidden" });
+    applyStateCommand(db, { action: "status-many", ids: [id], status: "hidden" });
+    expect(readRecentActions(db)).toHaveLength(1);
+    expect(readRecentActions(db)[0].nextStatus).toBe("hidden");
   });
 });

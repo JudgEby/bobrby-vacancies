@@ -91,4 +91,22 @@ describe("POST /api/state", () => {
     expect((await post({ action: "hide-employer", id: bareId })).status).toBe(409);
     expect(employerRows()).toEqual({ c: 0 });
   });
+
+  it("marks a batch in one request", async () => {
+    const response = await post({ action: "status-many", ids: [id, bareId], status: "favorite" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(
+      getDatabase()
+        .prepare("SELECT COUNT(*) AS c FROM vacancy_state WHERE status = 'favorite'")
+        .get(),
+    ).toEqual({ c: 2 });
+  });
+
+  it("answers 404 and writes nothing when one id of a batch is unknown", async () => {
+    expect((await post({ action: "status-many", ids: [id, 9999], status: "favorite" })).status).toBe(
+      404,
+    );
+    expect(readState()).toBeUndefined();
+  });
 });
