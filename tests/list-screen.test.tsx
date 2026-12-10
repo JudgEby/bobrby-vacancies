@@ -58,6 +58,9 @@ describe("HomePage search", () => {
     const html = await render({ q: "грузчик" });
     expect(html).toContain("Найдено 2");
     expect(html).toContain("Сбросить");
+    // The line belongs right under the search field, above the tabs.
+    expect(html.indexOf('class="search-bar"')).toBeLessThan(html.indexOf('class="search-result"'));
+    expect(html.indexOf('class="search-result"')).toBeLessThan(html.indexOf('class="tabs"'));
   });
 
   it("points an empty search at «Все»", async () => {

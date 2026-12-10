@@ -404,7 +404,8 @@ Search field above the tabs: typing pauses 300 ms, then the list narrows to the
 vacancies of the open tab where the word appears in the title, the company, the
 contact name or the description (case-insensitive, `ё` as `е`, matches inside
 longer words). The address carries it as `?tab=…&q=…&shown=…`; the tab counters
-keep their sizes, «Найдено N по запросу «…» · Сбросить» sits above the cards,
+keep their sizes, «Найдено N по запросу «…» · Сбросить» sits right under the
+field,
 and an empty result offers «Поискать во вкладке „Все“». Switching tabs keeps the
 word; cards and their back link keep it too.
 

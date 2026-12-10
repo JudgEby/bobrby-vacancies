@@ -28,6 +28,15 @@ export default async function HomePage({
 
       <SearchBox initialQuery={page.query ?? ""} tab={page.tab} />
 
+      {page.query === null || page.vacancies.length === 0 ? null : (
+        <p className="search-result">
+          Найдено {page.matchCount} по запросу «{page.query}» ·{" "}
+          <a className="search-clear" href={tabHref(page.tab)}>
+            Сбросить
+          </a>
+        </p>
+      )}
+
       <nav className="tabs" aria-label="Вкладки">
         {page.tabs.map((tab) => {
           const active = tab.tab === page.tab;
@@ -44,15 +53,6 @@ export default async function HomePage({
           );
         })}
       </nav>
-
-      {page.query === null || page.vacancies.length === 0 ? null : (
-        <p className="search-result">
-          Найдено {page.matchCount} по запросу «{page.query}» ·{" "}
-          <a className="search-clear" href={tabHref(page.tab)}>
-            Сбросить
-          </a>
-        </p>
-      )}
 
       {page.recentActions.length === 0 ? null : (
         <UndoPanel chips={page.recentActions} now={now} />
