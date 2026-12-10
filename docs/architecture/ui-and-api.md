@@ -144,9 +144,21 @@ follow from the server component, and the island keeps no copy of the list. A
 status mark also shows as a `badge badge-mark` — «в избранном» or «ответил» —
 so «Все» tells at a glance what is already handled.
 
+A press that takes the card off the current tab gets a goodbye: the article
+fades out in place over 0.2 s (`.card.is-leaving`, `@keyframes card-leave`) and
+only then does `router.refresh()` replace the list, so the owner sees what
+disappeared instead of a card that is simply gone. The rule is one: the card
+stays while the tab still holds the state the press produces (`staysOnTab` and
+`leavesTab` in `lib/tab-membership.ts`, kept free of SQLite so the island may
+import it). «Не интересно» on «Все», any mark on «Без метки», «Скрыть
+работодателя» on a live tab and un-marking on «Избранное»/«Ответил» therefore
+animate; «В избранное» on «Все» does not, because the card stays. The buttons
+remain disabled until the refresh, the animation is dropped by the
+`prefers-reduced-motion` block below, and a 220 ms fallback ends the wait when
+nothing animates. Notes never move a card, so they never animate.
+
 An archived card (`removed_at` set) follows one rule on every tab: the article
-gains `card is-archived` — a 2 px red frame — and the badge row ends with
-`badge badge-archived`, «снято с сайта 5 декабря · 5 дней назад»
+gains `card is-archived` — a 2 px red frame — and the badge row ends with`badge badge-archived`, «снято с сайта 5 декабря · 5 дней назад»
 (`formatDayMonth` and `formatDaysAgo` in `lib/format.ts`, both in Minsk calendar
 days). Only «Избранное», «Ответил», «Архивные» and «Скрытые» can hold such
 cards — «Все» and «Новые» filter `removed_at IS NULL` — so the frame never turns

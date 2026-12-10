@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 import { VacancyCard } from "../app/_components/vacancy-card";
-import type { VacancyContactRow, VacancySummary } from "../lib/repository";
+import type { VacancyContactRow, VacancySummary, VacancyTab } from "../lib/repository";
 
 const NOW = new Date("2026-12-09T16:00:00.000Z");
 
@@ -48,7 +48,7 @@ function vacancy(overrides: Partial<VacancySummary> = {}): VacancySummary {
   };
 }
 
-function render(overrides: Partial<VacancySummary> = {}, tab?: string): string {
+function render(overrides: Partial<VacancySummary> = {}, tab?: VacancyTab): string {
   return renderToStaticMarkup(<VacancyCard vacancy={vacancy(overrides)} now={NOW} tab={tab} />);
 }
 
@@ -186,5 +186,11 @@ describe("VacancyCard", () => {
     const html = render();
     expect(html).not.toContain("is-archived");
     expect(html).not.toContain("снято с сайта");
+  });
+
+  it("tells the actions which tab the card is on, so a leaving card can fade", () => {
+    expect(render({}, "all")).toContain('data-tab="all"');
+    expect(render({}, "favorite")).toContain('data-tab="favorite"');
+    expect(render()).not.toContain("data-tab=");
   });
 });

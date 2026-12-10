@@ -4,10 +4,18 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { NOTE_MAX_LENGTH, nextStatus, normaliseNote, type StateCommand } from "@/lib/state";
-import type { VacancyStatus } from "@/lib/repository";
+import { leavesTab, type CardChange } from "@/lib/tab-membership";
+import type { VacancyStatus, VacancyTab } from "@/lib/repository";
 
 /** How long typing pauses before the note saves itself. */
 const NOTE_SAVE_DELAY_MS = 800;
+
+/**
+ * The card's goodbye when a press takes it off the tab. The CSS animation ends
+ * it; this timer ends it when nothing animates — a reduced-motion system drops
+ * the animation, so no event would ever come.
+ */
+const LEAVE_FALLBACK_MS = 220;
 
 type NoteState = "idle" | "saving" | "saved" | "failed";
 
@@ -30,6 +38,8 @@ interface VacancyActionsProps {
    * is meant to be written.
    */
   variant?: "card" | "detail";
+  /** The tab the card is shown on; without one there is no list to leave. */
+  tab?: VacancyTab;
 }
 
 /**
@@ -46,10 +56,12 @@ export function VacancyActions({
   employerListings,
   hiddenByEmployer,
   variant = "card",
+  tab,
 }: VacancyActionsProps) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement | null>(null);
 
   const [saved, setSaved] = useState(note ?? "");
   const savedRef = useRef(saved);
@@ -67,18 +79,43 @@ export function VacancyActions({
     });
   }, []);
 
-  async function run(command: StateCommand): Promise<void> {
+  async function run(command: StateCommand, change: CardChange): Promise<void> {
     setPending(true);
     setError(null);
     try {
       const response = await send(command);
-      if (response.ok) router.refresh();
-      else setError(messageFor(response.status));
+      if (!response.ok) {
+        setError(messageFor(response.status));
+        return;
+      }
+      // The card says goodbye before the list reflows, so the owner sees what
+      // the press removed rather than a card that is simply gone.
+      if (leavesTab(tab, { status, employerHidden: hiddenByEmployer }, change)) await fadeOut();
+      router.refresh();
     } catch {
       setError("Не удалось сохранить. Попробуйте ещё раз.");
     } finally {
       setPending(false);
     }
+  }
+
+  /** Resolves once the card's fade is over, or at once when nothing animates. */
+  function fadeOut(): Promise<void> {
+    const card = root.current?.closest("article.card");
+    if (!(card instanceof HTMLElement)) return Promise.resolve();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return Promise.resolve();
+
+    return new Promise<void>((resolve) => {
+      let timer = 0;
+      const finish = (): void => {
+        window.clearTimeout(timer);
+        card.removeEventListener("animationend", finish);
+        resolve();
+      };
+      card.addEventListener("animationend", finish);
+      card.classList.add("is-leaving");
+      timer = window.setTimeout(finish, LEAVE_FALLBACK_MS);
+    });
   }
 
   /**
@@ -131,13 +168,14 @@ export function VacancyActions({
 
   const statusButton = (wanted: VacancyStatus, label: string) => {
     const active = status === wanted;
+    const next = nextStatus(status, wanted);
     return (
       <button
         type="button"
         className={active ? "action-button is-active" : "action-button"}
         aria-pressed={active}
         disabled={pending}
-        onClick={() => void run({ action: "status", id: vacancyId, status: nextStatus(status, wanted) })}
+        onClick={() => void run({ action: "status", id: vacancyId, status: next }, { action: "status", status: next })}
       >
         {label}
       </button>
@@ -147,7 +185,7 @@ export function VacancyActions({
   const noteLabel = saved === "" ? "Заметка" : "Изменить заметку";
 
   return (
-    <div className="card-actions">
+    <div className="card-actions" ref={root} data-tab={tab}>
       {statusButton("favorite", "В избранное")}
       {statusButton("responded", "Ответил")}
       {statusButton("hidden", status === "hidden" ? "Вернуть" : "Не интересно")}
@@ -157,7 +195,7 @@ export function VacancyActions({
           type="button"
           className="employer-action"
           disabled={pending}
-          onClick={() => void run({ action: "unhide-employer", unp })}
+          onClick={() => void run({ action: "unhide-employer", unp }, { action: "unhide-employer" })}
         >
           Вернуть работодателя
         </button>
@@ -166,7 +204,7 @@ export function VacancyActions({
           type="button"
           className="employer-action"
           disabled={pending}
-          onClick={() => void run({ action: "hide-employer", id: vacancyId })}
+          onClick={() => void run({ action: "hide-employer", id: vacancyId }, { action: "hide-employer" })}
         >
           Скрыть работодателя ({employerListings})
         </button>

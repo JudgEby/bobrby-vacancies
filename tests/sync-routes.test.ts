@@ -17,6 +17,9 @@ let dir: string;
 let db: Database.Database;
 
 beforeEach(() => {
+  // The status route reads the real clock to decide what is due, so the test
+  // pins that clock instead of hoping the moment of the run matches NOW.
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   dir = mkdtempSync(join(tmpdir(), "bobrby-sync-routes-"));
   process.env.BOBRBY_DB_PATH = join(dir, "app.db");
   closeDatabase();
@@ -24,6 +27,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   closeDatabase();
   delete process.env.BOBRBY_DB_PATH;
   rmSync(dir, { recursive: true, force: true });

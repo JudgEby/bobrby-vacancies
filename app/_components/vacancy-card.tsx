@@ -1,7 +1,7 @@
 "use client";
 
 import { formatDayMonth, formatDaysAgo, formatPublished } from "@/lib/format";
-import type { VacancyContactRow, VacancySummary } from "@/lib/repository";
+import type { VacancyContactRow, VacancySummary, VacancyTab } from "@/lib/repository";
 
 import { CopyButton } from "./copy-button";
 import { VacancyActions } from "./vacancy-actions";
@@ -82,7 +82,7 @@ export function VacancyCard({
   vacancy: VacancySummary;
   now: Date;
   /** The tab the card is shown on; the default tab needs no marker in the link. */
-  tab?: string;
+  tab?: VacancyTab;
 }) {
   const meta = [vacancy.company, vacancy.city, formatPublished(vacancy.publishedAt, now)].filter(
     (part): part is string => part !== null && part !== "",
@@ -155,6 +155,7 @@ export function VacancyCard({
         unp={vacancy.unp}
         employerListings={vacancy.employerListings}
         hiddenByEmployer={vacancy.hiddenByEmployer}
+        tab={tab}
       />
     </article>
   );

@@ -334,6 +334,23 @@ h1 {
   border-radius: var(--radius);
 }
 
+/* A card the press takes off this tab fades in place before the list reflows. */
+.card.is-leaving {
+  animation: card-leave 0.2s ease-in forwards;
+  pointer-events: none;
+}
+
+@keyframes card-leave {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
 /* An archived card must be caught by the eye in a mixed list: a red frame, the
    same red as the detail screen's «снято с сайта» notice. */
 .card.is-archived {
