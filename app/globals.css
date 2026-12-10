@@ -923,4 +923,13 @@ h1 {
     transition: none !important;
     animation: none !important;
   }
+
+  /*
+   * The card's goodbye is the owner's own choice, picked number by number in a
+   * sandbox. This machine reports reduced motion (Windows animation effects are
+   * off), and the owner asked for the animation anyway, so it plays.
+   */
+  .card.is-leaving {
+    animation: card-leave 0.31s ease-in-out forwards !important;
+  }
 }

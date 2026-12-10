@@ -39,8 +39,17 @@ describe("card leave animation", () => {
     expect(frames).toContain("opacity: 0");
   });
 
-  it("is dropped by the reduced-motion block, which the component also honours", () => {
+  it("survives the reduced-motion block, because the owner asked for this one", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
     expect(css).toContain("animation: none !important");
+    expect(css).toContain("animation: card-leave 0.31s ease-in-out forwards !important;");
+  });
+
+  it("is never skipped by the island on a reduced-motion system", () => {
+    const island = readFileSync(
+      join(process.cwd(), "app", "_components", "vacancy-actions.tsx"),
+      "utf8",
+    );
+    expect(island).not.toContain("prefers-reduced-motion");
   });
 });

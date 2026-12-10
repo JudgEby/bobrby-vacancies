@@ -108,13 +108,13 @@ export function VacancyActions({
   }
 
   /**
-   * Resolves once the card's fade is over. `false` means nothing animated — no
-   * card, or a reduced-motion system — so the caller must not wait either.
+   * Resolves once the card's fade is over. `false` means there was no card at
+   * all. The animation plays even where the system asks for reduced motion: the
+   * owner chose this one gesture, and `globals.css` keeps it alive on purpose.
    */
   function fadeOut(): Promise<boolean> {
     const card = root.current?.closest("article.card");
     if (!(card instanceof HTMLElement)) return Promise.resolve(false);
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return Promise.resolve(false);
 
     return new Promise<boolean>((resolve) => {
       let timer = 0;

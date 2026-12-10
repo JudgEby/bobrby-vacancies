@@ -156,9 +156,12 @@ stays while the tab still holds the state the press produces (`staysOnTab` and
 import it). «Не интересно» on «Все», any mark on «Без метки», «Скрыть
 работодателя» on a live tab and un-marking on «Избранное»/«Ответил» therefore
 animate; «В избранное» on «Все» does not, because the card stays. The buttons
-remain disabled until the refresh, the animation is dropped by the
-`prefers-reduced-motion` block below, and a 380 ms fallback ends the wait when
-nothing animates; a reduced-motion run skips both the animation and the beat. Notes never move a card, so they never animate.
+remain disabled until the refresh, and a 380 ms fallback ends the wait if no
+animation event ever comes. The `prefers-reduced-motion` block below drops every
+other animation on the page, but this card's goodbye is exempt: the owner's own
+machine reports reduced motion (Windows animation effects are off) and the owner
+picked this gesture anyway, so both the stylesheet and `fadeOut` keep it. Notes
+never move a card, so they never animate.
 
 Between the tabs and the cards sits the undo strip (`UndoPanel` in
 `app/_components/undo-panel.tsx`) whenever `action_log` holds a chip: folded it
