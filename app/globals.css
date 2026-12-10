@@ -453,18 +453,24 @@ h1 {
 
 /* A card the press takes off this tab fades in place before the list reflows. */
 .card.is-leaving {
-  animation: card-leave 0.2s ease-in forwards;
+  animation: card-leave 0.31s ease-in-out forwards;
   pointer-events: none;
 }
 
+/*
+ * The owner's choice from the sandbox: it rises a little while it shrinks and
+ * softens, so the eye catches the goodbye without the page jumping.
+ */
 @keyframes card-leave {
   from {
     opacity: 1;
-    transform: scale(1);
+    transform: translateY(0) scale(1);
+    filter: blur(0);
   }
   to {
     opacity: 0;
-    transform: scale(0.97);
+    transform: translateY(-20px) scale(0.9);
+    filter: blur(7px);
   }
 }
 

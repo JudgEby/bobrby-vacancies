@@ -11,11 +11,16 @@ import type { VacancyStatus, VacancyTab } from "@/lib/repository";
 const NOTE_SAVE_DELAY_MS = 800;
 
 /**
- * The card's goodbye when a press takes it off the tab. The CSS animation ends
- * it; this timer ends it when nothing animates — a reduced-motion system drops
- * the animation, so no event would ever come.
+ * The card's goodbye when a press takes it off the tab: the CSS animation in
+ * `globals.css` (`.card.is-leaving`, 0.31 s) ends it. This fallback ends it when
+ * nothing animates — a reduced-motion system drops the animation, so no event
+ * would ever come — and sits a little past the animation so the timer never
+ * wins the race on a busy main thread.
  */
-const LEAVE_FALLBACK_MS = 220;
+const LEAVE_FALLBACK_MS = 380;
+
+/** A beat after the card is gone, before the list closes the gap. */
+const LEAVE_SETTLE_MS = 160;
 
 type NoteState = "idle" | "saving" | "saved" | "failed";
 
@@ -90,7 +95,10 @@ export function VacancyActions({
       }
       // The card says goodbye before the list reflows, so the owner sees what
       // the press removed rather than a card that is simply gone.
-      if (leavesTab(tab, { status, employerHidden: hiddenByEmployer }, change)) await fadeOut();
+      if (leavesTab(tab, { status, employerHidden: hiddenByEmployer }, change)) {
+        const faded = await fadeOut();
+        if (faded) await settle();
+      }
       router.refresh();
     } catch {
       setError("Не удалось сохранить. Попробуйте ещё раз.");
@@ -99,13 +107,16 @@ export function VacancyActions({
     }
   }
 
-  /** Resolves once the card's fade is over, or at once when nothing animates. */
-  function fadeOut(): Promise<void> {
+  /**
+   * Resolves once the card's fade is over. `false` means nothing animated — no
+   * card, or a reduced-motion system — so the caller must not wait either.
+   */
+  function fadeOut(): Promise<boolean> {
     const card = root.current?.closest("article.card");
-    if (!(card instanceof HTMLElement)) return Promise.resolve();
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return Promise.resolve();
+    if (!(card instanceof HTMLElement)) return Promise.resolve(false);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return Promise.resolve(false);
 
-    return new Promise<void>((resolve) => {
+    return new Promise<boolean>((resolve) => {
       let timer = 0;
       // Only this card's own animation ends the wait: any animation inside the
       // card would otherwise cut the fade short.
@@ -115,12 +126,17 @@ export function VacancyActions({
         }
         window.clearTimeout(timer);
         card.removeEventListener("animationend", finish);
-        resolve();
+        resolve(true);
       };
       card.addEventListener("animationend", finish);
       card.classList.add("is-leaving");
       timer = window.setTimeout(finish, LEAVE_FALLBACK_MS);
     });
+  }
+
+  /** The beat between the card going and the list closing the gap. */
+  function settle(): Promise<void> {
+    return new Promise<void>((resolve) => window.setTimeout(resolve, LEAVE_SETTLE_MS));
   }
 
   /**

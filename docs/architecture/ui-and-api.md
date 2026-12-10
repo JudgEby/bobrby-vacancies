@@ -145,17 +145,20 @@ status mark also shows as a `badge badge-mark` — «в избранном» or 
 so «Все» tells at a glance what is already handled.
 
 A press that takes the card off the current tab gets a goodbye: the article
-fades out in place over 0.2 s (`.card.is-leaving`, `@keyframes card-leave`) and
-only then does `router.refresh()` replace the list, so the owner sees what
-disappeared instead of a card that is simply gone. The rule is one: the card
+fades out in place over 0.31 s, rising 20 px, shrinking to 0.90 and softening
+with a 7 px blur (`.card.is-leaving`, `@keyframes card-leave` — the owner picked
+these numbers by eye in a throwaway sandbox page, and `tests/card-leave-animation.test.ts`
+keeps the stylesheet to them). A beat of 160 ms follows the animation before
+`router.refresh()` replaces the list, so the card is seen to go and the gap closes
+after it, not under it. The rule is one: the card
 stays while the tab still holds the state the press produces (`staysOnTab` and
 `leavesTab` in `lib/tab-membership.ts`, kept free of SQLite so the island may
 import it). «Не интересно» on «Все», any mark on «Без метки», «Скрыть
 работодателя» on a live tab and un-marking on «Избранное»/«Ответил» therefore
 animate; «В избранное» on «Все» does not, because the card stays. The buttons
 remain disabled until the refresh, the animation is dropped by the
-`prefers-reduced-motion` block below, and a 220 ms fallback ends the wait when
-nothing animates. Notes never move a card, so they never animate.
+`prefers-reduced-motion` block below, and a 380 ms fallback ends the wait when
+nothing animates; a reduced-motion run skips both the animation and the beat. Notes never move a card, so they never animate.
 
 Between the tabs and the cards sits the undo strip (`UndoPanel` in
 `app/_components/undo-panel.tsx`) whenever `action_log` holds a chip: folded it
