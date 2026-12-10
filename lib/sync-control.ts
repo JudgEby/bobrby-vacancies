@@ -1,0 +1,132 @@
+import type Database from "better-sqlite3";
+import { spawn } from "node:child_process";
+
+import { isAutoSyncEnabled } from "./settings";
+import {
+  getCurrentSyncRun,
+  getLastCompletedSyncRun,
+  getLastSyncRun,
+  STALE_LOCK_MINUTES,
+  type SyncRun,
+} from "./sync-runs";
+
+/** Data older than this makes the list start a crawl by itself. */
+export const AUTO_SYNC_INTERVAL_HOURS = 12;
+
+/** After any finished run the automatic crawl waits this long before the next. */
+export const AUTO_SYNC_RETRY_MINUTES = 15;
+
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/** A crawl whose heartbeat is younger than this still owns the lock. */
+function holdsLock(run: SyncRun, now: Date): boolean {
+  return (now.getTime() - Date.parse(run.heartbeatAt)) / MINUTE_MS < STALE_LOCK_MINUTES;
+}
+
+/**
+ * Whether the list should start a crawl on its own right now.
+ *
+ * Fresh means the newest `ok` or `partial` run: a partial pass still refreshed
+ * every page that answered, and treating it as stale would restart the crawl on
+ * every page load while one page stays broken. A finished failed run buys a
+ * pause, so a site that is down is not asked again every few seconds.
+ */
+export function shouldAutoSync(db: Database.Database, now: Date = new Date(), enabled?: boolean): boolean {
+  const allowed = enabled ?? isAutoSyncEnabled(db);
+  if (!allowed) return false;
+
+  const current = getCurrentSyncRun(db);
+  if (current !== null) return false;
+
+  const newest = getLastSyncRun(db);
+  if (newest !== null && newest.finishedAt !== null) {
+    const silent = (now.getTime() - Date.parse(newest.finishedAt)) / MINUTE_MS;
+    if (silent < AUTO_SYNC_RETRY_MINUTES) return false;
+  }
+
+  const completed = getLastCompletedSyncRun(db);
+  if (completed !== null && completed.finishedAt !== null) {
+    const age = (now.getTime() - Date.parse(completed.finishedAt)) / HOUR_MS;
+    return age >= AUTO_SYNC_INTERVAL_HOURS;
+  }
+
+  return true;
+}
+
+/** Starts the crawl and returns its process number, or throws. */
+export type SyncLauncher = () => number | null;
+
+export type StartSyncResult =
+  | { started: true; pid: number | null }
+  | { started: false; reason: "locked"; currentRunId: number }
+  | { started: false; reason: "error"; error: string };
+
+/**
+ * The detached crawl: its own process group, no pipes, so neither a Next.js
+ * reload nor a closed terminal can kill it, and a run outlives the request that
+ * started it. `--import tsx` runs the TypeScript entry point without a build
+ * step; the command is the same one `npm run sync` uses.
+ */
+export function spawnSyncProcess(): number | null {
+  const child = spawn(process.execPath, ["--import", "tsx", "scripts/sync.ts"], {
+    cwd: process.cwd(),
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    env: process.env,
+  });
+  child.unref();
+  return child.pid ?? null;
+}
+
+/**
+ * Starts a crawl unless one already holds the lock.
+ *
+ * The lock is checked here to answer a second press with a clear message before
+ * a process is paid for; the database lock inside the child stays the real
+ * guard, because two presses a moment apart both pass this check.
+ */
+export function startSync(
+  db: Database.Database,
+  deps: { launch?: SyncLauncher; now?: Date } = {},
+): StartSyncResult {
+  const now = deps.now ?? new Date();
+  const launch = deps.launch ?? spawnSyncProcess;
+
+  const current = getCurrentSyncRun(db);
+  if (current !== null && holdsLock(current, now)) {
+    return { started: false, reason: "locked", currentRunId: current.id };
+  }
+
+  try {
+    return { started: true, pid: launch() };
+  } catch (error) {
+    return {
+      started: false,
+      reason: "error",
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+/** Everything the sync panel and its polling route need, read in one place. */
+export interface SyncStatus {
+  autoSyncEnabled: boolean;
+  /** The switch is on and the data is due: the page starts a crawl on load. */
+  autoSyncDue: boolean;
+  current: SyncRun | null;
+  last: SyncRun | null;
+  lastCompleted: SyncRun | null;
+}
+
+export function buildSyncStatus(db: Database.Database, now: Date = new Date()): SyncStatus {
+  const autoSyncEnabled = isAutoSyncEnabled(db);
+  return {
+    autoSyncEnabled,
+    autoSyncDue: shouldAutoSync(db, now, autoSyncEnabled),
+    current: getCurrentSyncRun(db),
+    last: getLastSyncRun(db),
+    lastCompleted: getLastCompletedSyncRun(db),
+  };
+}
