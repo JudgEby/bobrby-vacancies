@@ -12,6 +12,15 @@ progress bar and automatic refresh** (Phase 8).
 
 ## Screens
 
+### Tab icon
+
+`app/icon.svg` is the browser-tab icon: a white **B** on a violet `#6D28D9`
+square, drawn as a path (no font file, no embedded bitmap) from measurements of
+the site's own 192 px icon — the letter of `bobr.by` in a colour that tells the
+two tabs apart. Next.js reads the `icon` file convention from `app/` and emits
+`<link rel="icon" type="image/svg+xml">` itself, so `app/layout.tsx` carries no
+icon metadata; a colour change is one hex value in that file.
+
 ### List — `/`
 
 `HomePage` in `app/page.tsx` is a server component with
