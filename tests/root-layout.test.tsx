@@ -1,0 +1,46 @@
+import type Database from "better-sqlite3";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import RootLayout from "../app/layout";
+import { closeDatabase, getDatabase } from "../lib/db";
+import { setSetting, setTextScalePercent } from "../lib/settings";
+
+let dir: string;
+let db: Database.Database;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "bobrby-layout-"));
+  process.env.BOBRBY_DB_PATH = join(dir, "app.db");
+  closeDatabase();
+  db = getDatabase();
+});
+
+afterEach(() => {
+  closeDatabase();
+  delete process.env.BOBRBY_DB_PATH;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function renderShell(): string {
+  return renderToStaticMarkup(<RootLayout>page</RootLayout>);
+}
+
+describe("RootLayout", () => {
+  it("scales the page from the saved text size", () => {
+    setTextScalePercent(db, 120);
+    expect(renderShell()).toContain("--text-scale:1.2");
+  });
+
+  it("keeps the default size when nothing was ever saved", () => {
+    expect(renderShell()).toContain("--text-scale:1");
+  });
+
+  it("ignores a stored value the slider could not have written", () => {
+    setSetting(db, "text-scale-percent", "107");
+    expect(renderShell()).toContain("--text-scale:1");
+  });
+});

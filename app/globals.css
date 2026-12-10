@@ -18,6 +18,15 @@
   box-sizing: border-box;
 }
 
+/*
+ * Every font size below is in `rem`, so one root multiplier scales the whole
+ * page — headings, cards, buttons, gaps between them — the way a browser zoom
+ * would, but saved. `--text-scale` comes from the saved preference; 1 is 100 %.
+ */
+html {
+  font-size: calc(100% * var(--text-scale, 1));
+}
+
 body {
   margin: 0;
   background: var(--paper);
@@ -73,6 +82,55 @@ h1 {
   margin: 0.25rem 0 0;
   color: var(--muted);
   font-size: 0.95rem;
+}
+
+/* Text size: a small and a large «а» around the track, the saved percent after it. */
+.text-size {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.text-size-hint {
+  line-height: 1;
+  font-size: 0.75rem;
+}
+
+.text-size-hint.is-large {
+  font-size: 1.05rem;
+}
+
+/*
+ * The track keeps a pixel width on purpose: a `rem` track would grow while the
+ * owner drags, sliding the thumb away from the pointer under their finger.
+ */
+.text-size input[type="range"] {
+  flex: 0 0 160px;
+  width: 160px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.text-size-value {
+  min-width: 2.8rem;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.text-size-error {
+  flex-basis: 100%;
+  margin: 0.15rem 0 0;
+  color: var(--warn);
+}
+
+/* On the vacancy page the row sits above the article, right under «назад». */
+.detail-text-size {
+  margin-bottom: 0.75rem;
 }
 
 /* Sync panel: the button, the switch, the progress bar and the last-run report. */
