@@ -592,9 +592,50 @@ h1 {
   cursor: progress;
 }
 
+/* The bulk bar: fixed at the bottom centre while anything is picked, with a
+   spacer that keeps the last row of cards out from under it. */
+.bulk-bar-spacer {
+  height: 5.5rem;
+}
+
+.bulk-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgb(28 26 23 / 18%);
+  transform: translateX(-50%);
+}
+
+.bulk-bar-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.bulk-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.bulk-bar-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--warn);
+  font-size: 0.82rem;
+}
+
 /* Two columns while 22rem fits twice; one column on a narrow window. */
-.cards {
-  display: grid;
+.cards {  display: grid;
   gap: 1rem;
   grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
   align-items: start;
