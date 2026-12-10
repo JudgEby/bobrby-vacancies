@@ -62,8 +62,46 @@ export function parseLimit(raw: string | null): number | null {
   return Math.min(parsed, MAX_PAGE_SIZE);
 }
 
-/** What one answered page means for the list on screen. */
-export type PageStep<T> =
+/**
+ * The depth the viewport needs: the smallest whole page covering the lowest
+ * visible card, never below one page and never past what the tab holds. The
+ * address carries this instead of the deepest point ever read, so a reload at
+ * the top renders one page rather than the whole session's scroll.
+ */
+export function addressDepth(lastVisible: number, total: number): number {
+  const pages = Math.ceil(Math.max(lastVisible, 1) / PAGE_SIZE);
+  const requested = pages * PAGE_SIZE;
+  const ceiling = Math.max(total, PAGE_SIZE);
+  return Math.min(requested, ceiling);
+}
+
+/**
+ * The index of the lowest card whose top is above the fold, or -1 when none is.
+ * Cards are laid out in order, so the tops rise and a binary search reads about
+ * ten of them instead of every one. `topAt` is a reader, so the feed can hand in
+ * `getBoundingClientRect().top` and tests a plain array.
+ */
+export function lastVisibleIndex(
+  count: number,
+  topAt: (index: number) => number,
+  viewportBottom: number,
+): number {
+  let low = 0;
+  let high = count - 1;
+  let found = -1;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    if (topAt(middle) <= viewportBottom) {
+      found = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return found;
+}
+
+/** What one answered page means for the list on screen. */export type PageStep<T> =
   | { kind: "append"; add: T[]; total: number }
   | { kind: "retry"; offset: number; total: number }
   | { kind: "end" };

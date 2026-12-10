@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addressDepth,
+  lastVisibleIndex,
   MAX_PAGE_SIZE,
   nextPage,
   PAGE_SIZE,
@@ -8,6 +10,50 @@ import {
   parseOffset,
   resolveShown,
 } from "../lib/list-paging";
+
+describe("addressDepth", () => {
+  it("keeps one page at the top of a long tab", () => {
+    expect(addressDepth(5, 910)).toBe(60);
+    expect(addressDepth(0, 910)).toBe(60);
+  });
+
+  it("covers a card that sits on the page boundary", () => {
+    expect(addressDepth(60, 910)).toBe(60);
+    expect(addressDepth(61, 910)).toBe(120);
+  });
+
+  it("follows the viewport into the middle", () => {
+    expect(addressDepth(503, 910)).toBe(540);
+    expect(addressDepth(540, 910)).toBe(540);
+  });
+
+  it("never asks for more than the tab holds", () => {
+    expect(addressDepth(910, 910)).toBe(910);
+    expect(addressDepth(5000, 910)).toBe(910);
+  });
+
+  it("keeps one page for a tab shorter than a page", () => {
+    expect(addressDepth(45, 45)).toBe(60);
+  });
+});
+
+describe("lastVisibleIndex", () => {
+  const tops = (values: number[]) => (index: number) => values[index];
+
+  it("finds the lowest card above the fold", () => {
+    expect(lastVisibleIndex(3, tops([0, 100, 200]), 800)).toBe(2);
+    expect(lastVisibleIndex(3, tops([0, 100, 200]), 100)).toBe(1);
+  });
+
+  it("counts a card whose top sits exactly on the fold", () => {
+    expect(lastVisibleIndex(3, tops([0, 800, 900]), 800)).toBe(1);
+  });
+
+  it("answers -1 when nothing is visible", () => {
+    expect(lastVisibleIndex(0, tops([]), 800)).toBe(-1);
+    expect(lastVisibleIndex(2, tops([900, 1000]), 800)).toBe(-1);
+  });
+});
 
 describe("resolveShown", () => {
   it("starts at one page", () => {
