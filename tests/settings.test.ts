@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { openDatabase } from "../lib/db";
-import { getSetting, isAutoSyncEnabled, setAutoSyncEnabled, setSetting } from "../lib/settings";
+import {
+  getSetting,
+  getTextScalePercent,
+  isAutoSyncEnabled,
+  parseTextScale,
+  setAutoSyncEnabled,
+  setSetting,
+  setTextScalePercent,
+} from "../lib/settings";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
 let test: TestDatabase;
@@ -56,5 +64,40 @@ describe("settings", () => {
       reopened.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("text scale", () => {
+  it("reads 100 % when nothing was ever saved", () => {
+    expect(getTextScalePercent(test.db)).toBe(100);
+    expect(getSetting(test.db, "text-scale-percent")).toBeNull();
+  });
+
+  it("keeps the percent the owner chose", () => {
+    setTextScalePercent(test.db, 120, new Date("2026-12-10T09:00:00.000Z"));
+    expect(getTextScalePercent(test.db)).toBe(120);
+    expect(getSetting(test.db, "text-scale-percent")).toBe("120");
+  });
+
+  it("accepts only the 5 % grid between 90 and 150", () => {
+    for (const percent of [90, 95, 100, 105, 150]) {
+      expect(parseTextScale(String(percent))).toBe(percent);
+    }
+    for (const value of [null, "", "abc", "70", "85", "155", "107", "1.1", "-110"]) {
+      expect(parseTextScale(value)).toBeNull();
+    }
+  });
+
+  it("falls back to 100 % when the stored value cannot be trusted", () => {
+    setSetting(test.db, "text-scale-percent", "107");
+    expect(getTextScalePercent(test.db)).toBe(100);
+
+    setSetting(test.db, "text-scale-percent", "should be a number");
+    expect(getTextScalePercent(test.db)).toBe(100);
+  });
+
+  it("refuses a percent outside the grid instead of stretching the page", () => {
+    setTextScalePercent(test.db, 70);
+    expect(getTextScalePercent(test.db)).toBe(100);
   });
 });
