@@ -92,7 +92,8 @@ export function bulkQuestion(
   return { title: action.title, text: action.text(count), confirm: action.confirm };
 }
 
-export interface BulkBarProps {  /** How many cards are picked. */
+export interface BulkBarProps {
+  /** How many cards are picked. */
   count: number;
   /** A request is on its way; every button is disabled. */
   busy: boolean;

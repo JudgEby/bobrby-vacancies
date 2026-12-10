@@ -57,7 +57,8 @@ describe("openDatabase", () => {
     db.close();
   });
 
-  it("keeps data when the same file is opened again", () => {    const first = openDatabase(file);
+  it("keeps data when the same file is opened again", () => {
+    const first = openDatabase(file);
     first
       .prepare("INSERT INTO employer_hidden (unp, company, created_at) VALUES (?, ?, ?)")
       .run("100000000", "ООО Тест", "2026-12-09T10:00:00.000Z");

@@ -635,7 +635,8 @@ h1 {
 }
 
 /* Two columns while 22rem fits twice; one column on a narrow window. */
-.cards {  display: grid;
+.cards {
+  display: grid;
   gap: 1rem;
   grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
   align-items: start;

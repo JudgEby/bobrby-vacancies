@@ -83,7 +83,8 @@ describe("UndoPanel", () => {
     expect(html).not.toContain("работодатель");
   });
 
-  it("names an employer chip by the employer, not by the vacancy", () => {    const html = render([
+  it("names an employer chip by the employer, not by the vacancy", () => {
+    const html = render([
       chip({ action: "hide-employer", title: "", company: "ОАО «Славянка»", prevStatus: null, nextStatus: null }),
     ]);
     expect(html).toContain("Скрыл работодателя · ОАО «Славянка»");

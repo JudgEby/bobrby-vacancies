@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 export interface ConfirmDialogProps {
   /** Whether the question is on the screen. The dialog opens with `showModal`. */
@@ -35,6 +35,9 @@ export function ConfirmDialog({
   onClose,
 }: ConfirmDialogProps) {
   const dialog = useRef<HTMLDialogElement | null>(null);
+  // Two dialogs can be mounted at once — the undo strip's and the bulk bar's —
+  // so the heading id must be unique or one dialog would name the other.
+  const questionId = useId();
 
   useEffect(() => {
     const node = dialog.current;
@@ -47,7 +50,7 @@ export function ConfirmDialog({
     <dialog
       ref={dialog}
       className="undo-dialog"
-      aria-labelledby="confirm-question"
+      aria-labelledby={questionId}
       onClose={onClose}
       onClick={(event) => {
         // A press on the page behind the dialog closes it, like Escape does;
@@ -63,7 +66,7 @@ export function ConfirmDialog({
         if (!inside) onClose();
       }}
     >
-      <h2 id="confirm-question" className="undo-dialog-title">
+      <h2 id={questionId} className="undo-dialog-title">
         {title}
       </h2>
       <p className="undo-dialog-text">{text}</p>

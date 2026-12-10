@@ -73,6 +73,15 @@ export function sweepApplies(lastToggleAt: number | undefined, now: number): boo
 }
 
 /**
+ * Whether the right button is still down during a pointer move. A press
+ * released outside the window never reaches `pointerup` on the page, so the
+ * sweep reads the button state the pointer event carries and ends itself.
+ */
+export function sweepHeld(buttons: number): boolean {
+  return (buttons & 2) !== 0;
+}
+
+/**
  * Drops the picks whose cards are no longer in the list — a mark, a crawl or a
  * batch can take a picked card away. The same object comes back while nothing
  * was dropped, so a caller may compare by identity and skip a render.

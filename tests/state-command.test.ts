@@ -227,4 +227,12 @@ describe("applyStateCommand", () => {
     expect(readRecentActions(db)).toHaveLength(1);
     expect(readRecentActions(db)[0].nextStatus).toBe("hidden");
   });
+
+  it("touches no row when the batch changes nothing", () => {
+    applyStateCommand(db, { action: "status-many", ids: [id], status: "none" }, new Date("2026-01-01T00:00:00Z"));
+    expect(readState()).toBeUndefined();
+    expect(
+      db.prepare("SELECT COUNT(*) AS c FROM vacancy_state").get(),
+    ).toEqual({ c: 0 });
+  });
 });

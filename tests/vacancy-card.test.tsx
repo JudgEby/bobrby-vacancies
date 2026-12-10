@@ -195,7 +195,8 @@ describe("VacancyCard", () => {
   });
 });
 
-describe("VacancyCard search link", () => {  it("carries the search into the detail link", () => {
+describe("VacancyCard search link", () => {
+  it("carries the search into the detail link", () => {
     const html = renderToStaticMarkup(
       <VacancyCard vacancy={vacancy()} now={NOW} tab="all" query="грузчик" />,
     );

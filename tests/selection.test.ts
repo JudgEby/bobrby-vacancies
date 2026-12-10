@@ -7,6 +7,7 @@ import {
   pruneSelection,
   selectRange,
   sweepApplies,
+  sweepHeld,
   toggleCard,
 } from "../lib/selection";
 
@@ -86,6 +87,15 @@ describe("sweepApplies", () => {
 
   it("allows it once the window has passed", () => {
     expect(sweepApplies(1000, 1000 + SWEEP_GUARD_MS)).toBe(true);
+  });
+});
+
+describe("sweepHeld", () => {
+  it("is true only while the right button is down", () => {
+    expect(sweepHeld(2)).toBe(true);
+    expect(sweepHeld(6)).toBe(true);
+    expect(sweepHeld(0)).toBe(false);
+    expect(sweepHeld(1)).toBe(false);
   });
 });
 

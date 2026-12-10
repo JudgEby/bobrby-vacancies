@@ -227,8 +227,8 @@ export function applyStateCommand(
           if (vacancy === null) throw new UnknownVacancyError(id);
           if (vacancy.status !== command.status) entries.push({ vacancyId: id, prev: vacancy.status });
         }
-        for (const id of command.ids) {
-          setVacancyState(db, id, { status: command.status }, now);
+        for (const entry of entries) {
+          setVacancyState(db, entry.vacancyId, { status: command.status }, now);
         }
         if (entries.length > 0) {
           recordAction(db, { action: "status-batch", status: command.status, entries }, now);

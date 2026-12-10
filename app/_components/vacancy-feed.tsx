@@ -13,6 +13,7 @@ import {
   pruneSelection,
   selectRange,
   sweepApplies,
+  sweepHeld,
   toggleCard,
   type SelectionState,
 } from "@/lib/selection";
@@ -161,7 +162,13 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
 
   /** Text the owner may right-click for its own menu: the note field and friends. */
   const isField = (target: EventTarget | null): boolean =>
-    target instanceof Element && target.closest("textarea, input, select") !== null;
+    target instanceof Element &&
+    target.closest('textarea, select, input:not([type="checkbox"])') !== null;
+
+  /** Parts of a card that keep their own press: links, buttons, the note, the checkbox. */
+  const isInteractive = (target: EventTarget | null): boolean =>
+    target instanceof Element &&
+    target.closest("a, button, textarea, input, select, summary, label.card-select") !== null;
 
   async function applyBulk(status: VacancySummary["status"]): Promise<void> {
     setBulkBusy(true);
@@ -370,10 +377,23 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
         }}
         onPointerOver={(event) => {
           if (!sweeping.current) return;
+          // A press released outside the window never sends `pointerup` here,
+          // so a move without the right button held ends the sweep.
+          if (!sweepHeld(event.buttons)) {
+            sweeping.current = false;
+            hovered.current = null;
+            return;
+          }
           const id = cardOf(event.target);
           if (id === null || id === hovered.current) return;
           hovered.current = id;
           sweepToggle(id);
+        }}
+        onClick={(event) => {
+          // Shift on the card's free area picks the range, like a file manager.
+          if (!event.shiftKey || isInteractive(event.target)) return;
+          const id = cardOf(event.target);
+          if (id !== null) toggleSelect(id, true);
         }}
         onContextMenu={(event) => {
           // The note field keeps the browser's own menu: «Вставить» lives there.

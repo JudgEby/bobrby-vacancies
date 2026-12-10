@@ -248,7 +248,8 @@ single card's own `leavesTab`), waits 540 ms — the fade, its fallback and the
 beat — then calls `router.refresh()` and clears the selection. A failure prints
 a Russian line in the bar and keeps the picks.
 
-A press that takes the card off the current tab gets a goodbye: the articlefades out in place over 0.31 s, rising 20 px, shrinking to 0.90 and softening
+A press that takes the card off the current tab gets a goodbye: the article
+fades out in place over 0.31 s, rising 20 px, shrinking to 0.90 and softening
 with a 7 px blur (`.card.is-leaving`, `@keyframes card-leave` — the owner picked
 these numbers by eye in a throwaway sandbox page, and `tests/card-leave-animation.test.ts`
 keeps the stylesheet to them). A beat of 160 ms follows the animation before
