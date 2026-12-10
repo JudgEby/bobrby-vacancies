@@ -98,7 +98,16 @@ export function SearchBox({ initialQuery, tab }: { initialQuery: string; tab: Va
           title="Очистить поиск"
           onClick={clear}
         >
-          ×
+          {/* Drawn, not typed: a font glyph never sits exactly in the middle of its circle. */}
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+            <path
+              d="M1.5 1.5l7 7M8.5 1.5l-7 7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
         </a>
       </div>
       {/* The default tab writes no parameter, so a `null` search is the bare `/`. */}

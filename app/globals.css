@@ -455,9 +455,13 @@ h1 {
   height: 1.5rem;
   border-radius: 999px;
   color: var(--muted);
-  font-size: 1.1rem;
-  line-height: 1;
   text-decoration: none;
+}
+
+/* The cross is an SVG, so it centres on the circle's middle, not on the font's. */
+.search-reset > svg {
+  display: block;
+  flex: none;
 }
 
 .search-reset:hover {
