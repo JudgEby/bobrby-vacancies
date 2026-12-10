@@ -1,3 +1,5 @@
+import type Database from "better-sqlite3";
+
 /**
  * The SQLite schema of `data/app.db`, applied on every open.
  *
@@ -72,7 +74,8 @@ CREATE TABLE IF NOT EXISTS action_log (
   title             TEXT NOT NULL,
   company           TEXT,
   prev_status       TEXT,
-  next_status       TEXT
+  next_status       TEXT,
+  batch             TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sync_runs (
@@ -120,3 +123,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_action_vacancy ON action_log(vacancy_id)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_action_unp ON action_log(unp)
   WHERE unp IS NOT NULL;
 `;
+
+/**
+ * Brings a database created by an older build up to the current schema. The
+ * DDL above only creates what is missing, so a column added to a table that
+ * already exists needs its own step. Every step here is idempotent.
+ */
+export function migrateSchema(db: Database.Database): void {
+  const columns = db.prepare("PRAGMA table_info(action_log)").all() as { name: string }[];
+  if (!columns.some((column) => column.name === "batch")) {
+    db.exec("ALTER TABLE action_log ADD COLUMN batch TEXT");
+  }
+}

@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { SCHEMA_SQL } from "./schema";
+import { migrateSchema, SCHEMA_SQL } from "./schema";
 
 /**
  * Where the database lives. `BOBRBY_DB_PATH` exists so tests and a second
@@ -23,6 +23,7 @@ export function openDatabase(filePath: string): Database.Database {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA_SQL);
+  migrateSchema(db);
   return db;
 }
 

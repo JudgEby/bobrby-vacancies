@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { openDatabase, resolveDatabasePath } from "../lib/db";
@@ -56,8 +57,7 @@ describe("openDatabase", () => {
     db.close();
   });
 
-  it("keeps data when the same file is opened again", () => {
-    const first = openDatabase(file);
+  it("keeps data when the same file is opened again", () => {    const first = openDatabase(file);
     first
       .prepare("INSERT INTO employer_hidden (unp, company, created_at) VALUES (?, ?, ?)")
       .run("100000000", "ООО Тест", "2026-12-09T10:00:00.000Z");
@@ -69,6 +69,30 @@ describe("openDatabase", () => {
       .get("100000000") as { company: string };
     expect(row.company).toBe("ООО Тест");
     second.close();
+  });
+
+  it("adds the batch column to a database that predates it and keeps its rows", () => {
+    const old = new Database(file);
+    old.exec(`CREATE TABLE action_log (
+      id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, action TEXT NOT NULL,
+      vacancy_id INTEGER, unp TEXT, title TEXT NOT NULL, company TEXT,
+      prev_status TEXT, next_status TEXT)`);
+    old
+      .prepare(
+        `INSERT INTO action_log (created_at, action, title, prev_status, next_status)
+         VALUES ('2026-12-01T10:00:00.000Z', 'status', 'Продавец', 'none', 'favorite')`,
+      )
+      .run();
+    old.close();
+
+    const migrated = openDatabase(file);
+    const columns = migrated.prepare("PRAGMA table_info(action_log)").all() as { name: string }[];
+    expect(columns.map((column) => column.name)).toContain("batch");
+    expect(migrated.prepare("SELECT COUNT(*) AS n FROM action_log").get()).toEqual({ n: 1 });
+    migrated.close();
+
+    // Opening the migrated file again must be harmless.
+    expect(() => openDatabase(file).close()).not.toThrow();
   });
 });
 
