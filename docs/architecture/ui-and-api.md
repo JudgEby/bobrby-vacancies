@@ -46,6 +46,17 @@ island (`app/_components/sync-panel.tsx`) with four parts:
 - the last-run line from `describeLastRun`, a `<details>` with
   `describeRunDetails` behind it, and the error text of a failed run.
 
+Under the count sits `TextSizeControl` (`app/_components/text-size-control.tsx`),
+the «Размер текста» slider: a small «а», the track, a large «А» and the saved
+percent. It is the same island on the vacancy page, in a `.detail-text-size` row
+above the article. Every font size in `globals.css` is in `rem`, so the slider
+moves one root multiplier — `html { font-size: calc(100% * var(--text-scale, 1)) }` —
+and the whole page follows, the way browser zoom would, but saved. `RootLayout`
+reads the saved percent itself, so the first byte of HTML is already the right
+size; the control previews on every move and posts `{"textScale": percent}` when
+the drag ends, rolling back to the stored value with a Russian message if the
+route refuses it.
+
 The panel polls `/api/sync/status` once a second while a run exists and calls
 `router.refresh()` when it ends; on the first render it starts a crawl itself if
 the server said `autoSyncDue`.
@@ -206,8 +217,16 @@ lock, and `500 {"error"}` when the process could not start. The lock check here
 is only a courtesy: the database lock inside the child is the real guard.
 `GET /api/sync/status` is `force-dynamic` with `cache-control: no-store` and
 answers `{autoSyncEnabled, autoSyncDue, current, last, lastCompleted}`.
-`POST /api/settings` takes exactly `{"autoSync": boolean}` and answers
-`200 {"ok":true,"autoSync"}` or `400 {"error"}`.
+`POST /api/settings` takes exactly one of two bodies and answers `200` with the
+value it stored or `400 {"error"}`:
+
+| Body | Answer | What it changes |
+|---|---|---|
+| `{"autoSync": boolean}` | `{"ok":true,"autoSync"}` | the automatic refresh |
+| `{"textScale": percent}` | `{"ok":true,"textScale": percent}` | the text size, a whole percent from `parseTextScale`'s grid (90–150 step 5) |
+
+A body with both keys, a spare key, or a percent off the grid is a 400: a broken
+caller must not be able to stretch the page.
 
 `POST /api/state` takes exactly one command and answers
 `200 {"ok":true}`, `400 {"error":"…"}` for a rejected body, `404` for an id the

@@ -51,8 +51,8 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (card, feed, detail, actions, copy, sync), `globals.css`, `icon.svg` (tab icon), `api/` (list, state, sync, settings) |
-| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, contact images), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (phone and e-mail checks), `list-page.ts` (the list screen's data), `list-paging.ts` (page size and depth), `detail-page.ts` (the detail screen's data), `format.ts` (Russian dates and counters), `settings.ts` (preferences), `sync-control.ts` (auto-refresh rule, spawn), `sync-poll.ts` (what one status answer means), `sync-summary.ts` (the last-run line) |
+| `app/` | App Router: `layout.tsx`, `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (card, feed, detail, actions, copy, sync, text-size), `globals.css`, `icon.svg` (icon), `api/` (list, state, sync, settings) |
+| `lib/` | shared code: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts` (opener), `repository.ts` (vacancies, marks, contact images), `sync-runs.ts` (runs and the lock), `sync.ts` (the crawl), `ocr.ts` (contact recognition and its cache), `ocr-validate.ts` (contact checks), `list-page.ts` (the list screen's data), `list-paging.ts` (page size and depth), `detail-page.ts` (the detail screen's data), `format.ts` (Russian dates), `settings.ts` (preferences), `text-scale.ts` (percent to root multiplier), `sync-control.ts` (auto-refresh rule, spawn), `sync-poll.ts` (status answers), `sync-summary.ts` (last-run line) |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |

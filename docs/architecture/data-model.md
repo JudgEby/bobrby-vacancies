@@ -121,6 +121,12 @@ Database settings: WAL mode, foreign keys on.
 to start belongs to the page. A missing row means «on», so a fresh database
 needs no seed.
 
+`text-scale-percent` is the other one: a whole percent (`"110"`) written by
+`setTextScalePercent` and read by `RootLayout` and both screens. Only the values
+of `TEXT_SCALE_VALUES` (90, 95, … 150) are accepted; anything else — an old row,
+a hand edit, `"107"` — is not something the slider writes, so `getTextScalePercent`
+falls back to 100 % instead of stretching the page to the stored number.
+
 
 ## Invariants
 
