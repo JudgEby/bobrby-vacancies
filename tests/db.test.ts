@@ -4,7 +4,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { openDatabase, resolveDatabasePath } from "../lib/db";
+import { openDatabase, resolveDataDir, resolveDatabasePath } from "../lib/db";
 
 let dir: string;
 let file: string;
@@ -111,5 +111,32 @@ describe("resolveDatabasePath", () => {
     expect(resolveDatabasePath()).toBe(join(dir, "custom.db"));
     if (saved === undefined) delete process.env.BOBRBY_DB_PATH;
     else process.env.BOBRBY_DB_PATH = saved;
+  });
+
+  it("puts the database inside BOBRBY_DATA_DIR", () => {
+    expect(resolveDatabasePath({ BOBRBY_DATA_DIR: join(dir, "profile") })).toBe(
+      join(dir, "profile", "app.db"),
+    );
+  });
+
+  it("still lets BOBRBY_DB_PATH win over BOBRBY_DATA_DIR", () => {
+    expect(
+      resolveDatabasePath({
+        BOBRBY_DATA_DIR: join(dir, "profile"),
+        BOBRBY_DB_PATH: join(dir, "custom.db"),
+      }),
+    ).toBe(join(dir, "custom.db"));
+  });
+});
+
+describe("resolveDataDir", () => {
+  it("defaults to the data folder under the working directory", () => {
+    expect(resolveDataDir({})).toBe(join(process.cwd(), "data"));
+  });
+
+  it("honours BOBRBY_DATA_DIR", () => {
+    expect(resolveDataDir({ BOBRBY_DATA_DIR: join(dir, "profile") })).toBe(
+      join(dir, "profile"),
+    );
   });
 });

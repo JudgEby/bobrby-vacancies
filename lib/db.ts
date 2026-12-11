@@ -5,11 +5,23 @@ import { dirname, join } from "node:path";
 import { migrateSchema, SCHEMA_SQL } from "./schema";
 
 /**
- * Where the database lives. `BOBRBY_DB_PATH` exists so tests and a second
- * database can point somewhere else without touching the real file.
+ * Where the app keeps its data: the database, the crawl log and anything else
+ * that must survive a program update. `BOBRBY_DATA_DIR` exists because the
+ * Electron main process points it at `%APPDATA%\BobrbyVacancies` (or at the
+ * `data` folder next to a portable exe); in development and tests the folder
+ * stays under the working directory.
  */
-export function resolveDatabasePath(): string {
-  return process.env.BOBRBY_DB_PATH ?? join(process.cwd(), "data", "app.db");
+export function resolveDataDir(env: Partial<NodeJS.ProcessEnv> = process.env): string {
+  return env.BOBRBY_DATA_DIR ?? join(process.cwd(), "data");
+}
+
+/**
+ * Where the database lives. `BOBRBY_DB_PATH` exists so tests and a second
+ * database can point somewhere else without touching the real file; it wins
+ * over the data folder so a test never has to move the whole folder.
+ */
+export function resolveDatabasePath(env: Partial<NodeJS.ProcessEnv> = process.env): string {
+  return env.BOBRBY_DB_PATH ?? join(resolveDataDir(env), "app.db");
 }
 
 /**

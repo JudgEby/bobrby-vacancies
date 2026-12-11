@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { join } from "node:path";
 
+import { resolveDataDir } from "./db";
 import { isAutoSyncEnabled } from "./settings";
 import {
   getCurrentSyncRun,
@@ -65,8 +66,8 @@ export type StartSyncResult =
   | { started: false; reason: "error"; error: string };
 
 /** Where the child's stderr lands; `stdio: "ignore"` alone would swallow it. */
-export function stderrLogPath(cwd: string = process.cwd()): string {
-  return join(cwd, "data", "sync.stderr.log");
+export function stderrLogPath(dataDir: string = resolveDataDir()): string {
+  return join(dataDir, "sync.stderr.log");
 }
 
 /**

@@ -1,4 +1,6 @@
 import type Database from "better-sqlite3";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAutoSyncEnabled } from "../lib/settings";
@@ -8,6 +10,7 @@ import {
   buildSyncStatus,
   shouldAutoSync,
   startSync,
+  stderrLogPath,
 } from "../lib/sync-control";
 import { finishSyncRun, startSyncRun, STALE_LOCK_MINUTES } from "../lib/sync-runs";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
@@ -129,6 +132,14 @@ describe("startSync", () => {
       reason: "error",
       error: "spawn ENOENT",
     });
+  });
+});
+
+describe("stderrLogPath", () => {
+  it("writes the crawl log into the data folder it is given", () => {
+    expect(stderrLogPath(join(tmpdir(), "bobrby-data"))).toBe(
+      join(tmpdir(), "bobrby-data", "sync.stderr.log"),
+    );
   });
 });
 
