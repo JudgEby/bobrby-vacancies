@@ -194,6 +194,13 @@ code {
   font-weight: 600;
 }
 
+/* The version line in the settings view: a quiet footer, never a link. */
+.sidebar-version {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 /*
  * Narrow screen: the column stacks above the page and returns to the shape of
  * the old header, with the same heavy rule under it. `rem` in a media query

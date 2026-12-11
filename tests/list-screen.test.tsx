@@ -12,6 +12,7 @@ vi.mock("next/navigation", () => ({
 import HomePage from "../app/page";
 import { closeDatabase, getDatabase } from "../lib/db";
 import { upsertVacancy } from "../lib/repository";
+import { finishSyncRun, startSyncRun } from "../lib/sync-runs";
 import { makeCard } from "./helpers/card";
 
 let dir: string;
@@ -36,6 +37,33 @@ describe("HomePage", () => {
 
     expect(html).toMatch(/<h1[^>]*class="sr-only"[^>]*>Вакансии Бобруйска<\/h1>/);
     expect(html).toContain("Здесь пока пусто");
+  });
+});
+
+describe("HomePage first run", () => {
+  function render(): Promise<string> {
+    return HomePage({ searchParams: Promise.resolve({}) }).then((tree) =>
+      renderToStaticMarkup(tree),
+    );
+  }
+
+  it("explains the first collection while a crawl is running", async () => {
+    startSyncRun(getDatabase(), 4242, new Date());
+
+    const html = await render();
+    expect(html).toContain("Идёт сбор вакансий");
+    expect(html).not.toContain("Здесь пока пусто");
+  });
+
+  it("shows the failure and the way out when the first crawl failed", async () => {
+    const db = getDatabase();
+    const run = startSyncRun(db, 4242, new Date());
+    finishSyncRun(db, run.id, "failed", { error: "page 1: 502" }, new Date());
+
+    const html = await render();
+    expect(html).toContain("Собрать вакансии не удалось");
+    expect(html).toContain("page 1: 502");
+    expect(html).toContain("«Обновить»");
   });
 });
 

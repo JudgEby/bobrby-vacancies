@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { pluralVacancies } from "@/lib/format";
 import type { SyncStatus } from "@/lib/sync-control";
+import { appVersion } from "@/lib/version";
 
 import { SyncPanel } from "./sync-panel";
 import { TextSizeControl } from "./text-size-control";
@@ -87,6 +88,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow }: SidebarPro
         </button>
         <h2 className="sidebar-heading">Настройки</h2>
         <TextSizeControl initialPercent={textScalePercent} />
+        <p className="sidebar-version">Версия {appVersion()}</p>
       </div>
     </aside>
   );

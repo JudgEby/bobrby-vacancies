@@ -89,6 +89,16 @@ describe("Sidebar", () => {
     expect(html).toContain("130 %");
   });
 
+  it("shows the program version without any link", () => {
+    process.env.NEXT_PUBLIC_APP_VERSION = "9.9.9";
+
+    const html = render();
+
+    expect(html).toContain("Версия 9.9.9");
+    expect(html).not.toContain("https://");
+    delete process.env.NEXT_PUBLIC_APP_VERSION;
+  });
+
   it("follows a crawl in progress wherever the count says it is", () => {
     const html = render({
       sync: {
