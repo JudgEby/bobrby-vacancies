@@ -55,7 +55,7 @@ function isVacancyStatus(value: unknown): value is VacancyStatus {
 
 /**
  * The one rule for a note's text: trimmed, and an empty result stored as `null`.
- * The server and the card's editor both use it, so what the field shows after a
+ * The server and the note editor both use it, so what the block shows after a
  * save is exactly what the database holds.
  */
 export function normaliseNote(text: string): string | null {

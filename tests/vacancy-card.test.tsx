@@ -165,10 +165,23 @@ describe("VacancyCard", () => {
     expect(html).not.toContain("Вернуть работодателя");
   });
 
-  it("shows the saved note and the note toggle, but no textarea yet", () => {
+  it("keeps the note in its own block, away from the status buttons", () => {
     const html = render({ note: "обещали перезвонить" });
-    expect(html).toContain("Заметка: обещали перезвонить");
-    expect(html).toContain("Изменить заметку");
+    expect(html).toContain("обещали перезвонить");
+    expect(html).toContain(">Изменить<");
+    expect(html).not.toContain(">Заметка<");
+    expect(html).not.toContain("Изменить заметку");
+  });
+
+  it("shows the note block before the description, closed until a press", () => {
+    const html = render({ note: "обещали перезвонить" });
+    expect(html.indexOf('class="card-note"')).toBeLessThan(html.indexOf("card-text"));
+    expect(html).not.toContain("<textarea");
+  });
+
+  it("offers to add a note when the owner has not written one", () => {
+    const html = render();
+    expect(html).toContain("добавить заметку");
     expect(html).not.toContain("<textarea");
   });
 

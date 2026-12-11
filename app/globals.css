@@ -876,6 +876,47 @@ h1 {
   resize: vertical;
 }
 
+/* The editor's own buttons: the save press is the one that carries the accent. */
+.note-editor-actions {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.note-button {
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.note-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.note-button.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--paper);
+}
+
+.note-button.is-primary:hover:not(:disabled) {
+  color: var(--paper);
+  filter: brightness(1.08);
+}
+
+.note-button:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
 .action-status {
   color: var(--muted);
   font-size: 0.78rem;
@@ -1000,12 +1041,50 @@ h1 {
   letter-spacing: 0.02em;
 }
 
+/* The note block: the owner's text with its own «Изменить» press, so the note
+   never mixes with the status buttons below. An empty note is a quiet row. */
 .card-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
   margin: 0;
   padding: 0.4rem 0.6rem;
   background: var(--accent-soft);
   border-radius: 5px;
+}
+
+.card-note.is-empty {
+  padding: 0;
+  background: transparent;
+}
+
+.card-note-text {
+  flex: 1;
+  margin: 0;
   font-size: 0.88rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-edit,
+.note-empty-button {
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.note-edit:hover,
+.note-empty-button:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .card-text {

@@ -4,6 +4,7 @@ import type { VacancyDetail as VacancyDetailRow } from "@/lib/repository";
 
 import { CopyButton } from "./copy-button";
 import { VacancyActions } from "./vacancy-actions";
+import { VacancyNote } from "./vacancy-note";
 
 /** A phone is dialled, an e-mail is written: both become links the OS understands. */
 function contactHref(contact: DetailPageContact, text: string): string {
@@ -135,6 +136,8 @@ export function VacancyDetail({
         </section>
       )}
 
+      <VacancyNote vacancyId={vacancy.id} note={vacancy.note} variant="detail" />
+
       {paragraphs.length === 0 ? null : (
         <section className="detail-description">
           {paragraphs.map((line, index) => (
@@ -146,11 +149,9 @@ export function VacancyDetail({
       <VacancyActions
         vacancyId={vacancy.id}
         status={vacancy.status}
-        note={vacancy.note}
         unp={vacancy.unp}
         employerListings={vacancy.employerListings}
         hiddenByEmployer={vacancy.hiddenByEmployer}
-        variant="detail"
       />
     </article>
   );

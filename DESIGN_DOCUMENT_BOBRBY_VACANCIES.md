@@ -475,9 +475,12 @@ nothing rather than an empty block.
 - Parser fixtures are fresh copies of the live pages 1 and 2 under
   `tests/fixtures/` (49 and 50 cards, 99 ids); the browser saves in `examples/`
   stay untouched (owner decision, 2026-12-09).
-- The note is written on the card itself: «Заметка» opens a small field that
-  saves after a pause in typing; the detail page (Phase 7) shows the same text
-  in a larger editor (owner decision, 2026-12-09).
+- The note lives in its own block beside its text, between the contacts and the
+  description, not among the status buttons: «+ добавить заметку» when there is
+  none, the text with «Изменить» when there is; the editor opens on that spot
+  with «Сохранить» and «Отмена» and writes only on the save press. The detail
+  page shows the same block with a taller field (owner decision, 2026-12-11,
+  replacing the 2026-12-09 autosaving toggle).
 - Contact images are stored in the database (`contact_images`: one row per image
   hash) and shown on the detail page beside the recognised text, rather than
   re-fetched from the site on demand, so a doubtful digit can be checked offline

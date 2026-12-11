@@ -149,11 +149,23 @@ describe("VacancyDetail", () => {
     expect(html).toContain("5 декабря");
   });
 
-  it("keeps the note editor open without a press, with the saved note inside", () => {
+  it("shows the saved note closed, with its own edit button", () => {
     const html = render({ note: "обещали перезвонить" });
-    expect(html).toContain("<textarea");
     expect(html).toContain("обещали перезвонить");
+    expect(html).toContain(">Изменить<");
+    expect(html).not.toContain("<textarea");
     expect(html).not.toContain("Изменить заметку");
+  });
+
+  it("places the note between the contacts and the description", () => {
+    const html = render({ note: "обещали перезвонить" }, [contact()]);
+    const note = html.indexOf('class="card-note"');
+    expect(note).toBeGreaterThan(html.indexOf("detail-contacts"));
+    expect(note).toBeLessThan(html.indexOf("detail-description"));
+  });
+
+  it("offers to add a note when the owner has not written one", () => {
+    expect(render()).toContain("добавить заметку");
   });
 
   it("renders the company as plain text when the card carried a link but no name", () => {

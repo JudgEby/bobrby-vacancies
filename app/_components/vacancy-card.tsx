@@ -5,6 +5,7 @@ import type { VacancyContactRow, VacancySummary, VacancyTab } from "@/lib/reposi
 
 import { CopyButton } from "./copy-button";
 import { VacancyActions } from "./vacancy-actions";
+import { VacancyNote } from "./vacancy-note";
 
 /** Longer than this is clamped with a toggle; shorter text is always shown whole. */
 const EXPAND_THRESHOLD = 220;
@@ -177,9 +178,7 @@ export function VacancyCard({
         </>
       ) : null}
 
-      {vacancy.note !== null && vacancy.note !== "" ? (
-        <p className="card-note">Заметка: {vacancy.note}</p>
-      ) : null}
+      <VacancyNote vacancyId={vacancy.id} note={vacancy.note} />
 
       {vacancy.descriptionText.trim() !== "" ? (
         <Description text={vacancy.descriptionText} />
@@ -188,7 +187,6 @@ export function VacancyCard({
       <VacancyActions
         vacancyId={vacancy.id}
         status={vacancy.status}
-        note={vacancy.note}
         unp={vacancy.unp}
         employerListings={vacancy.employerListings}
         hiddenByEmployer={vacancy.hiddenByEmployer}

@@ -212,13 +212,25 @@ A card (`VacancyCard` in `app/_components/vacancy-card.tsx`) shows: VIP and
 with a small «на сайте ↗» link to the original listing in a new tab,
 company · city · publication date, salary, the contact name, every recognised
 phone and e-mail as a `tel:`/`mailto:` link with its own copy button, the note
-when the owner wrote one, and the description. A description longer than
+block, and the description. A description longer than
 `EXPAND_THRESHOLD` (220 characters) is clamped to four lines inside a `<details>`
 whose summary offers «показать полностью»; CSS lifts the clamp while it is open,
 and the shorter ones are shown whole and never clamped — a clipped tail with no
 way to read it would be worse than a few extra lines. The contacts block carries
 «распознано автоматически»; a contact that failed validation shows its raw text
 with «распознано приблизительно». An empty description renders nothing at all.
+
+The note lives in its own block, `VacancyNote` in
+`app/_components/vacancy-note.tsx`, between the contacts and the description —
+never among the status buttons, because it belongs beside its own text. With a
+note it shows the text (with its line breaks kept) and a quiet «Изменить»; with
+none, a quiet «+ добавить заметку». A press turns the block into a `<textarea>`:
+«Сохранить» writes and closes the editor, «Отмена» and Escape drop the draft,
+Ctrl+Enter saves. Only the save press writes — one `POST /api/state` with
+`{"action":"note","id","note"}` — so a half-typed line never reaches the
+database; while the request runs the buttons are disabled and «сохраняю…» sits
+beside them, and a failure keeps the draft with a Russian line under it. An empty
+draft saves as no note, and the block goes back to «+ добавить заметку».
 
 The card's actions live in `VacancyActions` in
 `app/_components/vacancy-actions.tsx`, a client island of the card. Three
@@ -228,10 +240,7 @@ current one carries `aria-pressed="true"`, and pressing it again clears the mark
 «Вернуть». Beside them an employer button appears: «Скрыть работодателя (N)»
 with N = that employer's live listings, and «Вернуть работодателя» when the card
 is hidden only because its employer was. A vacancy without a UNP has no employer
-button at all. «Заметка» / «Изменить заметку» opens a `<textarea>` that saves
-800 ms after the last keystroke and on blur; «сохраняю…» / «сохранено» /
-«не сохранено» sits next to it, and a failure prints a Russian line under the
-row. Every command is one `POST /api/state`; a successful answer calls
+button at all. Every command is one `POST /api/state`; a successful answer calls
 `router.refresh()`, so the counters, the tab a card belongs to and the note
 follow from the server component, and the island keeps no copy of the list. A
 status mark also shows as a `badge badge-mark` — «в избранном» or «ответил» —
@@ -369,10 +378,11 @@ falls back to «Без метки».
   `description_html` is never injected as markup.
 - A vacancy with `removed_at` gets a «снято с сайта» strip with the date; its
   contacts and note are still shown.
-- The actions are the list's `VacancyActions` island in `variant="detail"`: the
-  note editor is open from the first render (six rows) and the «Заметка»
-  toggle is absent, everything else — the three status buttons, the employer
-  action, the 800 ms save — behaves as on a card.
+- The note is the same `VacancyNote` block as on a card, in the same place —
+  after the contacts, before the description — with a taller editor (six rows).
+  It is closed until a press, like everywhere else.
+- The actions are the list's `VacancyActions` island: the three status buttons
+  and the employer action, behaving as on a card.
 
 ### Empty and error states
 

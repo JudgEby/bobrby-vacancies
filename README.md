@@ -63,9 +63,12 @@ Each card has three buttons: **«В избранное»**, **«Ответил»
 интересно»**. One status per vacancy; pressing the active button again clears
 the mark. Marks are stored in separate tables, so a re-sync never erases them.
 
-**«Заметка»** opens a small field that saves 800 ms after the last keystroke;
-the same text appears in a larger editor on the vacancy page. The note belongs
-to the vacancy and survives every re-sync and archiving.
+**«＋ добавить заметку»** sits where the note will appear, between the contacts
+and the description — not among the buttons. A saved note shows its text with an
+**«Изменить»** press, which turns the block into a field with **«Сохранить»** and
+**«Отмена»**; only the save press writes, so a half-typed line never lands in the
+database. The vacancy page has the same block, with a taller field. The note
+belongs to the vacancy and survives every re-sync and archiving.
 
 **«Скрыть работодателя (N)»** hides that employer's N live listings at once, by
 UNP (the Belarusian company number printed on the card), without a
