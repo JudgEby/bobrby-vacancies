@@ -101,7 +101,23 @@ export function restoreShift(
 }
 
 /**
- * Whether a memory still describes the page on screen: the same address, and
+ * Whether two addresses name the same list: the same path, the same tab and the
+ * same search word. The depth (`?shown=`) is dropped on purpose — the feed
+ * rewrites it while the owner scrolls, and the memory exists to survive exactly
+ * that; comparing it whole would throw the memory away on a fast scroll.
+ */
+export function sameAddress(left: string, right: string): boolean {
+  return addressKey(left) === addressKey(right);
+}
+
+function addressKey(href: string): string {
+  const url = new URL(href, "http://localhost");
+  url.searchParams.delete("shown");
+  return `${url.pathname}?${url.searchParams.toString()}`;
+}
+
+/**
+ * Whether a memory still describes the page on screen: the same list, and
  * recent enough to belong to the refresh it was taken for.
  */
 export function memoryApplies(
@@ -111,7 +127,7 @@ export function memoryApplies(
   ttlMs: number = RESTORE_TTL_MS,
 ): boolean {
   if (memory === null) return false;
-  if (memory.href !== href) return false;
+  if (!sameAddress(memory.href, href)) return false;
   return now - memory.at <= ttlMs;
 }
 
@@ -200,12 +216,24 @@ export function listSection(): HTMLElement | null {
  */
 let pending: ScrollMemory | null = null;
 
+/** A restore is on its way: the page is briefly at the top, so the address is not measured. */
+let restoring = false;
+
 /**
  * Saves the place before a server refresh. Every island calls this right before
  * its `router.refresh()`.
  */
 export function rememberScroll(section: HTMLElement | null = listSection()): void {
   pending = captureScroll(section);
+}
+
+/**
+ * Whether a restore is scheduled but not applied yet. The feed's depth writing
+ * reads this: between Next.js's scroll to the top and the restore, the viewport
+ * sits at the top and would write a shallower `?shown=` than the list holds.
+ */
+export function isRestoring(): boolean {
+  return restoring;
 }
 
 /**
@@ -221,7 +249,9 @@ export function restoreScroll(section: HTMLElement | null): void {
   if (saved === null || typeof window === "undefined") return;
   if (!memoryApplies(saved, window.location.href, Date.now())) return;
 
+  restoring = true;
   requestAnimationFrame(() => {
+    restoring = false;
     // Another screen was reached in the meantime: nothing to put back here.
     if (section === null || !section.isConnected) return;
     applyScroll(saved, section);

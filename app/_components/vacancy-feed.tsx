@@ -14,7 +14,7 @@ import {
 import { cardsLeaving } from "@/lib/bulk-mark";
 import { addressDepth, lastVisibleIndex, nextPage, PAGE_SIZE } from "@/lib/list-paging";
 import type { VacancySummary, VacancyTab } from "@/lib/repository";
-import { rememberScroll, restoreScroll } from "@/lib/scroll-anchor";
+import { isRestoring, rememberScroll, restoreScroll } from "@/lib/scroll-anchor";
 import { depthHref, listApiParams } from "@/lib/search";
 import {
   clearSelection,
@@ -130,8 +130,12 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
   // document, so it is put back. Runs on every new set of rows and does nothing
   // unless a refresh asked for it.
   useLayoutEffectOnClient(() => {
+    // Only the rows the server sent ask for a restore: a page the endless
+    // scroll appended in the meantime is not the refresh's answer and must not
+    // swallow the memory before it lands.
+    if (rows !== initialItems) return;
     restoreScroll(section.current);
-  }, [rows]);
+  }, [rows, initialItems]);
 
   /** The ids in the order the cards are drawn: the ruler a Shift range uses. */
   const order = useMemo(() => rows.map((row) => row.id), [rows]);
@@ -296,6 +300,10 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
   const syncAddress = useCallback(() => {
     const node = section.current;
     if (node === null) return;
+    // Between Next.js's scroll to the top and the restore the viewport sits at
+    // the top of a list it is not really reading: writing the depth now would
+    // put a shallower `?shown=` into the address for a frame.
+    if (isRestoring()) return;
 
     const index = lastVisibleIndex(
       node.children.length,

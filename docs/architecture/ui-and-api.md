@@ -182,14 +182,18 @@ Every island that is about to refresh (`VacancyFeed`'s bulk mark,
 `VacancyActions`' mark and note, `UndoPanel`, `SyncPanel`) calls
 `rememberScroll()` first, which records the up to five cards at the top of the
 viewport — skipping cards that are already playing their goodbye — together
-with the pixel offset and the address. Once the new rows are in the document,
-`VacancyFeed` calls `restoreScroll()` from a layout effect, which one animation
-frame later moves the page by the distance the first surviving card travelled;
-when no remembered card survived, the old pixel offset is restored and the
-browser clamps it. The memory is dropped when the address changed (a tab or
-search switch) or when it is older than two seconds, so a later unrelated
-refresh never moves the page. This is a workaround, not a feature: the file and
-its call sites go away once Next stops scrolling a retry.
+with the pixel offset and the address. Once the rows on screen are the server's
+own — an appended endless-scroll page does not count — `VacancyFeed` calls
+`restoreScroll()` from a layout effect, which one animation frame later moves
+the page by the distance the first surviving card travelled; when no remembered
+card survived, the old pixel offset is restored and the browser clamps it. The
+memory is dropped when another tab or search word is on screen — the depth
+`?shown=` is ignored, because the feed moves it while the owner scrolls — or
+when it is older than two seconds, so a later unrelated refresh never moves the
+page. While a restore is pending the feed writes no depth at all: between Next's
+scroll and the restore the viewport sits at the top of a list it is not reading,
+and the address must not say so. This is a workaround, not a feature: the file
+and its call sites go away once Next stops scrolling a retry.
 Paging stops at the tab's total,
 on a response that brings no new id (a card was hidden between two requests —
 the guard that keeps the scroll from asking forever), and on a failure, which

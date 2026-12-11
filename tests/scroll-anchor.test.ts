@@ -9,6 +9,7 @@ import {
   memoryApplies,
   pickAnchors,
   restoreShift,
+  sameAddress,
   type ScrollMemory,
 } from "../lib/scroll-anchor";
 
@@ -109,6 +110,34 @@ describe("memoryApplies", () => {
 
   it("ignores an absent memory", () => {
     expect(memoryApplies(null, memory().href, 1000)).toBe(false);
+  });
+
+  it("survives the feed writing a new depth into the address", () => {
+    // The owner scrolled while the refresh was in flight, so the feed moved the
+    // depth from 120 to 180: the same list, and the memory must still apply.
+    expect(memoryApplies(memory(), "http://localhost:3000/?shown=180", 1000)).toBe(true);
+  });
+
+  it("survives the depth appearing or disappearing around the same tab and word", () => {
+    expect(memoryApplies(memory({ href: "http://localhost:3000/?tab=all" }), "http://localhost:3000/?tab=all&shown=60", 1000)).toBe(true);
+  });
+});
+
+describe("sameAddress", () => {
+  it("treats two depths of one tab and word as the same list", () => {
+    expect(sameAddress("http://localhost:3000/?q=грузчик&shown=120", "http://localhost:3000/?q=грузчик&shown=180")).toBe(true);
+  });
+
+  it("separates two tabs", () => {
+    expect(sameAddress("http://localhost:3000/?tab=all", "http://localhost:3000/?tab=new")).toBe(false);
+  });
+
+  it("separates two search words", () => {
+    expect(sameAddress("http://localhost:3000/?q=грузчик", "http://localhost:3000/?q=продавец")).toBe(false);
+  });
+
+  it("separates the list from the vacancy page", () => {
+    expect(sameAddress("http://localhost:3000/?shown=120", "http://localhost:3000/vacancy/15")).toBe(false);
   });
 });
 
