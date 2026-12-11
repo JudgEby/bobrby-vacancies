@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   ANCHOR_LIMIT,
   RESTORE_TTL_MS,
+  cardTop,
+  collectAnchors,
   firstVisibleIndex,
   memoryApplies,
   pickAnchors,
@@ -107,5 +109,58 @@ describe("memoryApplies", () => {
 
   it("ignores an absent memory", () => {
     expect(memoryApplies(null, memory().href, 1000)).toBe(false);
+  });
+});
+
+describe("collectAnchors", () => {
+  const cards = Array.from({ length: 9 }, (_, index) => ({
+    id: index + 1,
+    top: index * 100,
+    bottom: index * 100 + 90,
+    leaving: false,
+  }));
+
+  it("takes the first cards from the top of the viewport", () => {
+    expect(collectAnchors(cards, 0).map((anchor) => anchor.id)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("never uses a card that is leaving the tab", () => {
+    const withLeaving = cards.map((card) => (card.id === 2 ? { ...card, leaving: true } : card));
+    expect(collectAnchors(withLeaving, 0).map((anchor) => anchor.id)).toEqual([1, 3, 4, 5, 6]);
+  });
+
+  it("starts at the first card still below the fold", () => {
+    expect(collectAnchors(cards, 350).map((anchor) => anchor.id)).toEqual([4, 5, 6, 7, 8]);
+  });
+
+  it("keeps the card's own top edge with its id", () => {
+    expect(collectAnchors([{ id: 42, top: -12, bottom: 70, leaving: false }], 0)).toEqual([
+      { id: 42, top: -12 },
+    ]);
+  });
+
+  it("returns nothing when the whole list has scrolled past the fold", () => {
+    expect(collectAnchors(cards, 10_000)).toEqual([]);
+  });
+});
+
+describe("cardTop", () => {
+  function sectionWith(top: number | null): HTMLElement {
+    const card = top === null ? null : { getBoundingClientRect: () => ({ top }) };
+    return {
+      querySelector: (selector: string) => (selector.includes("data-vacancy-id") ? card : null),
+    } as unknown as HTMLElement;
+  }
+
+  it("reads the card's top edge by its id", () => {
+    expect(cardTop(sectionWith(48), 7)).toBe(48);
+  });
+
+  it("returns nothing when the card is not in the list any more", () => {
+    expect(cardTop(sectionWith(null), 7)).toBeNull();
+  });
+
+  it("returns nothing when there is no list at all", () => {
+    expect(cardTop(null, 7)).toBeNull();
   });
 });
