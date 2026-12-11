@@ -88,6 +88,13 @@ Tesseract workers, the language model or sharp's per-platform binaries, and the
 crawl keeps its own `require.resolve` layout for `@tesseract.js-data/eng`
 (`lib/ocr.ts`). The price is one extra `npm install` per release build.
 
+The crawl bundle is CommonJS. `lib/ocr.ts` calls
+`createRequire(import.meta.url)`, which does not exist in CommonJS output, so
+the build defines `import.meta.url` from `__filename` with an esbuild banner
+and fails if `import.meta` survives in the bundle. Without it the child dies
+before writing a run row and the panel only says «процесс завершился, не
+сообщив о себе».
+
 ## The empty database guarantee
 
 The installer must ship an empty database, and the owner's real one must never

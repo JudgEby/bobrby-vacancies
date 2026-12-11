@@ -125,8 +125,21 @@ await build({
   format: "cjs",
   target: "node22",
   external: ["better-sqlite3", "sharp", "tesseract.js", "cheerio", "@tesseract.js-data/eng"],
+  // `lib/ocr.ts` calls `createRequire(import.meta.url)`. In a CommonJS bundle
+  // `import.meta` does not exist, and the child died with
+  // "The argument 'filename' ... Received undefined" before it could write a
+  // run row. The banner gives the bundle a real file URL.
+  define: { "import.meta.url": "__bobrbyBundleUrl" },
+  banner: {
+    js: 'const __bobrbyBundleUrl = require("node:url").pathToFileURL(__filename).href;',
+  },
   logLevel: "info",
 });
+
+const syncBundle = readFileSync(join(syncDir, "sync.cjs"), "utf8");
+if (syncBundle.includes("import_meta")) {
+  throw new Error("sync.cjs still contains import.meta; a CommonJS bundle cannot run it");
+}
 
 console.log("desktop: bundling the Electron main process");
 await build({
