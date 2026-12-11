@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { resolveDataDir } from "./db";
 import { isAutoSyncEnabled } from "./settings";
 import {
+  finishSyncRun,
   getCurrentSyncRun,
   getLastCompletedSyncRun,
   getLastSyncRun,
@@ -185,6 +186,54 @@ export function startSyncResponse(
     return Response.json({ error: "sync already running", currentRunId: result.currentRunId }, { status: 409 });
   }
   return Response.json({ error: result.error }, { status: 500 });
+}
+
+/** A crawl that was stopped on purpose: what was running and whether it was stopped. */
+export interface CancelResult {
+  cancelled: boolean;
+  pid: number | null;
+}
+
+/** Stops a process by number; `true` when the signal was delivered. */
+function killProcess(pid: number): boolean {
+  try {
+    process.kill(pid, "SIGTERM");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stops the crawl that holds the lock, for the desktop app's quit path.
+ *
+ * Killing the child alone is not enough: its `sync_runs` row would keep the
+ * lock for up to `STALE_LOCK_MINUTES`, and the next launch would answer
+ * «Сбор уже идёт» for half an hour. So the row is closed as failed in the same
+ * call, which also makes the next launch free to start again. A run whose
+ * heartbeat already stopped is left alone: it is not holding anything.
+ */
+export function cancelSync(
+  db: Database.Database,
+  deps: { kill?: (pid: number) => boolean; now?: Date } = {},
+): CancelResult {
+  const now = deps.now ?? new Date();
+  const kill = deps.kill ?? killProcess;
+  const current = getCurrentSyncRun(db);
+
+  if (current === null || !holdsLock(current, now)) {
+    return { cancelled: false, pid: null };
+  }
+
+  if (current.pid !== null) kill(current.pid);
+  finishSyncRun(
+    db,
+    current.id,
+    "failed",
+    { error: "cancelled: the program is closing" },
+    now,
+  );
+  return { cancelled: true, pid: current.pid };
 }
 
 /** Everything the sync panel and its polling route need, read in one place. */

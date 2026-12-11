@@ -13,6 +13,7 @@ import { resolveAppDataDir } from "./data-dir";
 import { pickFreePort } from "./port";
 import { crawlRunning } from "./quit";
 import { startServer, stopServer, waitForServer, type ServerHandle } from "./server";
+import { isSameOrigin } from "./url";
 
 /**
  * The desktop shell: one window, one local server behind it, one crawl child
@@ -91,7 +92,7 @@ function createWindow(url: string): void {
     return { action: "deny" };
   });
   window_.webContents.on("will-navigate", (event, target) => {
-    if (target.startsWith(baseUrl)) return;
+    if (isSameOrigin(target, baseUrl)) return;
     event.preventDefault();
     if (isWebLink(target)) void shell.openExternal(target);
   });
@@ -121,10 +122,32 @@ async function start(): Promise<void> {
       // environment on to the crawl child.
       env: { NODE_PATH: join(process.resourcesPath, "sync", "deps") },
     });
-    await waitForServer(port);
+    await waitForServer(port, 30_000, 200, server.stderrTail);
   }
 
   createWindow(baseUrl);
+}
+
+/** Brings the window back, recreating it when the user closed it. */
+function showWindow(): void {
+  if (window !== null && !window.isDestroyed()) {
+    if (window.isMinimized()) window.restore();
+    window.focus();
+    return;
+  }
+  if (baseUrl !== "") createWindow(baseUrl);
+}
+
+/** Stops the crawl through the server, so its lock row closes with it. */
+async function cancelCrawl(): Promise<void> {
+  try {
+    await fetch(`${baseUrl}/api/sync/cancel`, {
+      method: "POST",
+      signal: AbortSignal.timeout(3_000),
+    });
+  } catch {
+    // The crawl may already be gone; the quit must not wait for it.
+  }
 }
 
 async function confirmQuit(): Promise<void> {
@@ -142,7 +165,11 @@ async function confirmQuit(): Promise<void> {
         cancelId: 1,
         noLink: true,
       });
-      if (answer.response !== 0) return;
+      if (answer.response !== 0) {
+        showWindow();
+        return;
+      }
+      await cancelCrawl();
     }
   }
 
@@ -168,6 +195,12 @@ async function startupFailed(error: unknown): Promise<void> {
     app.quit();
     return;
   }
+  // A retry must not leave the previous failed server running: it would keep
+  // its port and its database handle for the rest of the session.
+  if (server !== null) {
+    await stopServer(server);
+    server = null;
+  }
   try {
     await start();
   } catch (retryError) {
@@ -183,9 +216,7 @@ if (!gotLock) {
   app.setAppUserModelId("com.judgeby.bobrbyvacancies");
 
   app.on("second-instance", () => {
-    if (window === null) return;
-    if (window.isMinimized()) window.restore();
-    window.focus();
+    showWindow();
   });
 
   app.on("window-all-closed", () => {

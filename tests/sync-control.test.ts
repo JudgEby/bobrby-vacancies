@@ -8,11 +8,12 @@ import {
   AUTO_SYNC_INTERVAL_HOURS,
   AUTO_SYNC_RETRY_MINUTES,
   buildSyncStatus,
+  cancelSync,
   shouldAutoSync,
   startSync,
   stderrLogPath,
 } from "../lib/sync-control";
-import { finishSyncRun, startSyncRun, STALE_LOCK_MINUTES } from "../lib/sync-runs";
+import { finishSyncRun, getCurrentSyncRun, startSyncRun, STALE_LOCK_MINUTES } from "../lib/sync-runs";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -140,6 +141,48 @@ describe("stderrLogPath", () => {
     expect(stderrLogPath(join(tmpdir(), "bobrby-data"))).toBe(
       join(tmpdir(), "bobrby-data", "sync.stderr.log"),
     );
+  });
+});
+
+describe("cancelSync", () => {
+  it("kills the crawl and closes its run as failed", () => {
+    const killed: number[] = [];
+    startSyncRun(db, 4242, ago(MINUTE));
+
+    const result = cancelSync(db, {
+      kill: (pid) => {
+        killed.push(pid);
+        return true;
+      },
+      now: NOW,
+    });
+
+    expect(result).toEqual({ cancelled: true, pid: 4242 });
+    expect(killed).toEqual([4242]);
+    expect(getCurrentSyncRun(db)).toBeNull();
+    expect(buildSyncStatus(db, NOW).last?.status).toBe("failed");
+    expect(buildSyncStatus(db, NOW).last?.finishedAt).toBe(NOW.toISOString());
+  });
+
+  it("does nothing when no run holds the lock", () => {
+    const killed: number[] = [];
+
+    expect(
+      cancelSync(db, {
+        kill: (pid) => {
+          killed.push(pid);
+          return true;
+        },
+        now: NOW,
+      }),
+    ).toEqual({ cancelled: false, pid: null });
+    expect(killed).toEqual([]);
+  });
+
+  it("does not touch a run whose heartbeat stopped", () => {
+    startSyncRun(db, 4242, ago((STALE_LOCK_MINUTES + 10) * MINUTE));
+
+    expect(cancelSync(db, { kill: () => true, now: NOW }).cancelled).toBe(false);
   });
 });
 

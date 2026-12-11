@@ -28,6 +28,8 @@ export interface ServerOptions {
 export interface ServerHandle {
   port: number;
   child: ChildProcess;
+  /** The last lines the server wrote to stderr, for the start-failure dialog. */
+  stderrTail: () => string;
 }
 
 /** The environment the server and the crawl it starts must see. */
@@ -53,7 +55,14 @@ export function startServer(options: ServerOptions): ServerHandle {
     windowsHide: true,
   });
 
-  return { port: options.port, child };
+  // A child that dies during startup writes its reason to stderr; without this
+  // tail the dialog would only ever say "the server did not answer".
+  let stderr = "";
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr = (stderr + chunk.toString()).slice(-4_000);
+  });
+
+  return { port: options.port, child, stderrTail: () => stderr };
 }
 
 function delay(ms: number): Promise<void> {
@@ -74,6 +83,7 @@ export async function waitForServer(
   port: number,
   timeoutMs = 30_000,
   intervalMs = 200,
+  describeChild?: () => string,
 ): Promise<void> {
   const url = `http://127.0.0.1:${port}/`;
   const deadline = Date.now() + timeoutMs;
@@ -90,9 +100,11 @@ export async function waitForServer(
     await delay(intervalMs);
   }
 
+  const child = describeChild?.().trim();
   throw new Error(
     `the local server did not answer on 127.0.0.1:${port} in ${timeoutMs} ms ` +
-      `(last: ${describeError(lastError)})`,
+      `(last: ${describeError(lastError)})` +
+      (child === undefined || child === "" ? "" : `\n${child}`),
   );
 }
 

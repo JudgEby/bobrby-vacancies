@@ -67,6 +67,17 @@ describe("startServer", () => {
     expect(handle.child.exitCode !== null || handle.child.killed).toBe(true);
   });
 
+  it("includes the server's own output in the failure", async () => {
+    writeFileSync(
+      join(dir, "server.js"),
+      'console.error("boom: cannot find the database"); process.exit(1);\n',
+    );
+    const port = await pickFreePort();
+    const handle = startServer({ appDir: dir, dataDir: dir, port });
+
+    await expect(waitForServer(port, 2_000, 50, handle.stderrTail)).rejects.toThrow(/boom/);
+  });
+
   it("rejects when nothing answers in time", async () => {
     const port = await pickFreePort();
 

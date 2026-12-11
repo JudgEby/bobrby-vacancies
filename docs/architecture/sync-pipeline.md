@@ -123,6 +123,11 @@ guard is the database lock inside the child, because two presses a moment apart
 both pass it and the second child then returns `locked` without fetching
 anything.
 
+`POST /api/sync/cancel` is the desktop app's quit path: `cancelSync` stops the
+crawl process of the current live run and finishes its row as `failed`, so the
+lock does not outlive the program by up to `STALE_LOCK_MINUTES`. With nothing
+running it answers `{cancelled: false, pid: null}` and touches nothing.
+
 ## Progress and the last run
 
 `GET /api/sync/status` (`force-dynamic`, `cache-control: no-store`) returns

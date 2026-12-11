@@ -33,7 +33,7 @@ try {
   const response = await fetch(devUrl, { signal: AbortSignal.timeout(2_000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
 } catch {
-  console.log("Сначала запустите `npm run dev` в другом терминале, затем повторите.");
+  console.log("Start `npm run dev` in another terminal, then try again.");
   process.exit(1);
 }
 

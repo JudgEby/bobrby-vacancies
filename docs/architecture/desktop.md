@@ -19,9 +19,9 @@ Windows program. The user installs it or unpacks a zip and runs
 on that machine. Every copy is independent: its own crawl, its own OCR, its own
 SQLite file.
 
-Supported systems: Windows 10 and 11, 64-bit. macOS and Linux targets exist in
-the electron-builder configs but are disabled until they can be built and
-tested on those systems.
+Supported systems: Windows 10 and 11, 64-bit. The configs build Windows only;
+macOS and Linux are a separate, later step that needs those systems to build
+and test the result.
 
 ## Processes
 
@@ -40,8 +40,12 @@ Bobrby Vacancies.exe (Electron main)
   network.
 - Readiness is the HTTP answer, not a fixed sleep (`waitForServer`).
 - Closing the window quits: `before-quit` asks `/api/sync/status` whether a
-  crawl holds the lock and, if so, shows a confirmation. A dead server never
-  blocks the quit — every failure of that check means "nothing is running".
+  crawl holds the lock and, if so, shows a confirmation. On confirm it calls
+  `/api/sync/cancel`, which stops the crawl child and closes its `sync_runs`
+  row, so the next launch is free to start again; then the server stops. On
+  «Отмена» the window comes back, even if the user had already closed it. A
+  dead server never blocks the quit — every failure of that check means
+  "nothing is running".
 - No tray icon and no work that outlives the window.
 
 ## Where the data lives
@@ -99,8 +103,7 @@ database in the user's data folder on first launch.
 | Command | What it does |
 |---|---|
 | `npm run desktop:dev` | bundles the main process and opens it against `npm run dev` on <http://localhost:3000> |
-| `npm run desktop:build` | Next standalone + crawl bundle + NSIS installer into `build/desktop/release` |
-| `npm run desktop:portable` | the same, but a portable zip with `portable.marker` |
+| `npm run desktop:build` | Next standalone + crawl bundle + the NSIS installer and the portable zip into `build/desktop/release` |
 
 `build/` is git-ignored. `asar` is off: native modules, the Tesseract worker
 and the language data stay ordinary files, which removes a class of

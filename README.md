@@ -26,8 +26,7 @@ rights, no Node.js.
 | Command | What it does |
 |---|---|
 | `npm run desktop:dev` | the Electron window against `npm run dev` |
-| `npm run desktop:build` | build the NSIS installer into `build/desktop/release` |
-| `npm run desktop:portable` | build the portable zip with `portable.marker` |
+| `npm run desktop:build` | build the installer and the portable zip into `build/desktop/release` |
 
 The installer ships an empty database: the first launch collects the vacancies
 by itself. There is no in-app updater; a new version is a new file. The Russian

@@ -42,7 +42,7 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run sync` | crawl the section and read the contact images into the database: exit 0 `ok`, 1 `partial`/`failed`, 2 locked |
 | `npm run sync -- --no-ocr` | the same crawl without contact recognition (half a minute instead of minutes) |
 | `npm run desktop:dev` | the Electron window against `npm run dev` (needs the dev server running) |
-| `npm run desktop:build` | the Windows installer; `desktop:portable` for the portable zip |
+| `npm run desktop:build` | the Windows installer and the portable zip |
 
 Every test builds its own SQLite file in a temp directory: `npm test` never
 touches `data/app.db`.

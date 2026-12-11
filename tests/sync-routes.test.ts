@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as postSettings } from "../app/api/settings/route";
+import { POST as postCancel } from "../app/api/sync/cancel/route";
 import { GET as getSyncStatus } from "../app/api/sync/status/route";
 import { closeDatabase, getDatabase } from "../lib/db";
 import { getTextScalePercent, isAutoSyncEnabled } from "../lib/settings";
 import { startSyncResponse } from "../lib/sync-control";
-import { startSyncRun } from "../lib/sync-runs";
+import { getCurrentSyncRun, startSyncRun } from "../lib/sync-runs";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 
@@ -87,6 +88,24 @@ describe("GET /api/sync/status", () => {
   it("never lets the browser serve a stale answer", async () => {
     const response = await getSyncStatus();
     expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("POST /api/sync/cancel", () => {
+  it("cancels the running crawl and closes its row", async () => {
+    startSyncRun(db, null, new Date(NOW.getTime() - 60_000));
+
+    const response = await postCancel();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ cancelled: true, pid: null });
+    expect(getCurrentSyncRun(db)).toBeNull();
+  });
+
+  it("answers that nothing was running when the lock is free", async () => {
+    const response = await postCancel();
+
+    expect(await response.json()).toEqual({ cancelled: false, pid: null });
   });
 });
 

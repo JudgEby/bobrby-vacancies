@@ -20,22 +20,23 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 const out = join(root, "build", "desktop");
 const syncDir = join(out, "sync");
-const portable = process.argv.includes("--portable");
 
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-const deps = pkg.dependencies;
 
 function run(command, cwd = root) {
   execSync(command, { cwd, stdio: "inherit" });
 }
 
+/** The version actually installed here, so a release build pins what was tested. */
+function installedVersion(name) {
+  return JSON.parse(
+    readFileSync(join(root, "node_modules", name, "package.json"), "utf8"),
+  ).version;
+}
+
 function pin(...names) {
   const pinned = {};
-  for (const name of names) {
-    const version = deps[name];
-    if (version === undefined) throw new Error(`package.json has no dependency ${name}`);
-    pinned[name] = version;
-  }
+  for (const name of names) pinned[name] = installedVersion(name);
   return pinned;
 }
 
@@ -141,11 +142,10 @@ await sharp(join(root, "app", "icon.svg")).resize(256, 256).png().toFile(join(ou
 console.log("desktop: writing the portable marker");
 writeFileSync(join(out, "portable.marker"), "");
 
-console.log("desktop: electron-builder");
-if (portable) {
-  run(`npx electron-builder --config electron-builder.portable.yml --win --x64`);
-} else {
-  run("npx electron-builder --config electron-builder.yml --win --x64");
-}
+console.log("desktop: electron-builder: installer");
+run("npx electron-builder --config electron-builder.yml --win --x64");
+
+console.log("desktop: electron-builder: portable zip");
+run("npx electron-builder --config electron-builder.portable.yml --win --x64");
 
 console.log(`desktop: done — see ${join(out, "release")}`);
