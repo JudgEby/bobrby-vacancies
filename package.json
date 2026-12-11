@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "sync": "tsx scripts/sync.ts",
-    "desktop:dev": "node scripts/desktop/dev.mjs"
+    "desktop:dev": "node scripts/desktop/dev.mjs",
+    "desktop:build": "node scripts/desktop/build.mjs",
+    "desktop:portable": "node scripts/desktop/build.mjs --portable"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
@@ -29,7 +31,8 @@
     "@types/react-dom": "^19",
     "domhandler": "^6.0.1",
     "electron": "^45.7.0",
-    "esbuild": "^0.25.12",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"

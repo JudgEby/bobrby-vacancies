@@ -1,0 +1,29 @@
+appId: com.judgeby.bobrbyvacancies
+productName: Bobrby Vacancies
+directories:
+  output: build/desktop/release
+  buildResources: build/desktop
+asar: false
+npmRebuild: false
+files:
+  - build/desktop/main.cjs
+  - package.json
+  - "!node_modules/**/*"
+extraResources:
+  - from: build/desktop/next
+    to: next
+  - from: build/desktop/sync
+    to: sync
+    filter:
+      - "**/*"
+extraFiles:
+  # `resolveAppDataDir` switches the data folder to `data/` beside the exe when
+  # this file is present. It exists only in the portable build.
+  - from: build/desktop/portable.marker
+    to: portable.marker
+win:
+  target:
+    - target: zip
+      arch: [x64]
+  icon: icon.png
+  artifactName: Bobrby-Vacancies-${version}-win-x64.${ext}

@@ -1,0 +1,124 @@
+# Desktop application
+
+Covers: `electron/` (`main.ts`, `server.ts`, `port.ts`, `data-dir.ts`,
+`quit.ts`), `scripts/desktop/` (the build and dev launchers),
+`electron-builder.yml`, `electron-builder.portable.yml`, the `output:
+"standalone"` and `NEXT_PUBLIC_APP_VERSION` entries in `next.config.ts`, the
+first-run branch in `app/page.tsx`, the version line in
+`app/_components/sidebar.tsx`.
+Read when: changing the window, the startup sequence, where user data lives,
+the installer, the portable build, or the crawl's packaging.
+Design: `docs/superpowers/specs/2026-12-11-electron-desktop-design.md`
+(working file, not committed).
+
+## What it is
+
+The same Next.js application, wrapped in an Electron window and shipped as a
+Windows program. The user installs it or unpacks a zip and runs
+`Bobrby Vacancies.exe`; there is no terminal, no Node.js and no GitHub account
+on that machine. Every copy is independent: its own crawl, its own OCR, its own
+SQLite file.
+
+Supported systems: Windows 10 and 11, 64-bit. macOS and Linux targets exist in
+the electron-builder configs but are disabled until they can be built and
+tested on those systems.
+
+## Processes
+
+```
+Bobrby Vacancies.exe (Electron main)
+├─ window: BrowserWindow → http://127.0.0.1:<free port>
+├─ Next standalone server (`resources/next/server.js`)
+│    started as Electron running in its Node role (ELECTRON_RUN_AS_NODE)
+└─ crawl child (`resources/sync/sync.cjs`), only while a crawl runs
+```
+
+- One instance: `app.requestSingleInstanceLock()`; a second launch focuses the
+  first window.
+- The port comes from `pickFreePort()` (bind to port 0, close the probe). The
+  server is started with `HOSTNAME=127.0.0.1`, so nothing is exposed to the
+  network.
+- Readiness is the HTTP answer, not a fixed sleep (`waitForServer`).
+- Closing the window quits: `before-quit` asks `/api/sync/status` whether a
+  crawl holds the lock and, if so, shows a confirmation. A dead server never
+  blocks the quit — every failure of that check means "nothing is running".
+- No tray icon and no work that outlives the window.
+
+## Where the data lives
+
+| Build | Folder |
+|---|---|
+| installer | `%APPDATA%\BobrbyVacancies\app.db` |
+| portable | `data\app.db` next to the exe |
+| development / `npm run sync` | `data/app.db` under the repository |
+
+`resolveDataDir()` in `lib/db.ts` reads `BOBRBY_DATA_DIR`, which the Electron
+main process sets from `resolveAppDataDir()` in `electron/data-dir.ts`. A
+`portable.marker` file next to the exe switches the folder to `data\` beside
+it; only the portable build carries that file (`extraFiles` in
+`electron-builder.portable.yml`). `BOBRBY_DB_PATH` still wins over both and is
+how the tests point at their own files.
+
+The installer is per-user (`nsis.perMachine: false`, one-click), so it needs no
+administrator rights, and `deleteAppDataOnUninstall: false` keeps the database
+when the program is uninstalled.
+
+## The crawl inside the package
+
+`scripts/desktop/build.mjs` bundles `scripts/sync.ts` into
+`build/desktop/sync/sync.cjs` and installs the crawl's own dependency tree into
+the same folder (`better-sqlite3`, `cheerio`, `sharp`, `tesseract.js`,
+`@tesseract.js-data/eng` and their closure). The bundle goes into the app as
+`resources/sync`, and `BOBRBY_SYNC_ENTRY` tells `buildSyncSpawn()` to run it
+with `ELECTRON_RUN_AS_NODE=1`.
+
+The dependency folder is named `deps`, not `node_modules`: the packager's app
+filter (`!node_modules/**`) also strips `extraResources`, so a tree under that
+name disappears from the package. Node finds `deps` through `NODE_PATH`, which
+the Electron main process puts into the server environment; the crawl child
+inherits it.
+
+The separate tree is deliberate: the Next server trace never has to know about
+Tesseract workers, the language model or sharp's per-platform binaries, and the
+crawl keeps its own `require.resolve` layout for `@tesseract.js-data/eng`
+(`lib/ocr.ts`). The price is one extra `npm install` per release build.
+
+## The empty database guarantee
+
+The installer must ship an empty database, and the owner's real one must never
+be inside a package. Next traces `data/` as a runtime file of this project, so
+`.next/standalone` used to contain `data/app.db` — and the first installer
+carried it. Two guards now prevent that: `outputFileTracingExcludes` in
+`next.config.ts` keeps `data/` out of the trace, and `build.mjs` deletes the
+staged `data/` folder and fails the build if any `.db`, `.db-wal` or `.db-shm`
+file is still under the staged tree. The packaged app creates its own empty
+database in the user's data folder on first launch.
+
+## Building
+
+| Command | What it does |
+|---|---|
+| `npm run desktop:dev` | bundles the main process and opens it against `npm run dev` on <http://localhost:3000> |
+| `npm run desktop:build` | Next standalone + crawl bundle + NSIS installer into `build/desktop/release` |
+| `npm run desktop:portable` | the same, but a portable zip with `portable.marker` |
+
+`build/` is git-ignored. `asar` is off: native modules, the Tesseract worker
+and the language data stay ordinary files, which removes a class of
+"works in dev, breaks when packaged" bugs.
+
+The icon is rendered from `app/icon.svg` with sharp at build time. The version
+comes from `package.json` and reaches the UI through
+`NEXT_PUBLIC_APP_VERSION` (see `lib/version.ts`).
+
+## Unsigned builds
+
+There is no code-signing certificate. Windows SmartScreen shows «Windows
+protected your PC»; the user presses «Подробнее» → «Выполнить в любом случае».
+The Russian one-pager for the people who receive the program is
+`docs/desktop/install-ru.md`.
+
+## Updating
+
+There is no in-app updater and no download link: a new version is a new file
+from the owner. Installing over the old version keeps the database, because it
+lives outside the program folder.

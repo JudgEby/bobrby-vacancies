@@ -2,16 +2,14 @@
 
 A local, single-user tracker for the vacancies of `https://bobr.by/job/vacancy/`.
 It collects every listing into a SQLite file, reads the phone numbers and e-mail
-addresses that the site draws as images, and keeps the owner's marks: favourite,
-answered with a note, not interesting. Next.js (App Router, TypeScript) serves
-the UI; a detached Node process does the crawl; nothing leaves the machine.
+addresses the site draws as images, and keeps the owner's marks. Next.js
+(App Router, TypeScript) serves the UI; a detached Node process does the crawl;
+nothing leaves the machine.
 
-Status: **Phase 10 done**. The whole roadmap is built and covered by
-`npm test`: the parser, the database, the crawl, contact
-recognition and the screens — list, detail, marks, notes and the sync panel.
-The approved design is
-`DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is in
-`docs/architecture/`, the build order in `docs/ROADMAP.md`.
+Status: **Phase 10 done** — the whole roadmap is built and covered by
+`npm test`. The approved design is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`;
+`docs/architecture/` says what the code does; `docs/ROADMAP.md` is the build
+order.
 
 ## Workflow
 
@@ -43,6 +41,8 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run start` | serve a finished build |
 | `npm run sync` | crawl the section and read the contact images into the database: exit 0 `ok`, 1 `partial`/`failed`, 2 locked |
 | `npm run sync -- --no-ocr` | the same crawl without contact recognition (half a minute instead of minutes) |
+| `npm run desktop:dev` | the Electron window against `npm run dev` (needs the dev server running) |
+| `npm run desktop:build` | the Windows installer; `desktop:portable` for the portable zip |
 
 Every test builds its own SQLite file in a temp directory: `npm test` never
 touches `data/app.db`.
@@ -53,11 +53,13 @@ touches `data/app.db`.
 |---|---|
 | `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, actions, note, copy, sync, text-size, undo, bulk-bar, confirm-dialog), `globals.css`, `api/` (list, state, undo, sync, settings) |
 | `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
-| `scripts/` | `sync.ts`, the body of `npm run sync` |
+| `scripts/` | `sync.ts`, the body of `npm run sync`; `desktop/` — the desktop build and dev launchers |
+| `electron/` | the desktop shell: `main.ts` (window, quit, menu), `server.ts` (the local Next server), `port.ts`, `data-dir.ts`, `quit.ts`; packaging configs `electron-builder.yml` and `electron-builder.portable.yml` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
 | `docs/architecture/` | what the code does, one topic per file |
 | `docs/ROADMAP.md` | the build order: one phase per session, with acceptance checks |
+| `docs/desktop/` | the Russian one-pager for the people who receive the desktop program |
 | `data/` | the SQLite file, its caches and logs; contents git-ignored except `.gitkeep` |
 | `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` | the approved design and its reasoning |
 
@@ -81,25 +83,17 @@ committed; they are not project documentation.
 
 ## Gotchas
 
-- **`examples/` holds the owner's browser saves** — leave them alone; the parser
-  is tested against the frozen live copies in `tests/fixtures/`, which differ
-  from those saves (relative links, no `inited`).
-- **Contact images use `src="data: image/png;base64,..."` — a space after
-  `data:`**, so `[src^="data:image/png"]` matches nothing.
-- **Page 1 holds 49 cards, later pages 50:** its first slot is a promo banner,
-  and a document-wide `rec_id` count also catches an ad — `parser.md` §Where each
-  field comes from.
-- **A card may carry several phone numbers** (11 of 49 cards on page 1 carry
-  2–3, all inside one `li.card-simple__phones`). Never keep only the first.
-- **VIP cards have no `a.obn__item-title`**; the title is in
-  `a.obn__item_topsw_title`. `parser.md` §Fields lists every selector and trap.
+- **`examples/` holds the owner's browser saves** — leave them alone; tests use
+  `tests/fixtures/`.
+- **The site's traps are in `parser.md` §Fields and §Where each field comes
+  from**: a space in `data: image/png`, 49 cards on page 1, several phones in one
+  card, VIP titles without `a.obn__item-title`.
 - **The site hides contacts on purpose.** OCR is best-effort; every recognised
   contact is shown next to its image and labelled automatic.
-- **The OCR model ships in `node_modules`** (`@tesseract.js-data/eng`), so
-  recognition needs no network after `npm install` — `sync-pipeline.md`
-  §Contact recognition.
-- **`robots.txt`** disallows the site's keyword search and some service filters;
-  listing pagination is allowed. Keep one request at a time, 1.2 s apart.
+- **The OCR model ships in `node_modules`** (`@tesseract.js-data/eng`); no
+  network is needed after `npm install`.
+- **`robots.txt`** allows listing pagination only; keep one request at a time,
+  1.2 s apart.
 - `data/` is git-ignored: never commit the database, a WAL file or OCR weights.
 
 ## Read Map
@@ -119,11 +113,11 @@ committed; they are not project documentation.
 | change the bulk selection, its bar or a batch mark | `ui-and-api.md` (Bulk selection), `data-model.md` (a batch is one chip) | `lib/selection.ts`, `lib/bulk-mark.ts`, `app/_components/bulk-bar.tsx`, `app/_components/vacancy-feed.tsx` | `npm test` (selection and bulk tests), `npm run build`, check in the browser |
 | add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | `npm test` (state-route), `npm run typecheck` |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |
+| change the desktop shell, packaging, or where user data lives | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml`, `next.config.ts` | `npm test` (the electron tests), `npm run desktop:build`, the smoke checklist in the plan |
 | Anything not listed above | `overview.md` | — | — |
 
-IMPORTANT: Start with the files mapped to your current task. If they are not
-enough, read the code they point to — never load the entire
-`docs/architecture/` folder at once.
+IMPORTANT: start with the files mapped to your task; read the code they point
+to, never the whole `docs/architecture/` at once.
 
 ## Docs Hygiene
 

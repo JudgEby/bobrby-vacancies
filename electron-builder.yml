@@ -1,0 +1,29 @@
+appId: com.judgeby.bobrbyvacancies
+productName: Bobrby Vacancies
+directories:
+  output: build/desktop/release
+  buildResources: build/desktop
+asar: false
+npmRebuild: false
+files:
+  - build/desktop/main.cjs
+  - package.json
+  - "!node_modules/**/*"
+extraResources:
+  - from: build/desktop/next
+    to: next
+  - from: build/desktop/sync
+    to: sync
+    filter:
+      - "**/*"
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: icon.png
+  artifactName: Bobrby-Vacancies-Setup-${version}.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  artifactName: Bobrby-Vacancies-Setup-${version}.${ext}

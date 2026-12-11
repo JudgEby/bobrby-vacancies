@@ -115,6 +115,11 @@ async function start(): Promise<void> {
       dataDir,
       port,
       syncEntry: join(process.resourcesPath, "sync", "sync.cjs"),
+      // The crawl's dependencies live in `sync/deps`, outside a `node_modules`
+      // folder on purpose: the packager's app filter strips every
+      // `node_modules` path, including extraResources. The server passes this
+      // environment on to the crawl child.
+      env: { NODE_PATH: join(process.resourcesPath, "sync", "deps") },
     });
     await waitForServer(port);
   }

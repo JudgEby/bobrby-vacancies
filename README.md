@@ -13,6 +13,28 @@ Nothing leaves the machine: no account, no cloud service, no database server.
 - A Windows, macOS or Linux machine; the project is developed and used on
   Windows.
 
+## Desktop application
+
+The same app is shipped as a Windows program for people who will never open a
+terminal: an installer and a portable zip, both built from this repository. The
+window shows the local server; the data lives in `%APPDATA%\BobrbyVacancies`
+(or in `data\` beside the exe for the portable build).
+
+Requirements for the packaged app: Windows 10 or 11, 64-bit; no administrator
+rights, no Node.js.
+
+| Command | What it does |
+|---|---|
+| `npm run desktop:dev` | the Electron window against `npm run dev` |
+| `npm run desktop:build` | build the NSIS installer into `build/desktop/release` |
+| `npm run desktop:portable` | build the portable zip with `portable.marker` |
+
+The installer ships an empty database: the first launch collects the vacancies
+by itself. There is no in-app updater; a new version is a new file. The Russian
+instructions for the people who receive the program are in
+`docs/desktop/install-ru.md`; what the code does is in
+`docs/architecture/desktop.md`.
+
 ## First run
 
 ```
@@ -108,6 +130,10 @@ site.
 - `data/sync.stderr.log` — the last error output of a detached crawl, useful
   when a crawl dies before it writes its run row.
 - `data/tessdata/` — unused; the OCR model lives in `node_modules`.
+
+The packaged app keeps the same file in `%APPDATA%\BobrbyVacancies` (installed
+copy) or in `data\` beside the exe (portable copy); the source layout is what
+`npm run dev` and `npm run sync` use.
 
 **Backup:** stop the dev server (`Ctrl+C`) and copy `data/app.db`. If
 `data/app.db-wal` and `data/app.db-shm` also exist, copy them along with it.
