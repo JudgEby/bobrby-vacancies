@@ -8,8 +8,8 @@ the UI; a detached Node process does the crawl; nothing leaves the machine.
 
 Status: **Phase 10 done**. The whole roadmap is built and covered by
 `npm test`: the parser, the database, the crawl, contact
-recognition and the screens — list with its endless scroll, detail, marks,
-notes and the sync panel. The approved design is
+recognition and the screens — list, detail, marks, notes and the sync panel.
+The approved design is
 `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; what the code does is in
 `docs/architecture/`, the build order in `docs/ROADMAP.md`.
 
@@ -52,7 +52,7 @@ touches `data/app.db`.
 | Path | Contents |
 |---|---|
 | `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, actions, copy, sync, text-size, undo, bulk-bar, confirm-dialog), `globals.css`, `icon.svg` (icon), `api/` (list, state, undo, sync, settings) |
-| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts` (DDL), `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
+| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
