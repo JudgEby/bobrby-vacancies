@@ -114,3 +114,133 @@ export function memoryApplies(
   if (memory.href !== href) return false;
   return now - memory.at <= ttlMs;
 }
+
+/** One card as the document reports it while the memory is being taken. */
+export interface CardRect {
+  id: number;
+  top: number;
+  bottom: number;
+  /** The card is playing its goodbye: it is about to leave the list. */
+  leaving: boolean;
+}
+
+/**
+ * The anchors taken from the cards on screen: leaving cards are ignored, the
+ * search starts at the first card still below the fold, and at most `limit`
+ * cards are kept in reading order.
+ */
+export function collectAnchors(
+  cards: readonly CardRect[],
+  foldTop: number,
+  limit: number = ANCHOR_LIMIT,
+): ScrollAnchor[] {
+  const standing = cards.filter((card) => !card.leaving);
+  if (standing.length === 0) return [];
+  const index = firstVisibleIndex(standing.length, (position) => standing[position], foldTop);
+  if (index < 0) return [];
+  return pickAnchors(
+    standing.slice(index).map((card) => ({ id: card.id, top: card.top })),
+    limit,
+  );
+}
+
+/**
+ * The card's top edge in viewport pixels, or null when it is not in the list.
+ * The selector is built from a number, so it needs no escaping.
+ */
+export function cardTop(section: HTMLElement | null, id: number): number | null {
+  if (section === null) return null;
+  const card = section.querySelector(`[data-vacancy-id="${id}"]`) as HTMLElement | null;
+  if (card === null) return null;
+  return card.getBoundingClientRect().top;
+}
+
+/**
+ * Reads the list on screen into a memory. Null outside the browser and when
+ * there is no list: there is nothing to hold on to then.
+ */
+export function captureScroll(
+  section: HTMLElement | null,
+  now: number = Date.now(),
+): ScrollMemory | null {
+  if (section === null || typeof window === "undefined") return null;
+
+  const cards: CardRect[] = [];
+  for (const child of Array.from(section.children)) {
+    if (!(child instanceof HTMLElement)) continue;
+    const id = Number(child.getAttribute("data-vacancy-id") ?? "");
+    if (!Number.isInteger(id) || id <= 0) continue;
+    const rect = child.getBoundingClientRect();
+    cards.push({
+      id,
+      top: rect.top,
+      bottom: rect.bottom,
+      leaving: child.classList.contains("is-leaving"),
+    });
+  }
+
+  return {
+    anchors: collectAnchors(cards, 0),
+    scrollY: window.scrollY,
+    href: window.location.href,
+    at: now,
+  };
+}
+
+/** The list on screen: the one `.cards` section the feed renders. */
+export function listSection(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  return document.querySelector<HTMLElement>("section.cards");
+}
+
+/**
+ * The memory of the refresh in flight. There is one list per page, so one
+ * memory: the island that starts the refresh saves it here and the feed takes
+ * it back when the new rows arrive.
+ */
+let pending: ScrollMemory | null = null;
+
+/**
+ * Saves the place before a server refresh. Every island calls this right before
+ * its `router.refresh()`.
+ */
+export function rememberScroll(section: HTMLElement | null = listSection()): void {
+  pending = captureScroll(section);
+}
+
+/**
+ * Puts the page back after a refresh replaced the rows, and forgets the memory.
+ *
+ * The restore waits one animation frame: Next.js scrolls the document inside
+ * the commit's layout effects (vercel/next.js#98323), so a write in the same
+ * pass would be overwritten. A frame later the position is ours to set.
+ */
+export function restoreScroll(section: HTMLElement | null): void {
+  const saved = pending;
+  pending = null;
+  if (saved === null || typeof window === "undefined") return;
+  if (!memoryApplies(saved, window.location.href, Date.now())) return;
+
+  requestAnimationFrame(() => {
+    // Another screen was reached in the meantime: nothing to put back here.
+    if (section === null || !section.isConnected) return;
+    applyScroll(saved, section);
+  });
+}
+
+/**
+ * Puts the page back where the memory was taken: the first remembered card
+ * returns to its old top edge. When none of them survived — the owner marked
+ * every card they were looking at — the old pixel offset is the closest honest
+ * place, and the browser clamps it to the shorter document.
+ */
+export function applyScroll(memory: ScrollMemory, section: HTMLElement | null): void {
+  if (typeof window === "undefined") return;
+
+  const shift = restoreShift(memory.anchors, (id) => cardTop(section, id));
+  if (shift === null) {
+    window.scrollTo(0, memory.scrollY);
+    return;
+  }
+  if (shift !== 0) window.scrollBy(0, shift);
+}
