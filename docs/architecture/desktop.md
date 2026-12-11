@@ -76,10 +76,11 @@ the same folder (`better-sqlite3`, `cheerio`, `sharp`, `tesseract.js`,
 `resources/sync`, and `BOBRBY_SYNC_ENTRY` tells `buildSyncSpawn()` to run it
 with `ELECTRON_RUN_AS_NODE=1`.
 
-The dependency folder is named `deps`, not `node_modules`: the packager's app
+The dependency folders are named `deps`, not `node_modules`: the packager's app
 filter (`!node_modules/**`) also strips `extraResources`, so a tree under that
-name disappears from the package. Node finds `deps` through `NODE_PATH`, which
-the Electron main process puts into the server environment; the crawl child
+name disappears from the package. Node finds both trees through `NODE_PATH`,
+which the Electron main process puts into the server environment
+(`next/deps` for the server itself, `sync/deps` for the crawl); the crawl child
 inherits it.
 
 The separate tree is deliberate: the Next server trace never has to know about

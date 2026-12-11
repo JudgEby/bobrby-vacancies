@@ -7,9 +7,10 @@ import {
   type MenuItemConstructorOptions,
 } from "electron";
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 import { resolveAppDataDir } from "./data-dir";
+import { startupDetail } from "./diagnostics";
 import { pickFreePort } from "./port";
 import { crawlRunning } from "./quit";
 import { startServer, stopServer, waitForServer, type ServerHandle } from "./server";
@@ -116,11 +117,15 @@ async function start(): Promise<void> {
       dataDir,
       port,
       syncEntry: join(process.resourcesPath, "sync", "sync.cjs"),
-      // The crawl's dependencies live in `sync/deps`, outside a `node_modules`
-      // folder on purpose: the packager's app filter strips every
-      // `node_modules` path, including extraResources. The server passes this
-      // environment on to the crawl child.
-      env: { NODE_PATH: join(process.resourcesPath, "sync", "deps") },
+      // The packager's app filter strips every `node_modules` path, including
+      // extraResources, so both dependency trees are named `deps` and found
+      // through NODE_PATH. The server passes this environment on to the crawl.
+      env: {
+        NODE_PATH: [
+          join(process.resourcesPath, "next", "deps"),
+          join(process.resourcesPath, "sync", "deps"),
+        ].join(delimiter),
+      },
     });
     await waitForServer(port, 30_000, 200, server.stderrTail);
   }
@@ -184,7 +189,7 @@ async function startupFailed(error: unknown): Promise<void> {
     type: "error",
     title: "Вакансии Бобруйска",
     message: "Не удалось запустить программу",
-    detail: message,
+    detail: startupDetail(message),
     buttons: ["Повторить", "Закрыть"],
     defaultId: 0,
     cancelId: 1,

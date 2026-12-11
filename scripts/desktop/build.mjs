@@ -68,6 +68,10 @@ if (!existsSync(join(standalone, "server.js"))) {
 // absolute path. Copying with dereference gives a plain, relocatable folder.
 const staged = join(out, "next");
 cpSync(standalone, staged, { recursive: true, dereference: true });
+// The packager's `!node_modules/**` filter also strips extraResources, so the
+// server's tree is renamed and found through NODE_PATH (see electron/main.ts).
+const stagedModules = join(staged, "node_modules");
+if (existsSync(stagedModules)) renameSync(stagedModules, join(staged, "deps"));
 cpSync(join(root, ".next", "static"), join(staged, ".next", "static"), {
   recursive: true,
 });
