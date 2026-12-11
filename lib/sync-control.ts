@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { spawn } from "node:child_process";
+import { spawn, type SpawnOptions } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { join } from "node:path";
 
@@ -70,6 +70,42 @@ export function stderrLogPath(dataDir: string = resolveDataDir()): string {
   return join(dataDir, "sync.stderr.log");
 }
 
+/** Everything needed to start the crawl, decided without starting it. */
+export interface SyncSpawn {
+  command: string;
+  args: string[];
+  env: Partial<NodeJS.ProcessEnv>;
+  cwd: string;
+}
+
+/**
+ * The command of the crawl. In development it is the TypeScript entry point
+ * run through `tsx`, the same command `npm run sync` uses. A packaged app has
+ * no `tsx` and no sources: the build writes a bundle and passes its path in
+ * `BOBRBY_SYNC_ENTRY`. `ELECTRON_RUN_AS_NODE` makes `electron.exe` behave as a
+ * plain Node process, so the bundle runs on the Node inside the app.
+ */
+export function buildSyncSpawn(
+  env: Partial<NodeJS.ProcessEnv> = process.env,
+  cwd: string = process.cwd(),
+): SyncSpawn {
+  const bundled = env.BOBRBY_SYNC_ENTRY;
+  if (bundled !== undefined && bundled !== "") {
+    return {
+      command: process.execPath,
+      args: [bundled],
+      env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
+      cwd,
+    };
+  }
+  return {
+    command: process.execPath,
+    args: ["--import", "tsx", "scripts/sync.ts"],
+    env,
+    cwd,
+  };
+}
+
 /**
  * The detached crawl: its own process group, no pipes, so neither a Next.js
  * reload nor a closed terminal can kill it, and a run outlives the request that
@@ -86,13 +122,15 @@ export function spawnSyncProcess(): number | null {
   }
 
   try {
-    const child = spawn(process.execPath, ["--import", "tsx", "scripts/sync.ts"], {
-      cwd: process.cwd(),
+    const spawnOptions = buildSyncSpawn();
+    const options: SpawnOptions = {
+      cwd: spawnOptions.cwd,
       detached: true,
       stdio: ["ignore", "ignore", stderr],
       windowsHide: true,
-      env: process.env,
-    });
+      env: spawnOptions.env as NodeJS.ProcessEnv,
+    };
+    const child = spawn(spawnOptions.command, spawnOptions.args, options);
     child.unref();
     return child.pid ?? null;
   } finally {
