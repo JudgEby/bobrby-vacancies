@@ -1,19 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { NOTE_MAX_LENGTH, normaliseNote } from "@/lib/state";
+import { rememberScroll } from "@/lib/scroll-anchor";
+import { NOTE_MAX_LENGTH, normaliseNote, stateErrorMessage } from "@/lib/state";
 
 import type { KeyboardEvent } from "react";
 
 type NoteState = "idle" | "saving" | "failed";
-
-/** What a failed save tells the owner, by the server's answer. */
-function messageFor(status: number): string {
-  if (status === 404) return "Вакансия не найдена — возможно, база обновилась.";
-  return "Не удалось сохранить. Попробуйте ещё раз.";
-}
 
 interface VacancyNoteProps {
   vacancyId: number;
@@ -33,6 +28,9 @@ interface VacancyNoteProps {
  */
 export function VacancyNote({ vacancyId, note, variant = "card" }: VacancyNoteProps) {
   const router = useRouter();
+  const root = useRef<HTMLDivElement | null>(null);
+  /** Whether the closing editor should hand the keyboard back to its button. */
+  const returnFocus = useRef(false);
   const [saved, setSaved] = useState(note ?? "");
   const [draft, setDraft] = useState(note ?? "");
   const [editing, setEditing] = useState(false);
@@ -40,6 +38,14 @@ export function VacancyNote({ vacancyId, note, variant = "card" }: VacancyNotePr
   const [error, setError] = useState<string | null>(null);
 
   const empty = saved === "";
+
+  // Closing the editor removes the focused textarea; without this the keyboard
+  // user lands on the page body and has to find the block again.
+  useEffect(() => {
+    if (editing || !returnFocus.current) return;
+    returnFocus.current = false;
+    root.current?.querySelector<HTMLButtonElement>(".note-edit, .note-empty-button")?.focus();
+  }, [editing]);
 
   function startEditing(): void {
     setDraft(saved);
@@ -53,6 +59,7 @@ export function VacancyNote({ vacancyId, note, variant = "card" }: VacancyNotePr
     setDraft(saved);
     setState("idle");
     setError(null);
+    returnFocus.current = true;
     setEditing(false);
   }
 
@@ -68,7 +75,7 @@ export function VacancyNote({ vacancyId, note, variant = "card" }: VacancyNotePr
       });
       if (!response.ok) {
         setState("failed");
-        setError(messageFor(response.status));
+        setError(stateErrorMessage(response.status));
         return;
       }
       // An empty note is stored as none, so the block falls back to its quiet
@@ -76,8 +83,12 @@ export function VacancyNote({ vacancyId, note, variant = "card" }: VacancyNotePr
       const value = normaliseNote(draft) ?? "";
       setSaved(value);
       setDraft(value);
-      setEditing(false);
       setState("idle");
+      returnFocus.current = true;
+      setEditing(false);
+      // The refresh may scroll the document to the top (vercel/next.js#98323);
+      // the feed puts the page back where the owner was reading.
+      rememberScroll();
       router.refresh();
     } catch {
       setState("failed");
@@ -88,7 +99,9 @@ export function VacancyNote({ vacancyId, note, variant = "card" }: VacancyNotePr
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if (event.key === "Escape") {
       event.preventDefault();
-      cancel();
+      // While the save is on the wire «Отмена» is disabled too: what the server
+      // is about to store must not be silently dropped from under it.
+      if (state !== "saving") cancel();
     } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       void save();
@@ -100,6 +113,7 @@ export function VacancyNote({ vacancyId, note, variant = "card" }: VacancyNotePr
       className={empty && !editing ? "card-note is-empty" : "card-note"}
       aria-label="Заметка к вакансии"
       role="group"
+      ref={root}
     >
       {editing ? (
         <>

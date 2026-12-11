@@ -179,7 +179,7 @@ scrolls the page up when a refresh has to retry after a native
 `window.history.replaceState` changed the search params
 (vercel/next.js#98323). `lib/scroll-anchor.ts` holds the owner's place instead.
 Every island that is about to refresh (`VacancyFeed`'s bulk mark,
-`VacancyActions`' mark and note, `UndoPanel`, `SyncPanel`) calls
+`VacancyActions`' mark, `VacancyNote`'s save, `UndoPanel`, `SyncPanel`) calls
 `rememberScroll()` first, which records the up to five cards at the top of the
 viewport — skipping cards that are already playing their goodbye — together
 with the pixel offset and the address. Once the rows on screen are the server's

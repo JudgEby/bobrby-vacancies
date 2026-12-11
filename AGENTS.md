@@ -51,7 +51,7 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list screen), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, actions, note, copy, sync, text-size, undo, bulk-bar, confirm-dialog), `globals.css`, `icon.svg` (icon), `api/` (list, state, undo, sync, settings) |
+| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, actions, note, copy, sync, text-size, undo, bulk-bar, confirm-dialog), `globals.css`, `api/` (list, state, undo, sync, settings) |
 | `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
 | `scripts/` | `sync.ts`, the body of `npm run sync` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
@@ -115,7 +115,7 @@ committed; they are not project documentation.
 | change a tab, the search, a card or the endless scroll | `ui-and-api.md` (List) | `app/page.tsx`, `app/_components/`, `lib/list-*.ts`, `lib/search.ts`, `lib/tab-membership.ts`, `app/api/list/route.ts` | `npm test` (list-page, list-paging, list-route, vacancy-feed), `npm run build`, check in the browser |
 | change the frame, the sidebar or its settings view | `ui-and-api.md` (Frame and sidebar) | `app/layout.tsx`, `app/_components/sidebar.tsx`, `lib/sidebar.ts`, `app/globals.css` | `npm test` (sidebar, sidebar-view, root-layout), `npm run build`, check in the browser |
 | change the detail page or its contact images | `ui-and-api.md` (Detail), `data-model.md` (`contact_images`) | `app/vacancy/[id]/page.tsx`, `lib/detail-page.ts`, `app/_components/vacancy-detail.tsx` | `npm test` (detail-page, vacancy-detail, contact-images), `npm run build`, `/vacancy/<id>` and a bad id in the browser |
-| change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `lib/state.ts`, `lib/action-log.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, undo tests), `npm run build` |
+| change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `lib/state.ts`, `lib/action-log.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-note.tsx`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, note, undo), `npm run build` |
 | change the bulk selection, its bar or a batch mark | `ui-and-api.md` (Bulk selection), `data-model.md` (a batch is one chip) | `lib/selection.ts`, `lib/bulk-mark.ts`, `app/_components/bulk-bar.tsx`, `app/_components/vacancy-feed.tsx` | `npm test` (selection and bulk tests), `npm run build`, check in the browser |
 | add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | `npm test` (state-route), `npm run typecheck` |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |

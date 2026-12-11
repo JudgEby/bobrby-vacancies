@@ -63,7 +63,7 @@ Each card has three buttons: **«В избранное»**, **«Ответил»
 интересно»**. One status per vacancy; pressing the active button again clears
 the mark. Marks are stored in separate tables, so a re-sync never erases them.
 
-**«＋ добавить заметку»** sits where the note will appear, between the contacts
+**«+ добавить заметку»** sits where the note will appear, between the contacts
 and the description — not among the buttons. A saved note shows its text with an
 **«Изменить»** press, which turns the block into a field with **«Сохранить»** and
 **«Отмена»**; only the save press writes, so a half-typed line never lands in the

@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-import { nextStatus, type StateCommand } from "@/lib/state";
+import { nextStatus, stateErrorMessage, type StateCommand } from "@/lib/state";
+import { rememberScroll } from "@/lib/scroll-anchor";
 import { leavesTab, type CardChange } from "@/lib/tab-membership";
 import type { VacancyStatus, VacancyTab } from "@/lib/repository";
 
@@ -18,12 +19,6 @@ const LEAVE_FALLBACK_MS = 380;
 
 /** A beat after the card is gone, before the list closes the gap. */
 const LEAVE_SETTLE_MS = 160;
-
-function messageFor(status: number): string {
-  if (status === 404) return "Вакансия не найдена — возможно, база обновилась.";
-  if (status === 409) return "У этой вакансии нет УНП: скрыть работодателя нельзя.";
-  return "Не удалось сохранить. Попробуйте ещё раз.";
-}
 
 interface VacancyActionsProps {
   vacancyId: number;
@@ -65,7 +60,7 @@ export function VacancyActions({
         body: JSON.stringify(command),
       });
       if (!response.ok) {
-        setError(messageFor(response.status));
+        setError(stateErrorMessage(response.status));
         return;
       }
       // The card says goodbye before the list reflows, so the owner sees what
@@ -74,6 +69,9 @@ export function VacancyActions({
         const faded = await fadeOut();
         if (faded) await settle();
       }
+      // The refresh may scroll the document to the top (vercel/next.js#98323);
+      // the feed puts the page back where the owner was reading.
+      rememberScroll();
       router.refresh();
     } catch {
       setError("Не удалось сохранить. Попробуйте ещё раз.");

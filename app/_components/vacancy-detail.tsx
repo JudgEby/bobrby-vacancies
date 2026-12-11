@@ -41,9 +41,9 @@ function DetailContact({ contact }: { contact: DetailPageContact }) {
 }
 
 /**
- * One vacancy in full. Everything here is server-rendered text except the
- * actions island: the description is shown whole, as paragraphs, because the
- * card in the list is where the short preview belongs.
+ * One vacancy in full. Everything here is server-rendered text except two
+ * islands: the status buttons and the note. The description is shown whole, as
+ * paragraphs, because the card in the list is where the short preview belongs.
  */
 export function VacancyDetail({
   vacancy,

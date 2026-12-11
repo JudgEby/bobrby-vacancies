@@ -64,6 +64,17 @@ export function normaliseNote(text: string): string | null {
 }
 
 /**
+ * What a failed `POST /api/state` tells the owner, by the server's answer. The
+ * status buttons and the note both print this line, so the two islands cannot
+ * drift into different sentences for the same failure.
+ */
+export function stateErrorMessage(status: number): string {
+  if (status === 404) return "Вакансия не найдена — возможно, база обновилась.";
+  if (status === 409) return "У этой вакансии нет УНП: скрыть работодателя нельзя.";
+  return "Не удалось сохранить. Попробуйте ещё раз.";
+}
+
+/**
  * The mark a press of a status button leaves behind: pressing the current status
  * clears it, pressing another one replaces it. There is one status per vacancy,
  * so "clear" and "switch" are the only two outcomes.

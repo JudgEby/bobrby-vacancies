@@ -812,8 +812,8 @@ h1 {
   letter-spacing: 0.02em;
 }
 
-/* The action row keeps the card's own type; only the note field wraps. The
-   same pills are used by the bulk bar at the bottom of the window. */
+/* The action row keeps the card's own type; the same pills are used by the bulk
+   bar at the bottom of the window. */
 .card-actions {
   display: flex;
   flex-wrap: wrap;
