@@ -2,13 +2,15 @@
   "name": "bobrby-vacancies",
   "version": "0.1.0",
   "private": true,
+  "main": "build/desktop/main.cjs",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "sync": "tsx scripts/sync.ts"
+    "sync": "tsx scripts/sync.ts",
+    "desktop:dev": "node scripts/desktop/dev.mjs"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
@@ -26,6 +28,8 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "domhandler": "^6.0.1",
+    "electron": "^45.7.0",
+    "esbuild": "^0.25.12",
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
