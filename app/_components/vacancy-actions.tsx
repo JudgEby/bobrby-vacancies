@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { NOTE_MAX_LENGTH, nextStatus, normaliseNote, type StateCommand } from "@/lib/state";
+import { rememberScroll } from "@/lib/scroll-anchor";
 import { leavesTab, type CardChange } from "@/lib/tab-membership";
 import type { VacancyStatus, VacancyTab } from "@/lib/repository";
 
@@ -99,6 +100,9 @@ export function VacancyActions({
         const faded = await fadeOut();
         if (faded) await settle();
       }
+      // The refresh may scroll the document to the top (vercel/next.js#98323);
+      // the feed puts the page back where the owner was reading.
+      rememberScroll();
       router.refresh();
     } catch {
       setError("Не удалось сохранить. Попробуйте ещё раз.");
@@ -162,6 +166,8 @@ export function VacancyActions({
           savedRef.current = value ?? "";
           setSaved(value ?? "");
           setNoteState("saved");
+          // The refresh may scroll the document to the top (vercel/next.js#98323).
+          rememberScroll();
           router.refresh();
         } else {
           setNoteState("failed");

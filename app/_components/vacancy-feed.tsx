@@ -1,11 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { cardsLeaving } from "@/lib/bulk-mark";
 import { addressDepth, lastVisibleIndex, nextPage, PAGE_SIZE } from "@/lib/list-paging";
 import type { VacancySummary, VacancyTab } from "@/lib/repository";
+import { rememberScroll, restoreScroll } from "@/lib/scroll-anchor";
 import { depthHref, listApiParams } from "@/lib/search";
 import {
   clearSelection,
@@ -27,11 +36,17 @@ const LOAD_MARGIN_PX = 1200;
 /** How many windows one load may skip past rows a crawl inserted above it. */
 const MAX_SKIPS = 3;
 
-/**
- * How long the goodbye of a batch's cards is waited out before the list
+/** How long the goodbye of a batch's cards is waited out before the list
  * re-renders: the 0.31 s fade, the fallback that ends it, and the beat after it.
  */
 const LEAVE_SETTLE_MS = 540;
+
+/**
+ * A layout effect in the browser, a passive one on the server render: the
+ * server has no document to measure, and React warns about a layout effect
+ * there.
+ */
+const useLayoutEffectOnClient = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /** What is on screen, kept in a ref so the loader never reads a stale closure. */
 interface FeedView {
@@ -94,8 +109,9 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
 
   // A server refresh — a mark, a note, a finished crawl — is the truth: it
   // comes back at the depth the address carries, and the scroll re-grows from
-  // there instead of the list collapsing to the first page.
-  useEffect(() => {
+  // there instead of the list collapsing to the first page. A layout effect,
+  // so the new cards are in the document before the browser paints.
+  useLayoutEffectOnClient(() => {
     const current = view.current;
     current.rows = initialItems;
     current.total = initialTotal;
@@ -107,6 +123,15 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
     setTotal(initialTotal);
     setFailed(false);
   }, [initialItems, initialTotal]);
+
+  // Next.js 16 scrolls the document to the top when a refresh retries after
+  // the address was written natively (vercel/next.js#98323). The island that
+  // started the refresh saved the list's place; here the new rows are in the
+  // document, so it is put back. Runs on every new set of rows and does nothing
+  // unless a refresh asked for it.
+  useLayoutEffectOnClient(() => {
+    restoreScroll(section.current);
+  }, [rows]);
 
   /** The ids in the order the cards are drawn: the ruler a Shift range uses. */
   const order = useMemo(() => rows.map((row) => row.id), [rows]);
@@ -190,6 +215,9 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
         setLeaving(new Set(going));
         await new Promise<void>((resolve) => window.setTimeout(resolve, LEAVE_SETTLE_MS));
       }
+      // Remember where the owner is reading before the refresh may scroll the
+      // document to the top (vercel/next.js#98323); the feed puts it back.
+      rememberScroll(section.current);
       router.refresh();
       setSelection(clearSelection(selection));
     } catch {

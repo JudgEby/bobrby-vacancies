@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { chipLabel } from "@/lib/action-label";
 import type { ActionChip } from "@/lib/action-log";
 import { formatPublished } from "@/lib/format";
+import { rememberScroll } from "@/lib/scroll-anchor";
 import { UNDO_CHIPS_EXPANDED, UNDO_CHIPS_FOLDED } from "@/lib/undo-strip";
 
 import { ConfirmDialog } from "./confirm-dialog";
@@ -83,6 +84,8 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
         return;
       }
       close();
+      // The refresh may scroll the document to the top (vercel/next.js#98323).
+      rememberScroll();
       router.refresh();
     } catch {
       close();

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { rememberScroll } from "@/lib/scroll-anchor";
 import { interpretStatus, type PollBefore, type StatusAnswer } from "@/lib/sync-poll";
 import { describeLastRun, describeRunDetails } from "@/lib/sync-summary";
 import type { SyncRun } from "@/lib/sync-runs";
@@ -127,7 +128,11 @@ export function SyncPanel({
         setLast(next.last);
         setStarting(next.starting);
         if (next.error !== null) setError(next.error);
-        if (next.refresh) router.refresh();
+        if (next.refresh) {
+          // The refresh may scroll the document to the top (vercel/next.js#98323).
+          rememberScroll();
+          router.refresh();
+        }
         if (!next.poll) setPolling(false);
       } catch {
         // A missed poll is not a failure: the next one a second later asks again.
