@@ -46,39 +46,49 @@ export function TagSettingsList({
 
   return (
     <div className="tag-settings-list">
-      {tags.length === 0 ? <p className="tag-settings-empty">Тэгов пока нет</p> : null}
+      {/*
+        The rows live in their own band: it is capped at ten rows and never
+        drops below four, and a long dictionary scrolls here instead of pushing
+        «Настройки» off the column. The fade pinned to its bottom edge says the
+        list goes on without moving with it.
+      */}
+      <div className="tag-settings-scroll">
+        <div className="tag-settings-rows">
+          {tags.length === 0 ? <p className="tag-settings-empty">Тэгов пока нет</p> : null}
 
-      {tags.map((tag) =>
-        editing === tag.id ? (
-          <TagForm
-            key={tag.id}
-            initialName={tag.name}
-            initialColor={tag.color as TagColor}
-            submitLabel="Сохранить"
-            busy={busy}
-            error={error}
-            onSubmit={(name, color) => onSave(tag.id, name, color)}
-            onCancel={() => onEdit(null)}
-          />
-        ) : (
-          <div key={tag.id} className="tag-row">
-            <span className="tag-dot" data-color={tag.color} aria-hidden="true" />
-            <span className="tag-row-name">{tag.name}</span>
-            <span className="tag-row-count">{tag.count}</span>
-            <button type="button" className="tag-row-edit" onClick={() => onEdit(tag.id)}>
-              Изменить
-            </button>
-            <button
-              type="button"
-              className="tag-row-delete"
-              aria-label={`Удалить тэг «${tag.name}»`}
-              onClick={() => onDelete(tag.id)}
-            >
-              Удалить
-            </button>
-          </div>
-        ),
-      )}
+          {tags.map((tag) =>
+            editing === tag.id ? (
+              <TagForm
+                key={tag.id}
+                initialName={tag.name}
+                initialColor={tag.color as TagColor}
+                submitLabel="Сохранить"
+                busy={busy}
+                error={error}
+                onSubmit={(name, color) => onSave(tag.id, name, color)}
+                onCancel={() => onEdit(null)}
+              />
+            ) : (
+              <div key={tag.id} className="tag-row">
+                <span className="tag-dot" data-color={tag.color} aria-hidden="true" />
+                <span className="tag-row-name">{tag.name}</span>
+                <span className="tag-row-count">{tag.count}</span>
+                <button type="button" className="tag-row-edit" onClick={() => onEdit(tag.id)}>
+                  Изменить
+                </button>
+                <button
+                  type="button"
+                  className="tag-row-delete"
+                  aria-label={`Удалить тэг «${tag.name}»`}
+                  onClick={() => onDelete(tag.id)}
+                >
+                  Удалить
+                </button>
+              </div>
+            ),
+          )}
+        </div>
+      </div>
 
       {creating ? (
         <TagForm

@@ -148,6 +148,13 @@ code {
 
 .sidebar-main {
   flex: 1;
+  /*
+   * Without this the automatic minimum keeps the block at the height of its
+   * whole content, so the tag band could never shrink and the column would
+   * always scroll. The tag block has a floor of its own; anything past it is the
+   * column's business.
+   */
+  min-height: 0;
 }
 
 .sidebar .text-size-label {
@@ -1659,8 +1666,32 @@ h1 {
 /* The sidebar's tag dictionary: one compact row per tag, an edit and, later, a
    delete. It stands on the main view under the crawl block, so the column's own
    gap is the space above it; the column is narrow, so a long name is cut rather
-   than wrapped. */
+   than wrapped.
+
+   The rows get a band of their own, and that band is what bends: a long
+   dictionary scrolls inside it instead of pushing «Настройки» off the column,
+   while a short one keeps the column's usual gaps. Both bounds are `rem`, so
+   they follow the saved text size, and both are computed from one row: 0.85 rem
+   of text at 1.5 line height is 1.275 rem, plus the 0.35 rem gap under every
+   row but the last — ten rows are 15.9 rem, four are 6.15 rem. A taller window
+   shows the ceiling and leaves the rest of the space above «Настройки»; a
+   shorter one squeezes the band down to its floor and then lets the whole
+   column scroll, which is the only case the owner scrolls the frame itself. */
 .tag-settings {
+  --tag-band-max: 15.9rem;
+  --tag-band-min: 6.2rem;
+  /*
+   * The floor of the whole block: the heading (1.875 rem of text), the band at
+   * its narrowest, the gap and the «+ Новый тэг» button (1.275 rem of text plus
+   * its 0.2 rem padding) — 3.9 rem above the band. The block stops shrinking
+   * here, so the button under it never gets painted over, and the column's own
+   * scroll takes over from there.
+   */
+  --tag-settings-floor: calc(var(--tag-band-min) + 3.9rem);
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: var(--tag-settings-floor);
   margin-top: 0.35rem;
 }
 
@@ -1668,6 +1699,65 @@ h1 {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  flex: 1 1 auto;
+  /* The band, not these two knobs, decides how tall the list may be. */
+  min-height: 0;
+}
+
+/* The band's frame: it holds the fade still while the rows move under it. */
+.tag-settings-scroll {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: var(--tag-band-min);
+  max-height: var(--tag-band-max);
+}
+
+.tag-settings-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.tag-settings-rows::-webkit-scrollbar {
+  width: 0.4rem;
+}
+
+.tag-settings-rows::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tag-settings-rows::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 0.2rem;
+}
+
+/*
+ * The soft edge under the last visible row: it fades to the paper, so a half-cut
+ * row reads as "there is more" rather than as broken markup. Short on purpose —
+ * the tenth row lands exactly on the band's edge, and a taller fade would wash
+ * out a row the owner can still read and press. It covers the band's empty space
+ * too, where paper over paper is invisible; and it never catches a press meant
+ * for the row under it.
+ */
+.tag-settings-scroll::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 0.6rem;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--paper) 0%, transparent),
+    var(--paper)
+  );
+  pointer-events: none;
 }
 
 .tag-settings-empty {

@@ -42,10 +42,19 @@ old header printed), `sync` is `buildSyncStatus`, `textScalePercent` is the
 saved slider value, `tags` is `listTags` — the dictionary with the number of
 vacancies each tag carries. The frame has no width cap: the column sits at the
 window's left edge and the page takes every pixel left of it, so a wide monitor
-fills with cards instead of empty paper. The column is `position: sticky`, so it
-holds while the list scrolls and scrolls inside itself when the crawl report or
-the dictionary is long; below `60rem` of width it stacks above the page, back in
-the shape of the old header with the heavy rule under it.
+fills with cards instead of empty paper. The column is `position: sticky` and
+has the window's height as its ceiling; below `60rem` of width it stacks above
+the page, back in the shape of the old header with the heavy rule under it.
+
+The dictionary's rows live in a band that is what bends when the column runs out
+of room, so a long list never pushes «Настройки» off the bottom. The band is
+capped at ten rows and floored at four (`--tag-band-max` and `--tag-band-min` on
+`.tag-settings`, both in `rem` so they follow the saved text size); past ten the
+rows scroll inside the band, under a soft fade that says the list goes on, while
+a short window squeezes the band towards its floor. The block as a whole stops
+shrinking at `--tag-settings-floor` — the heading, the floor and the «+ Новый
+тэг» button — so the button under it is never painted over, and the column's own
+scroll appears only when even that does not fit.
 
 The main view holds the crawl panel and, under it, the tag dictionary
 (`TagSettings`) — the list with «Изменить», «Удалить» and «+ Новый тэг» — and
