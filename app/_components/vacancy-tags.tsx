@@ -36,6 +36,8 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
   const [busyCreate, setBusyCreate] = useState(false);
   /** Whether the screen is behind the server since this menu opened. */
   const dirty = useRef(false);
+  /** The presses still on their way; closing waits for them before refreshing. */
+  const inflight = useRef<Promise<unknown>[]>([]);
   const box = useRef<HTMLDivElement | null>(null);
 
   const close = useCallback(() => {
@@ -43,8 +45,19 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
     setError(null);
     if (!dirty.current) return;
     dirty.current = false;
-    rememberScroll();
-    router.refresh();
+    // A refresh before the last press lands would render the bar without it:
+    // the owner would see a count one short of the chips on the cards.
+    const waiting = inflight.current;
+    inflight.current = [];
+    const refresh = (): void => {
+      rememberScroll();
+      router.refresh();
+    };
+    if (waiting.length === 0) {
+      refresh();
+      return;
+    }
+    void Promise.allSettled(waiting).then(refresh);
   }, [router]);
 
   // The dictionary is read when the menu first opens, once for the whole page.
@@ -101,6 +114,7 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
     const request = wasAttached
       ? tagClient.detach(vacancyId, tagId)
       : tagClient.attach(vacancyId, tagId);
+    inflight.current.push(request.catch(() => undefined));
 
     request
       .then(() => {
@@ -120,12 +134,15 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
   function create(name: string, color: TagColor): void {
     setBusyCreate(true);
     setError(null);
-    tagClient
-      .create(name, color, vacancyId)
+    // Marked dirty before the request: the new tag belongs to this card either
+    // way the server answers, and closing waits for the answer before it draws.
+    dirty.current = true;
+    const request = tagClient.create(name, color, vacancyId);
+    inflight.current.push(request.catch(() => undefined));
+    request
       .then((tag) => {
         setDictionary((list) => sortTags([...(list ?? []), { ...tag, count: 1 }]));
         setAttached((list) => sortTags([...list, tag]));
-        dirty.current = true;
       })
       .catch((cause: unknown) => setError(word(cause)))
       .finally(() => setBusyCreate(false));
