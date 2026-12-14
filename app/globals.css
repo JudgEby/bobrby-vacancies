@@ -1455,7 +1455,8 @@ h1 {
 
 /* A card's tags: soft chips, a quiet «+», and the menu behind it. The menu is
    anchored to the block rather than to the card, so it opens under the chips
-   whatever else the card carries. */
+   whatever else the card carries; near the bottom of the window it opens above
+   the block instead (see `.tag-menu.is-up`). */
 .card-tags {
   position: relative;
   display: flex;
@@ -1522,6 +1523,14 @@ h1 {
   border-radius: var(--radius);
   background: var(--card);
   box-shadow: 0 10px 24px rgba(28, 26, 23, 0.14);
+}
+
+/* Near the bottom of the window the menu opens above the tag block instead;
+   `TagMenu` adds this class after measuring the room, and caps the height
+   inline when neither side has enough. */
+.tag-menu.is-up {
+  top: auto;
+  bottom: calc(100% + 0.35rem);
 }
 
 .tag-menu-rows {

@@ -195,6 +195,7 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
 
       {open && dictionary !== null ? (
         <TagMenu
+          anchor={box}
           tags={dictionary}
           attached={attached.map((tag) => tag.id)}
           pending={pending}

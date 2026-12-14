@@ -275,7 +275,12 @@ description and the actions: soft-tinted chips in alphabetical order, each with 
 carries none). The «+» opens `TagMenu` — the whole dictionary as checkboxes, a
 press toggling one tag at once and the menu staying open, so three tags go on in
 one visit. Its last row opens `TagForm` (the name and the eight colour swatches)
-and creates a tag that lands on this card. The menu closes on Escape, on a press
+and creates a tag that lands on this card. When the menu opens, `TagMenu`
+measures the tag block and its own rendered rect with `placeTagMenu`
+(`lib/tag-menu-placement.ts`): it hangs under the block while it fits there, flips
+above the block near the bottom of the window, and when neither side has room it
+opens on the roomier side capped to that room, scrolling inside. The menu
+closes on Escape, on a press
 outside, on «Готово» and on a second press of «+». The island draws a press at
 once and tells the server after it; the page refreshes once, when the menu closes
 after a change, so the bar's numbers and «Найдено» follow without the list

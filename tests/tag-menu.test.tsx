@@ -62,6 +62,13 @@ describe("TagMenu", () => {
     expect(render({ formError: "Такой тэг уже есть" })).not.toContain("Такой тэг уже есть");
   });
 
+  it("starts downward with no inline height before the screen has been measured", () => {
+    const html = render();
+    expect(html).toContain('class="tag-menu"');
+    expect(html).not.toContain("is-up");
+    expect(html).not.toContain("max-height");
+  });
+
   it("says so when the dictionary is empty but keeps the way to fill it", () => {
     const html = render({ tags: [], attached: [] });
     expect(html).toContain("Новый тэг");

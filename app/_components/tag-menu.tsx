@@ -1,13 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import type { TagSummary } from "@/lib/repository";
+import { placeTagMenu, type TagMenuPlacement } from "@/lib/tag-menu-placement";
 import type { TagColor } from "@/lib/tags";
 
 import { TagForm } from "./tag-form";
 
+/**
+ * A layout effect in the browser, a passive one on the server render: the
+ * server has no document to measure, and React warns about a layout effect
+ * there.
+ */
+const useLayoutEffectOnClient = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 export interface TagMenuProps {
+  /** The tag block the menu hangs from; without it the menu stays downward. */
+  anchor?: RefObject<HTMLElement | null>;
   /** The whole dictionary, alphabetical. */
   tags: TagSummary[];
   /** The tags this vacancy already carries. */
@@ -34,6 +44,7 @@ export interface TagMenuProps {
  * and the page refresh, so this file can be read (and tested) as markup.
  */
 export function TagMenu({
+  anchor,
   tags,
   attached,
   pending,
@@ -45,9 +56,36 @@ export function TagMenu({
   onClose,
 }: TagMenuProps) {
   const [creating, setCreating] = useState(false);
+  const menu = useRef<HTMLDivElement | null>(null);
+  const [placement, setPlacement] = useState<TagMenuPlacement>({ side: "down", maxHeight: null });
+
+  // Measured once as the menu opens, before the first paint: if it does not fit
+  // under the block, it flips above and is capped to the room it has.
+  useLayoutEffectOnClient(() => {
+    const node = menu.current;
+    const block = anchor?.current ?? null;
+    if (node === null || block === null) return;
+    const menuRect = node.getBoundingClientRect();
+    const anchorRect = block.getBoundingClientRect();
+    setPlacement(
+      placeTagMenu({
+        anchorTop: anchorRect.top,
+        anchorBottom: anchorRect.bottom,
+        menuTop: menuRect.top,
+        menuHeight: menuRect.height,
+        viewportHeight: window.innerHeight,
+      }),
+    );
+  }, [anchor]);
 
   return (
-    <div className="tag-menu" role="group" aria-label="Тэги">
+    <div
+      ref={menu}
+      className={placement.side === "up" ? "tag-menu is-up" : "tag-menu"}
+      style={placement.maxHeight === null ? undefined : { maxHeight: `${placement.maxHeight}px` }}
+      role="group"
+      aria-label="Тэги"
+    >
       <div className="tag-menu-rows">
         {tags.map((tag) => (
           <label key={tag.id} className="tag-menu-row">
