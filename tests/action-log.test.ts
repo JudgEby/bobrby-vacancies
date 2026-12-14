@@ -9,7 +9,16 @@ import {
 } from "../lib/action-log";
 import { chipLabel } from "../lib/action-label";
 import { applyStateCommand } from "../lib/state";
-import { setVacancyState, upsertVacancy } from "../lib/repository";
+import {
+  TagNameTakenError,
+  createTag,
+  listTags,
+  setVacancyState,
+  setVacancyTag,
+  tagsForVacancies,
+  upsertVacancy,
+} from "../lib/repository";
+import { applyTagCommand } from "../lib/tag-commands";
 import { makeCard } from "./helpers/card";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
@@ -336,5 +345,61 @@ describe("a batch chip", () => {
 
     expect(() => undoAction(db, readRecentActions(db)[0].id, NOW)).not.toThrow();
     expect(statusOf(first)).toBe("none");
+  });
+});
+
+describe("a deleted tag", () => {
+  it("names the chip after the tag", () => {
+    expect(
+      chipLabel({ action: "tag-delete", title: "Доставка" }),
+    ).toBe("Удалил тэг · Доставка");
+  });
+
+  it("records one chip for the tag itself, not for a vacancy", () => {
+    const first = vacancy("15_1");
+    const tag = createTag(db, "Доставка", "green");
+    setVacancyTag(db, first, tag.id, true);
+
+    applyTagCommand(db, { action: "delete", id: tag.id });
+
+    const chips = readRecentActions(db);
+    expect(chips).toHaveLength(1);
+    expect(chips[0]).toMatchObject({ action: "tag-delete", title: "Доставка" });
+    expect(listTags(db)).toEqual([]);
+    expect(tagsForVacancies(db, [first]).get(first) ?? []).toEqual([]);
+  });
+
+  it("restores the tag with its colour and every vacancy that still exists", () => {
+    const first = vacancy("15_1");
+    const second = vacancy("15_2");
+    const tag = createTag(db, "Доставка", "green");
+    setVacancyTag(db, first, tag.id, true);
+    setVacancyTag(db, second, tag.id, true);
+    applyTagCommand(db, { action: "delete", id: tag.id });
+
+    db.prepare("DELETE FROM vacancies WHERE id = ?").run(second);
+    undoAction(db, readRecentActions(db)[0].id);
+
+    expect(listTags(db)).toEqual([{ ...tag, count: 1 }]);
+    expect(tagsForVacancies(db, [first]).get(first)?.map((entry) => entry.name)).toEqual([
+      "Доставка",
+    ]);
+    expect(readRecentActions(db)).toEqual([]);
+  });
+
+  it("refuses to restore when the name was taken again, and keeps the chip", () => {
+    const tag = createTag(db, "Доставка", "green");
+    applyTagCommand(db, { action: "delete", id: tag.id });
+    createTag(db, "доставка", "blue");
+
+    expect(() => undoAction(db, readRecentActions(db)[0].id)).toThrow(TagNameTakenError);
+    expect(readRecentActions(db)).toHaveLength(1);
+  });
+
+  it("keeps one chip per tag and replaces an older one", () => {
+    const tag = createTag(db, "Доставка", "green");
+    recordAction(db, { action: "tag-delete", tag, vacancyIds: [1] });
+    recordAction(db, { action: "tag-delete", tag, vacancyIds: [1, 2] });
+    expect(readRecentActions(db)).toHaveLength(1);
   });
 });

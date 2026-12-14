@@ -13,7 +13,8 @@ export function chipLabel(
     | { action: "status"; prevStatus: VacancyStatus | null; nextStatus: VacancyStatus | null }
     | { action: "status-batch"; nextStatus: VacancyStatus | null }
     | { action: "hide-employer" }
-    | { action: "unhide-employer" },
+    | { action: "unhide-employer" }
+    | { action: "tag-delete"; title: string },
 ): string {
   if (chip.action === "status-batch") {
     switch (chip.nextStatus) {
@@ -54,5 +55,7 @@ export function chipLabel(
       return "Скрыл работодателя";
     case "unhide-employer":
       return "Вернул работодателя";
+    case "tag-delete":
+      return `Удалил тэг · ${chip.title}`;
   }
 }

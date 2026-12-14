@@ -7,7 +7,8 @@ import { POST as postState } from "../app/api/state/route";
 import { POST } from "../app/api/undo/route";
 import { closeDatabase, getDatabase } from "../lib/db";
 import { readRecentActions } from "../lib/action-log";
-import { upsertVacancy } from "../lib/repository";
+import { createTag, listTags, upsertVacancy } from "../lib/repository";
+import { applyTagCommand } from "../lib/tag-commands";
 import { makeCard } from "./helpers/card";
 
 let dir: string;
@@ -82,5 +83,29 @@ describe("POST /api/undo", () => {
     const response = await POST(new Request("http://localhost/api/undo", { method: "POST", body: "{" }));
     expect(response.status).toBe(400);
     expect(readRecentActions(getDatabase())).toHaveLength(1);
+  });
+});
+
+describe("POST /api/undo with a deleted tag", () => {
+  it("answers 409 when the tag's name came back", async () => {
+    const tag = createTag(getDatabase(), "Доставка", "green");
+    applyTagCommand(getDatabase(), { action: "delete", id: tag.id });
+    createTag(getDatabase(), "доставка", "blue");
+
+    const chips = readRecentActions(getDatabase());
+    const deleted = chips.find((chip) => chip.action === "tag-delete")!;
+    const response = await post({ id: deleted.id });
+
+    expect(response.status).toBe(409);
+    expect(readRecentActions(getDatabase()).some((chip) => chip.id === deleted.id)).toBe(true);
+  });
+
+  it("brings the tag back and reports success", async () => {
+    const tag = createTag(getDatabase(), "Доставка", "green");
+    applyTagCommand(getDatabase(), { action: "delete", id: tag.id });
+
+    const response = await post({ id: readRecentActions(getDatabase())[0].id });
+    expect(response.status).toBe(200);
+    expect(listTags(getDatabase()).map((entry) => entry.name)).toEqual(["Доставка"]);
   });
 });

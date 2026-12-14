@@ -1,8 +1,10 @@
 import type Database from "better-sqlite3";
 
+import { recordAction } from "./action-log";
 import {
   UnknownVacancyError,
   createTag,
+  deleteTag,
   setVacancyTag,
   updateTag,
   type TagRef,
@@ -12,17 +14,20 @@ import { isTagColor, normaliseTagName, TAG_NAME_MAX } from "./tags";
 /** One change to the dictionary. A card's menu may create with a vacancy. */
 export type TagCommand =
   | { action: "create"; name: string; color: string; vacancyId?: number }
-  | { action: "update"; id: number; name: string; color: string };
+  | { action: "update"; id: number; name: string; color: string }
+  | { action: "delete"; id: number };
 
 /** Exactly the keys each action takes; `vacancyId` is the optional one. */
 const COMMAND_KEYS: Record<TagCommand["action"], string[]> = {
   create: ["action", "name", "color", "vacancyId"],
   update: ["action", "id", "name", "color"],
+  delete: ["action", "id"],
 };
 
 const REQUIRED_KEYS: Record<TagCommand["action"], string[]> = {
   create: ["action", "name", "color"],
   update: ["action", "id", "name", "color"],
+  delete: ["action", "id"],
 };
 
 export type ParseTagResult =
@@ -69,6 +74,11 @@ export function parseTagCommand(input: unknown): ParseTagResult {
     if (!(key in input)) return { ok: false, error: `missing field: ${key}` };
   }
 
+  if (name === "delete") {
+    if (!isPositiveId(input.id)) return { ok: false, error: "id must be a positive integer" };
+    return { ok: true, command: { action: name, id: input.id } };
+  }
+
   const tagName = parseName(input.name);
   if (tagName === null) return { ok: false, error: `name must be 1-${TAG_NAME_MAX} characters` };
   if (!isTagColor(input.color)) return { ok: false, error: "unknown colour" };
@@ -102,6 +112,22 @@ export function applyTagCommand(
 ): TagRef {
   if (command.action === "update") {
     return updateTag(db, command.id, command.name, command.color);
+  }
+
+  if (command.action === "delete") {
+    // The cards are read before the row goes: the links cascade with it, and the
+    // chip must remember what to reattach.
+    const run = db.transaction((): TagRef => {
+      const vacancyIds = (
+        db
+          .prepare("SELECT vacancy_id FROM vacancy_tags WHERE tag_id = ?")
+          .all(command.id) as { vacancy_id: number }[]
+      ).map((row) => row.vacancy_id);
+      const tag = deleteTag(db, command.id);
+      recordAction(db, { action: "tag-delete", tag, vacancyIds }, now);
+      return tag;
+    });
+    return run();
   }
 
   const run = db.transaction((): TagRef => {

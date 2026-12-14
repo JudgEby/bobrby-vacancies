@@ -42,6 +42,7 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const tag = applyTagCommand(getDatabase(), parsed.command);
+    if (parsed.command.action === "delete") return Response.json({ ok: true });
     return Response.json({ tag }, { status: parsed.command.action === "create" ? 201 : 200 });
   } catch (error) {
     if (error instanceof TagNameTakenError) return fail(TAG_NAME_TAKEN_MESSAGE, 409);

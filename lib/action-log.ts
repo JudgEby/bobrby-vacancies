@@ -3,9 +3,12 @@ import type Database from "better-sqlite3";
 import { pluralVacancies } from "./format";
 import {
   hideEmployer,
+  restoreTag,
   setVacancyState,
   unhideEmployer,
   UnknownVacancyError,
+  type TagRef,
+  type TagSnapshot,
   type VacancyStatus,
 } from "./repository";
 
@@ -19,7 +22,12 @@ export const ACTION_LOG_LIMIT = 20;
 /** The statuses a vacancy may carry, for reading a batch back from JSON. */
 const STATUSES: VacancyStatus[] = ["none", "favorite", "responded", "hidden"];
 
-export type LoggedAction = "status" | "hide-employer" | "unhide-employer" | "status-batch";
+export type LoggedAction =
+  | "status"
+  | "hide-employer"
+  | "unhide-employer"
+  | "status-batch"
+  | "tag-delete";
 
 /** One change worth offering to undo. Notes are absent on purpose. */
 export type NewAction =
@@ -31,7 +39,13 @@ export type NewAction =
       entries: { vacancyId: number; prev: VacancyStatus }[];
     }
   | { action: "hide-employer"; unp: string; company: string | null }
-  | { action: "unhide-employer"; unp: string; company: string | null };
+  | { action: "unhide-employer"; unp: string; company: string | null }
+  | {
+      /** A deleted tag: its word, its colour and the cards it was attached to. */
+      action: "tag-delete";
+      tag: TagRef;
+      vacancyIds: number[];
+    };
 
 /** A chip as the strip shows it: what happened, to what, and how to name it. */
 export interface ActionChip {
@@ -62,10 +76,12 @@ interface ChipDbRow {
   prev_status: VacancyStatus | null;
   next_status: VacancyStatus | null;
   batch: string | null;
+  tag_id: number | null;
+  tag_json: string | null;
   created_at: string;
 }
 
-const CHIP_COLUMNS = `id, action, vacancy_id, unp, title, company, prev_status, next_status, batch, created_at`;
+const CHIP_COLUMNS = `id, action, vacancy_id, unp, title, company, prev_status, next_status, batch, tag_id, tag_json, created_at`;
 
 function toChip(row: ChipDbRow): ActionChip {
   return {
@@ -120,6 +136,19 @@ export function recordAction(
         pluralVacancies(entry.entries.length),
         entry.status,
         JSON.stringify(entry.entries.map((item) => [item.vacancyId, item.prev])),
+      );
+    } else if (entry.action === "tag-delete") {
+      // A deleted tag is keyed by its own id, and the chip carries everything the
+      // undo needs: the word, the colour and the cards it was attached to.
+      db.prepare("DELETE FROM action_log WHERE tag_id = ?").run(entry.tag.id);
+      db.prepare(
+        `INSERT INTO action_log (created_at, action, vacancy_id, unp, title, company, prev_status, next_status, batch, tag_id, tag_json)
+         VALUES (?, 'tag-delete', NULL, NULL, ?, NULL, NULL, NULL, NULL, ?, ?)`,
+      ).run(
+        created,
+        entry.tag.name,
+        entry.tag.id,
+        JSON.stringify({ ...entry.tag, vacancyIds: entry.vacancyIds }),
       );
     } else {
       // An employer action is keyed by its UNP: hiding it from one card hides
@@ -180,6 +209,31 @@ function parseBatch(text: string | null): [number, VacancyStatus][] {
 }
 
 /**
+ * What a `tag-delete` chip remembers. A chip without a readable payload cannot
+ * be applied, so it is reported as missing rather than half-restored.
+ */
+function parseTagSnapshot(text: string | null): TagSnapshot | null {
+  if (text === null) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const record = parsed as Record<string, unknown>;
+  if (typeof record.id !== "number" || !Number.isInteger(record.id)) return null;
+  if (typeof record.name !== "string" || typeof record.color !== "string") return null;
+  const ids = Array.isArray(record.vacancyIds) ? record.vacancyIds : [];
+  return {
+    id: record.id,
+    name: record.name,
+    color: record.color,
+    vacancyIds: ids.filter((item): item is number => typeof item === "number" && Number.isInteger(item)),
+  };
+}
+
+/**
  * Reverses one chip: a status press puts the status it replaced back, a hide is
  * lifted, a restore re-hides. A batch chip puts every card back, but only while
  * the card still carries the status the batch wrote — a later mark on that card
@@ -207,6 +261,10 @@ export function undoAction(db: Database.Database, id: number, now: Date = new Da
       const vacancyId = row.vacancy_id;
       if (vacancyId === null) throw new UndoNotFoundError(id);
       setVacancyState(db, vacancyId, { status: row.prev_status ?? "none" }, now);
+    } else if (row.action === "tag-delete") {
+      const snapshot = parseTagSnapshot(row.tag_json);
+      if (snapshot === null) throw new UndoNotFoundError(id);
+      restoreTag(db, snapshot, now);
     } else {
       const unp = row.unp;
       if (unp === null) throw new UndoNotFoundError(id);

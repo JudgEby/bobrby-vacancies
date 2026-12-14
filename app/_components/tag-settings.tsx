@@ -7,6 +7,7 @@ import type { TagSummary } from "@/lib/repository";
 import { TagRequestError, tagClient } from "@/lib/tag-client";
 import { tagErrorMessage, type TagColor } from "@/lib/tags";
 
+import { ConfirmDialog } from "./confirm-dialog";
 import { TagForm } from "./tag-form";
 
 export interface TagSettingsListProps {
@@ -21,6 +22,8 @@ export interface TagSettingsListProps {
   onEdit: (id: number | null) => void;
   /** `null` creates, an id renames and recolours. */
   onSave: (id: number | null, name: string, color: TagColor) => void;
+  /** Asks for the confirmation the island owns. */
+  onDelete: (id: number) => void;
   onCreateStart: () => void;
 }
 
@@ -36,6 +39,7 @@ export function TagSettingsList({
   error,
   onEdit,
   onSave,
+  onDelete,
   onCreateStart,
 }: TagSettingsListProps) {
   const formOpen = editing !== null || creating;
@@ -63,6 +67,14 @@ export function TagSettingsList({
             <span className="tag-row-count">{tag.count}</span>
             <button type="button" className="tag-row-edit" onClick={() => onEdit(tag.id)}>
               Изменить
+            </button>
+            <button
+              type="button"
+              className="tag-row-delete"
+              aria-label={`Удалить тэг «${tag.name}»`}
+              onClick={() => onDelete(tag.id)}
+            >
+              Удалить
             </button>
           </div>
         ),
@@ -100,6 +112,8 @@ export function TagSettings({ open }: { open: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** The tag whose deletion is being confirmed. */
+  const [deleting, setDeleting] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open || tags !== null) return;
@@ -135,6 +149,30 @@ export function TagSettings({ open }: { open: boolean }) {
       .finally(() => setBusy(false));
   }
 
+  function remove(id: number): void {
+    setBusy(true);
+    setError(null);
+    tagClient
+      .remove(id)
+      .then(() => tagClient.list())
+      .then((list) => {
+        setTags(list);
+        setDeleting(null);
+        router.refresh();
+      })
+      .catch((cause: unknown) => {
+        setError(tagErrorMessage(cause instanceof TagRequestError ? cause.status : 0));
+      })
+      .finally(() => setBusy(false));
+  }
+
+  const doomed = deleting === null ? null : (tags ?? []).find((tag) => tag.id === deleting) ?? null;
+  // «снимется с 12 вакансий», «с 21 вакансии»: the preposition governs the case.
+  const withWord =
+    doomed === null
+      ? ""
+      : `${doomed.count} ${doomed.count % 10 === 1 && doomed.count % 100 !== 11 ? "вакансии" : "вакансий"}`;
+
   return (
     <section className="tag-settings" aria-label="Тэги">
       <h2 className="sidebar-heading">Тэги</h2>
@@ -151,6 +189,10 @@ export function TagSettings({ open }: { open: boolean }) {
             setError(null);
           }}
           onSave={save}
+          onDelete={(id) => {
+            setError(null);
+            setDeleting(id);
+          }}
           onCreateStart={() => {
             setCreating(true);
             setEditing(null);
@@ -159,6 +201,22 @@ export function TagSettings({ open }: { open: boolean }) {
         />
       ) : null}
       {tags === null && failed !== null ? <p className="tag-error">{failed}</p> : null}
+
+      <ConfirmDialog
+        open={doomed !== null}
+        title={doomed === null ? "" : `Удалить тэг «${doomed.name}»?`}
+        text={
+          doomed === null
+            ? ""
+            : `Он снимется с ${withWord}. Вернуть его можно кнопкой отмены в списке.`
+        }
+        confirmLabel="Удалить"
+        busy={busy}
+        onConfirm={() => {
+          if (deleting !== null) remove(deleting);
+        }}
+        onClose={() => setDeleting(null)}
+      />
     </section>
   );
 }

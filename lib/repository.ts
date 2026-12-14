@@ -384,6 +384,51 @@ export function updateTag(
   return { id, name: normalised, color };
 }
 
+/** What a deletion must remember to put the tag back: the word, the colour and the cards. */
+export interface TagSnapshot {
+  id: number;
+  name: string;
+  color: string;
+  vacancyIds: number[];
+}
+
+/**
+ * Puts a deleted tag back exactly as it was. The id is restored explicitly, so
+ * the chip that remembers it and the links this call recreates agree; a vacancy
+ * the crawl has since removed is skipped rather than resurrected.
+ */
+export function restoreTag(
+  db: Database.Database,
+  snapshot: TagSnapshot,
+  now: Date = new Date(),
+): TagRef {
+  const run = db.transaction((): TagRef => {
+    try {
+      db.prepare(
+        "INSERT INTO tags (id, name, name_key, color, created_at) VALUES (?, ?, ?, ?, ?)",
+      ).run(
+        snapshot.id,
+        snapshot.name,
+        tagNameKey(snapshot.name),
+        snapshot.color,
+        now.toISOString(),
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new TagNameTakenError(snapshot.name);
+      throw error;
+    }
+    for (const vacancyId of snapshot.vacancyIds) {
+      const exists = db.prepare("SELECT 1 FROM vacancies WHERE id = ?").get(vacancyId);
+      if (exists === undefined) continue;
+      db.prepare(
+        "INSERT OR IGNORE INTO vacancy_tags (vacancy_id, tag_id, created_at) VALUES (?, ?, ?)",
+      ).run(vacancyId, snapshot.id, now.toISOString());
+    }
+    return { id: snapshot.id, name: snapshot.name, color: snapshot.color };
+  });
+  return run();
+}
+
 /** Removes one tag; every link to it goes with it. Returns what was removed. */
 export function deleteTag(db: Database.Database, id: number): TagRef {
   const existing = db.prepare("SELECT id, name, color FROM tags WHERE id = ?").get(id) as

@@ -1706,3 +1706,18 @@ h1 {
   font-size: 0.85rem;
   cursor: pointer;
 }
+
+.tag-row-delete {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.tag-row-delete:hover {
+  color: var(--warn);
+  text-decoration: underline;
+}

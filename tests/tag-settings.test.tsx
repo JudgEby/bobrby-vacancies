@@ -18,6 +18,7 @@ function render(overrides: Partial<Parameters<typeof TagSettingsList>[0]> = {}):
       error={null}
       onEdit={() => {}}
       onSave={() => {}}
+      onDelete={() => {}}
       onCreateStart={() => {}}
       {...overrides}
     />,
@@ -34,10 +35,15 @@ describe("TagSettingsList", () => {
     expect(html.match(/class="tag-row"/g)).toHaveLength(2);
   });
 
-  it("offers to change each tag and to add a new one", () => {
+  it("offers to change, delete and add", () => {
     const html = render();
     expect(html.match(/Изменить/g)).toHaveLength(2);
+    expect(html.match(/>Удалить</g)).toHaveLength(2);
     expect(html).toContain("Новый тэг");
+  });
+
+  it("names the tag each delete button would remove", () => {
+    expect(render()).toContain('aria-label="Удалить тэг «Доставка»"');
   });
 
   it("turns the edited row into the form, with its own name and colour", () => {

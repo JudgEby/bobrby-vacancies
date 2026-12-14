@@ -5,11 +5,13 @@ import {
   applyTagCommand,
   parseTagCommand,
 } from "../lib/tag-commands";
+import { readRecentActions } from "../lib/action-log";
 import {
   TagNameTakenError,
   TagNotFoundError,
   createTag,
   listTags,
+  setVacancyTag,
   tagsForVacancies,
   upsertVacancy,
 } from "../lib/repository";
@@ -67,7 +69,8 @@ describe("parseTagCommand", () => {
   });
 
   it("rejects an action it does not know and a body that is not an object", () => {
-    expect(parseTagCommand({ action: "delete", id: 3 }).ok).toBe(false);
+    expect(parseTagCommand({ action: "delete", id: 3 }).ok).toBe(true);
+    expect(parseTagCommand({ action: "delete", id: 0 }).ok).toBe(false);
     for (const bad of [null, [], "create", 7]) {
       expect(parseTagCommand(bad).ok).toBe(false);
     }
@@ -109,5 +112,24 @@ describe("applyTagCommand", () => {
     expect(() =>
       applyTagCommand(db, { action: "update", id: 999, name: "Склад", color: "blue" }),
     ).toThrow(TagNotFoundError);
+  });
+});
+
+describe("deleting a tag", () => {
+  it("removes the tag, its links and leaves one chip", () => {
+    const vacancyId = upsertVacancy(db, makeCard(), new Date()).id;
+    const tag = createTag(db, "Доставка", "green");
+    setVacancyTag(db, vacancyId, tag.id, true);
+
+    applyTagCommand(db, { action: "delete", id: tag.id });
+
+    expect(listTags(db)).toEqual([]);
+    expect(tagsForVacancies(db, [vacancyId]).get(vacancyId) ?? []).toEqual([]);
+    expect(readRecentActions(db)[0]).toMatchObject({ action: "tag-delete", title: "Доставка" });
+  });
+
+  it("refuses an unknown tag", () => {
+    expect(() => applyTagCommand(db, { action: "delete", id: 999 })).toThrow(TagNotFoundError);
+    expect(readRecentActions(db)).toEqual([]);
   });
 });
