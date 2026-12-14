@@ -172,6 +172,6 @@ describe("HomePage with tags", () => {
     setVacancyTag(db, vacancy, delivery.id, true);
 
     const html = await render({ tags: String(delivery.id), tagsMode: "none" });
-    expect(html).toContain("У всех вакансий этой вкладки есть тэги: Доставка");
+    expect(html).toContain("Все вакансии этой вкладки несут хотя бы один из тэгов: Доставка");
   });
 });

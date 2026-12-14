@@ -114,7 +114,7 @@ export default async function HomePage({
                 <>
                   <h2>
                     {page.filter.mode === "none"
-                      ? `У всех вакансий этой вкладки есть тэги: ${tagNames}`
+                      ? `Все вакансии этой вкладки несут хотя бы один из тэгов: ${tagNames}`
                       : "С этими тэгами ничего не нашлось"}
                   </h2>
                   <p>

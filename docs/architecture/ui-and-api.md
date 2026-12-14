@@ -154,7 +154,9 @@ The selection lives in the address as `?tags=3.7` (ascending, dot-separated) and
 `?tagsMode=any` or `?tagsMode=none`; a missing mode means «все выбранные». The
 `none` mode keeps the cards that carry no selected tag at all, and the result
 line and the empty screen say «без тэгов» instead of «с тэгами»: an empty list
-under it reads «У всех вакансий этой вкладки есть тэги: …». An id the dictionary
+under it reads «Все вакансии этой вкладки несут хотя бы один из тэгов: …», which
+is the condition that emptied it, whether one tag or several are selected. An id
+the dictionary
 does not hold is dropped, like an unknown tab falls back, so an old link to a
 deleted tag widens the list instead of emptying it. Anything that carries the tab
 carries the filter: `?shown=`, `/api/list`, the search field's own form, a card's

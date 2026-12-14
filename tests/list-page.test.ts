@@ -359,13 +359,16 @@ describe("buildListPage with a tag filter", () => {
     expect(page.matchCount).toBeNull();
   });
 
-  it("treats a tagsMode other than any as «all»", () => {
+  it("carries the mode it was given, and falls back to «all» for an unknown one", () => {
     const tag = createTag(db, "Склад", "ochre");
     expect(buildListPage(db, "all", NOW, undefined, undefined, String(tag.id), "ANY").filter.mode).toBe(
       "all",
     );
     expect(buildListPage(db, "all", NOW, undefined, undefined, String(tag.id), "any").filter.mode).toBe(
       "any",
+    );
+    expect(buildListPage(db, "all", NOW, undefined, undefined, String(tag.id), "none").filter.mode).toBe(
+      "none",
     );
   });
 
