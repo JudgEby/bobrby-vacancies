@@ -2,9 +2,10 @@
 
 Covers: `data/app.db`, the SQLite schema and its invariants: the DDL lives in
 `lib/schema.ts`, the opener in `lib/db.ts`, the queries in `lib/repository.ts`
-and `lib/sync-runs.ts`, the owner's writes in `lib/state.ts`.
-Read when: adding a field, writing a query, changing how marks or archive state
-are stored, or wondering why owner data lives in a separate table.
+and `lib/sync-runs.ts`, the owner's writes in `lib/state.ts` and
+`lib/tag-commands.ts`.
+Read when: adding a field, writing a query, changing how marks, tags or archive
+state are stored, or wondering why owner data lives in a separate table.
 
 Status: implemented (Phase 2). `lib/db.ts` opens the file, sets WAL and foreign
 keys and applies the DDL on every open; `instrumentation.ts` (project root — the
@@ -67,14 +68,31 @@ CREATE TABLE employer_hidden (
 CREATE TABLE action_log (
   id                INTEGER PRIMARY KEY,
   created_at        TEXT NOT NULL,
-  action            TEXT NOT NULL,             -- status|status-batch|hide-employer|unhide-employer
+  action            TEXT NOT NULL,             -- status|status-batch|hide-employer|unhide-employer|tag-delete
   vacancy_id        INTEGER REFERENCES vacancies(id) ON DELETE CASCADE,
   unp               TEXT,
-  title             TEXT NOT NULL,             -- snapshot: the card's title at the time
+  title             TEXT NOT NULL,             -- snapshot: the card's title, or the tag's name
   company           TEXT,
   prev_status       TEXT,                      -- status rows: what to put back
   next_status       TEXT,                      -- status rows: what the press set
-  batch             TEXT                       -- status-batch rows: [[vacancy_id, prev_status], …]
+  batch             TEXT,                      -- status-batch rows: [[vacancy_id, prev_status], …]
+  tag_id            INTEGER,                   -- tag-delete rows: the deleted tag's id
+  tag_json          TEXT                       -- tag-delete rows: {id, name, color, vacancyIds}
+);
+
+CREATE TABLE tags (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  name              TEXT NOT NULL,
+  name_key          TEXT NOT NULL UNIQUE,      -- case- and ё-folded name, the duplicate rule
+  color             TEXT NOT NULL,             -- palette key, never a hex value
+  created_at        TEXT NOT NULL
+);
+
+CREATE TABLE vacancy_tags (
+  vacancy_id        INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
+  tag_id            INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  created_at        TEXT NOT NULL,
+  PRIMARY KEY (vacancy_id, tag_id)
 );
 
 CREATE TABLE contact_images (
@@ -123,6 +141,9 @@ CREATE INDEX idx_vac_last_seen ON vacancies(last_seen_at DESC);
 CREATE INDEX idx_vac_removed   ON vacancies(removed_at);
 CREATE INDEX idx_contact_vac   ON vacancy_contacts(vacancy_id);
 CREATE INDEX idx_contact_hash  ON vacancy_contacts(image_hash);
+CREATE INDEX idx_vacancy_tags_tag ON vacancy_tags(tag_id);
+-- one chip per tag, the way one chip per vacancy keeps its own unique indexes
+CREATE UNIQUE INDEX idx_action_tag ON action_log(tag_id) WHERE tag_id IS NOT NULL;
 ```
 
 Database settings: WAL mode, foreign keys on.
@@ -182,6 +203,19 @@ falls back to 100 % instead of stretching the page to the stored number.
   is added to an older file by `migrateSchema` in `lib/schema.ts`, which
   `openDatabase` runs on every open and which does nothing once the column is
   there.
+- **Tags are a second axis of owner data, many per vacancy.** `tags` is the
+  dictionary (word, palette key) and `vacancy_tags` one row per link, so «all of
+  these tags» is a `GROUP BY … HAVING COUNT(*)` over an index rather than a
+  string to parse. A sync writes neither table; `upsertVacancy` rewrites a card's
+  contacts and leaves its tags alone. `name_key` is the case- and `ё`-folded
+  name and carries the unique index, so «Доставка» and «доставка» are one tag;
+  `AUTOINCREMENT` retires a deleted id, because the undo chip restores a tag by
+  id and must never take over a newer tag that reused it.
+- **A deleted tag is one undo chip.** A `tag-delete` row carries the tag's id in
+  `tag_id` and its word, colour and vacant ids in `tag_json`; the partial unique
+  index on `tag_id` keeps one chip per tag. The undo inserts the tag with its own
+  id and reattaches the vacancies that still exist; a name taken again in the
+  meantime makes the undo refuse (409) and keeps the chip.
 - **Contacts are per image.** A card with four phone images yields four
   `vacancy_contacts` rows. Storing one number on the vacancy would silently drop
   the rest, and the numbers are the main value of the project.

@@ -2,16 +2,18 @@
 
 Covers: `app/` (layouts, pages, components, route handlers), `lib/sidebar.ts` (the
 frame's column data), `lib/state.ts` (the state commands behind `/api/state`),
-`lib/search.ts` (the search word and the list addresses) and the routes the
-browser calls.
+`lib/search.ts` (the search word and the list addresses), `lib/tag-filter.ts`
+(which tags narrow the list and how), `lib/tag-client.ts` (the browser's way to
+the dictionary) and the routes the browser calls.
 Read when: adding a screen, changing the frame or the sidebar, changing a tab or
-the search, changing what a card shows, changing a mark, the note or employer
-hiding, or wiring a new request between the page and the database.
+the search, changing a tag or the tag filter, changing what a card shows, changing
+a mark, the note or employer hiding, or wiring a new request between the page and
+the database.
 
 Status: the **list screen is implemented** (Phase 5) with **marks, notes and
 employer hiding** (Phase 6), the **detail page** (Phase 7), the **sync route,
-progress bar and automatic refresh** (Phase 8) and the **shared frame with the
-sidebar and its settings view**.
+progress bar and automatic refresh** (Phase 8), the **shared frame with the
+sidebar and its settings view**, the **search** and **tags**.
 
 ## Screens
 
@@ -45,7 +47,8 @@ below `60rem` of width it stacks above the page, back in the shape of the old
 header with the heavy rule under it.
 
 «Настройки» swaps the column's main view for the settings view — «← Назад», a
-heading and `TextSizeControl` — without touching the address. Both views stay
+heading, `TextSizeControl` and the tag dictionary (`TagSettings`) — without
+touching the address. Both views stay
 mounted and the inactive one carries `hidden`, so the sync panel keeps polling
 and refreshes the list while the settings are open. Focus moves to «Назад» on
 opening and back to «Настройки» on return. Because the frame is shared, an
@@ -57,9 +60,9 @@ automatic crawl may start on any screen, not only the list.
 `export const dynamic = "force-dynamic"`: a crawl runs in another process, so
 the page reads SQLite on every request instead of serving a cached copy.
 Everything it prints comes from `buildListPage` in `lib/list-page.ts`, which
-takes the query string (`?tab=`, `?shown=`, `?q=`) and `now` and returns the tab,
-the six counters, the search word with its match count, the sync state and the
-rows of the depth it renders. One render
+takes the query string (`?tab=`, `?shown=`, `?q=`, `?tags=`) and `now` and returns
+the tab, the six counters, the search word with its match count, the tag bar, the
+sync state and the rows of the depth it renders. One render
 carries one page of cards — 60 by default, more when the address asks for a
 deeper slice, never more than the tab holds — because rendering every row of
 «Все» meant 5.25 MB of HTML for 910 cards and a browser that could not answer a
@@ -122,6 +125,31 @@ it.
 | Ответил | `responded` | `status = 'responded'`; the note is visible on the card |
 | Архивные | `archived` | `removed_at IS NOT NULL` and `status != 'hidden'` |
 | Скрытые | `hidden` | `status = 'hidden'` or `unp IN employer_hidden` |
+
+#### Tags
+
+The tag filter bar (`TagFilterBar` in `app/_components/tag-filter-bar.tsx`) sits
+between the tabs and the undo strip, whenever the open tab has tagged vacancies.
+Each chip is a link that toggles one tag and keeps the tab and the search word,
+so filtering needs no JavaScript; a chip carries the tag's colour, its name and
+the number of that tab's vacancies carrying it. Those numbers count the tab only
+— never the search word and never the other selected tags — so the bar does not
+flicker as the owner presses. The switch «все выбранные / любой из них» says
+whether a card must carry every selected tag or any of them; it does nothing
+until two tags are selected (one tag narrows the same way in both modes) and is
+drawn inert until then. «Сбросить» is a link back to the bare tab and disabled
+while nothing is selected. A tag the dictionary holds but this tab does not use
+is absent from its bar; if such a tag is selected by hand, it joins the bar with
+a zero, so the empty screen has something to explain it. Switching tabs drops
+the selection: the bar belongs to the tab it filters.
+
+The selection lives in the address as `?tags=3.7` (ascending, dot-separated) and
+`?tagsMode=any`; a missing mode means «все выбранные». An id the dictionary does
+not hold is dropped, like an unknown tab falls back, so an old link to a deleted
+tag widens the list instead of emptying it. Anything that carries the tab
+carries the filter: `?shown=`, `/api/list`, the search field's own form, a card's
+link to `/vacancy/<id>?from=…&q=…&tags=…` and the detail page's «← ко всем
+вакансиям».
 
 #### Search
 
@@ -220,6 +248,19 @@ way to read it would be worse than a few extra lines. The contacts block carries
 «распознано автоматически»; a contact that failed validation shows its raw text
 with «распознано приблизительно». An empty description renders nothing at all.
 
+The tags sit in `VacancyTags` (`app/_components/vacancy-tags.tsx`), between the
+description and the actions: soft-tinted chips in alphabetical order, each with a
+«×» that removes it in one press, and a quiet «+» (a «+ тэг» button when the card
+carries none). The «+» opens `TagMenu` — the whole dictionary as checkboxes, a
+press toggling one tag at once and the menu staying open, so three tags go on in
+one visit. Its last row opens `TagForm` (the name and the eight colour swatches)
+and creates a tag that lands on this card. The menu closes on Escape, on a press
+outside and on «Готово». The island draws a press at once and tells the server
+after it; the page refreshes once, when the menu closes after a change, so the
+bar's numbers and «Найдено» follow without the list jumping between two tags. A
+«×» has no menu and refreshes at once. Tags belong to the owner: a sync never
+touches them.
+
 The note lives in its own block, `VacancyNote` in
 `app/_components/vacancy-note.tsx`, between the contacts and the description —
 never among the status buttons, because it belongs beside its own text. With a
@@ -307,8 +348,9 @@ never move a card, so they never animate.
 Between the tabs and the cards sits the undo strip (`UndoPanel` in
 `app/_components/undo-panel.tsx`) whenever `action_log` holds a chip: folded it
 shows the three newest, the newest first, with «Ещё N»; opened it shows up to
-twelve with «Свернуть» (`visibleChips`). A chip reads «Ответил · Продавец», or
-«Скрыл работодателя · ОАО „Славянка“» for an employer, and its tooltip adds the
+twelve with «Свернуть» (`visibleChips`). A chip reads «Ответил · Продавец»,
+«Скрыл работодателя · ОАО „Славянка“» for an employer, or «Удалил тэг ·
+Доставка» for a deleted tag, and its tooltip adds the
 moment in Minsk time; the wording comes from `chipLabel` in
 `lib/action-label.ts`, which is kept free of SQLite so the browser may import it.
 A press is one `POST /api/undo`; on success `router.refresh()` brings the card
@@ -381,6 +423,9 @@ falls back to «Без метки».
 - The note is the same `VacancyNote` block as on a card, in the same place —
   after the contacts, before the description — with a taller editor (six rows).
   It is closed until a press, like everywhere else.
+- The tags are the list's own `VacancyTags` block, in the same place — after the
+  description, before the actions. There is no filter bar: the page has no tabs
+  to narrow.
 - The actions are the list's `VacancyActions` island: the three status buttons
   and the employer action, behaving as on a card.
 
@@ -389,6 +434,9 @@ falls back to «Без метки».
 - No rows on the current tab: «Здесь пока пусто», pointing at `npm run sync`.
 - No rows for a search word: «По запросу «…» ничего не нашлось», plus a
   «Поискать во вкладке «Все»» link on every tab but «Все».
+- No rows for the selected tags: «С этими тэгами ничего не нашлось» and
+  «Сбросить тэги»; with a search word on too, both resets are offered.
+- A tab with no tagged vacancies: no bar at all.
 - A failed sync: the recorded error plus a retry hint.
 - A vacancy with no contacts: no contacts block at all.
 
@@ -401,9 +449,12 @@ falls back to «Без метки».
 | `/api/sync/status` | GET | current run, last runs and the auto-refresh switch | Implemented (Phase 8) |
 | `/api/settings` | POST | turn the automatic refresh on or off | Implemented (Phase 8) |
 | `/api/list` | GET | one page of the list for the endless scroll | Implemented (Phase 10) |
+| `/api/tags` | GET | the tag dictionary with its vacancy counts | Implemented |
+| `/api/tags` | POST | create a tag (optionally on one card), rename, recolour, delete | Implemented |
 
 `GET /api/list` takes `tab` (unknown values fall back to «Без метки», as on the
-page), `q` (the search word, parsed like the page's own), `offset` (missing is
+page), `q` (the search word, parsed like the page's own), `tags` and `tagsMode`
+(parsed like the page's own, with unknown ids dropped), `offset` (missing is
 the start) and `limit` (missing is one page, anything above 200 is clamped), and
 answers `200 {items, total}` with `cache-control:
 no-store`. A non-numeric, fractional, negative or zero `offset`/`limit` is a
@@ -430,9 +481,12 @@ caller must not be able to stretch the page.
 `POST /api/state` takes exactly one command and answers
 `200 {"ok":true}`, `400 {"error":"…"}` for a rejected body, `404` for an id the
 database does not hold and `409` for an employer hide on a vacancy without a
-UNP. The five bodies are `{"action":"status","id","status"}`,
+UNP. The seven bodies are `{"action":"status","id","status"}`,
 `{"action":"status-many","ids","status"}`, `{"action":"note","id","note"}`,
-`{"action":"hide-employer","id"}` and `{"action":"unhide-employer","unp"}`.
+`{"action":"hide-employer","id"}`, `{"action":"unhide-employer","unp"}`,
+`{"action":"tag-add","id","tagId"}` and `{"action":"tag-remove","id","tagId"}`.
+The two tag bodies write no undo chip: one chip per vacancy belongs to the mark,
+and a tag press is undone by pressing again.
 `status-many` carries 1…`BULK_MAX_IDS` (1000) positive ids without repeats,
 applied in one transaction: every card is read first, so a single unknown id
 answers 404 with nothing written. `parseStateCommand` in `lib/state.ts`
@@ -444,9 +498,20 @@ leaves one chip in `action_log` for every change that actually changed something
 (see `data-model.md`); a note leaves none. There is no authentication: the app
 is bound to the owner's machine.
 
+`POST /api/tags` takes exactly one dictionary command and answers `201 {tag}` for
+`{"action":"create","name","color"}` (with an optional `"vacancyId"`, which
+attaches the new tag to that card), `200 {tag}` for
+`{"action":"update","id","name","color"}`, `200 {"ok":true}` for
+`{"action":"delete","id"}`, `400 {"error"}` for a rejected body, `404` for an
+unknown tag or vacancy and `409` for a name the dictionary already holds under
+its case- and `ё`-folded key. Deleting writes the `tag-delete` chip of the undo
+strip (see `data-model.md`). A colour is one of the eight palette keys;
+`lib/tags.ts` holds them, the name's rules and the words of a failure.
+
 `POST /api/undo` takes exactly `{"id": number}` and answers `200 {"ok":true}`,
-`400 {"error"}` for any other body (a spare field, a string id, a fraction) and
-`404` for a chip that is already gone. `parseUndoId` in `lib/state.ts` checks the
+`400 {"error"}` for any other body (a spare field, a string id, a fraction),
+`404` for a chip that is already gone and `409` when a deleted tag's name has
+been created again in the meantime. `parseUndoId` in `lib/state.ts` checks the
 body; `undoAction` in `lib/action-log.ts` applies the inverse and deletes the
 chip, and the undo itself is never logged.
 

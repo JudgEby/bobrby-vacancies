@@ -425,7 +425,8 @@ Card: title (link to the site), company with a "скрыть работодат�
 salary, published date, VIP and "новое" badges, city, contact name,
 every recognised phone number and e-mail, each with its own copy button,
 first ~4 lines of the description
-with expand, and three actions: "В избранное" / "Ответил" / "Не интересно".
+with expand, its tags (§11.4), and three actions: "В избранное" / "Ответил" /
+"Не интересно".
 Actions change state in place without reloading the list.
 
 Vacancies that have been answered keep their place in "Все" until archived; the
@@ -444,6 +445,32 @@ with the date.
 No vacancies yet → explain that the first sync is running and show progress.
 Sync failed → the error text plus a retry button. No contact images → show
 nothing rather than an empty block.
+
+### 11.4 Tags
+
+Tags are a second axis beside the mark: a vacancy may carry any number of them,
+while the mark stays one. They answer «what kind of work is this» (доставка,
+склад, вечерние смены) and never move a card between tabs.
+
+- The card shows its tags between the description and the actions: coloured chips
+  with a «×» and a quiet «+». The «+» opens the dictionary as checkboxes; a press
+  toggles one tag and the menu stays open. Its last row creates a tag (a name and
+  one of eight fixed colours) and puts it on that card. The detail page shows the
+  same block before its actions.
+- Under the tabs, the filter bar lists every tag the open tab uses with the
+  number of its vacancies carrying it. A press selects or deselects a tag, the
+  selection may hold several, and the switch «все выбранные / любой из них»
+  decides whether a card must carry all of them or any. «Сбросить» clears the
+  selection. Switching tabs clears it too.
+- The selection lives in the address (`?tags=…&tagsMode=…`), so a reload and a
+  return from the detail page keep the filtered list; the search word and the
+  tags narrow the same list together.
+- The dictionary lives in the sidebar's settings: create with a colour, rename,
+  recolour, and delete behind a confirmation that names how many vacancies lose
+  the tag. A deleted tag is one chip in the undo strip and comes back with its
+  colour and its vacancies.
+- A tag's name is trimmed and capped at 30 characters; names differing only by
+  case or `ё` are one tag.
 
 ## 12. Owner decisions already made
 

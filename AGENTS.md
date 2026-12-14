@@ -6,19 +6,17 @@ addresses the site draws as images, and keeps the owner's marks. Next.js
 (App Router, TypeScript) serves the UI; a detached Node process does the crawl;
 nothing leaves the machine.
 
-Status: **Phase 10 done** — the whole roadmap is built and covered by
-`npm test`. The approved design is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`;
-`docs/architecture/` says what the code does; `docs/ROADMAP.md` is the build
-order.
+Status: **Phase 10 done** — the roadmap is built; `npm test` covers it. The
+design is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; `docs/architecture/` says what
+the code does; `docs/ROADMAP.md` is the order.
 
 ## Workflow
 
 Owner decisions (2026-12-09):
 
 - **No ticket board.** Work starts from the owner's request, not from a tracker.
-- **The build order is `docs/ROADMAP.md`.** «приступаем к следующему пункту
-  плана разработки» means: take the first unchecked phase, plan it, get
-  approval, execute, tick the box, stop; the next phase is a new session.
+- **The build order is `docs/ROADMAP.md`.** Take the first unchecked phase, plan
+  it, get approval, execute, tick it; the next phase is a new session.
 - **No pull requests.** Changes are committed to `main` directly.
 - Commit locally as you work; **push only after the owner's explicit yes** for
   that push. Never force-push.
@@ -51,8 +49,8 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, actions, note, copy, sync, text-size, undo, bulk-bar, confirm-dialog), `globals.css`, `api/` (list, state, undo, sync, settings) |
-| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
+| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, actions, note, tags, tag-menu, tag-form, tag-filter-bar, tag-settings, copy, sync, text-size, undo, bulk-bar, confirm-dialog), `globals.css`, `api/` (list, state, tags, undo, sync, settings) |
+| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `tags.ts`, `tag-filter.ts`, `tag-commands.ts`, `tag-client.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
 | `scripts/` | `sync.ts`, the body of `npm run sync`; `desktop/` — the desktop build and dev launchers |
 | `electron/` | the desktop shell: `main.ts` (window, quit, menu), `server.ts` (the local Next server), `port.ts`, `data-dir.ts`, `quit.ts`; packaging configs `electron-builder.yml` and `electron-builder.portable.yml` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
@@ -65,9 +63,8 @@ touches `data/app.db`.
 
 ## Skills
 
-Project rules decide WHAT happens and WHEN (approval, size of the work,
-verification); skills decide HOW. If a skill named below is available in your
-session, invoke it at that step.
+Project rules decide WHAT happens and WHEN; skills decide HOW — invoke the named
+one at that step.
 
 | Step in this project | Skill | Limits here |
 |---|---|---|
@@ -85,15 +82,12 @@ committed; they are not project documentation.
 
 - **`examples/` holds the owner's browser saves** — leave them alone; tests use
   `tests/fixtures/`.
-- **The site's traps are in `parser.md` §Fields and §Where each field comes
-  from**: a space in `data: image/png`, 49 cards on page 1, several phones in one
-  card, VIP titles without `a.obn__item-title`.
+- **The site's traps are in `parser.md` §Fields.**
 - **The site hides contacts on purpose.** OCR is best-effort; every recognised
   contact is shown next to its image and labelled automatic.
-- **The OCR model ships in `node_modules`** (`@tesseract.js-data/eng`); no
-  network is needed after `npm install`.
-- **`robots.txt`** allows listing pagination only; keep one request at a time,
-  1.2 s apart.
+- **The OCR model ships in `node_modules`**; no network after `npm install`.
+- **`robots.txt`** allows listing pagination only; one request at a time, 1.2 s
+  apart (`sync-pipeline.md` §Politeness).
 - `data/` is git-ignored: never commit the database, a WAL file or OCR weights.
 
 ## Read Map
@@ -112,6 +106,7 @@ committed; they are not project documentation.
 | change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `lib/state.ts`, `lib/action-log.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-note.tsx`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, note, undo), `npm run build` |
 | change the bulk selection, its bar or a batch mark | `ui-and-api.md` (Bulk selection), `data-model.md` (a batch is one chip) | `lib/selection.ts`, `lib/bulk-mark.ts`, `app/_components/bulk-bar.tsx`, `app/_components/vacancy-feed.tsx` | `npm test` (selection and bulk tests), `npm run build`, check in the browser |
 | add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | `npm test` (state-route), `npm run typecheck` |
+| change a tag, the tag filter, the dictionary or its undo | `data-model.md` (tags), `ui-and-api.md` (Tags) | `lib/tags.ts`, `lib/tag-filter.ts`, `lib/tag-commands.ts`, `lib/tag-client.ts`, `app/_components/tag-*.tsx` | `npm test` (the tag tests), `npm run build`, check in the browser |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |
 | change the desktop shell, packaging, or where user data lives | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml`, `next.config.ts` | `npm test` (the electron tests), `npm run desktop:build`, the smoke checklist in the plan |
 | Anything not listed above | `overview.md` | — | — |
@@ -122,9 +117,9 @@ to, never the whole `docs/architecture/` at once.
 ## Docs Hygiene
 
 - **`AGENTS.md` is a map, not a journal.** A change belongs in the
-  `docs/architecture/` file whose `Covers:` line names the code it touches; add
-  a `Read when:` line instead of growing this file. Limit: 12 000 characters
-  without `\r`, checked after every edit with
+  `docs/architecture/` file whose `Covers:` line names the code; add `Read when:`
+  instead of growing this file. Limit: 12 000 characters without `\r`, checked
+  after every edit with
   `python -c "print(len(open('AGENTS.md', encoding='utf-8').read()))"`. Crossing
   it moves details into their topic file in the same work.
 - Code is the source of truth. When documentation and implemented code disagree,
