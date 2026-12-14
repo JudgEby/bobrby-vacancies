@@ -4,7 +4,8 @@ Covers: `app/` (layouts, pages, components, route handlers), `lib/sidebar.ts` (t
 frame's column data), `lib/state.ts` (the state commands behind `/api/state`),
 `lib/search.ts` (the search word and the list addresses), `lib/tag-filter.ts`
 (which tags narrow the list and how), `lib/tag-client.ts` (the browser's way to
-the dictionary) and the routes the browser calls.
+the dictionary), `lib/tag-menu-placement.ts` (which way the tag menu opens and
+how tall it may be) and the routes the browser calls.
 Read when: adding a screen, changing the frame or the sidebar, changing a tab or
 the search, changing a tag or the tag filter, changing what a card shows, changing
 a mark, the note or employer hiding, or wiring a new request between the page and
@@ -277,9 +278,10 @@ press toggling one tag at once and the menu staying open, so three tags go on in
 one visit. Its last row opens `TagForm` (the name and the eight colour swatches)
 and creates a tag that lands on this card. When the menu opens, `TagMenu`
 measures the tag block and its own rendered rect with `placeTagMenu`
-(`lib/tag-menu-placement.ts`): it hangs under the block while it fits there, flips
-above the block near the bottom of the window, and when neither side has room it
-opens on the roomier side capped to that room, scrolling inside. The menu
+(`lib/tag-menu-placement.ts`), and measures again when its content grows or
+shrinks (the create form, an error line): it hangs under the block while it fits
+there, flips above the block near the bottom of the window, and when neither side
+has room it opens on the roomier side capped to that room, scrolling inside. The menu
 closes on Escape, on a press
 outside, on «Готово» and on a second press of «+». The island draws a press at
 once and tells the server after it; the page refreshes once, when the menu closes

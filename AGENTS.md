@@ -50,7 +50,7 @@ touches `data/app.db`.
 | Path | Contents |
 |---|---|
 | `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, actions, note, tags, tag-menu, tag-form, tag-filter-bar, tag-settings, copy, sync, text-size, undo, bulk-bar, confirm-dialog), `globals.css`, `api/` (list, state, tags, undo, sync, settings) |
-| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `tags.ts`, `tag-filter.ts`, `tag-commands.ts`, `tag-client.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
+| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `tags.ts`, `tag-filter.ts`, `tag-commands.ts`, `tag-client.ts`, `tag-menu-placement.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
 | `scripts/` | `sync.ts`, the body of `npm run sync`; `desktop/` — the desktop build and dev launchers |
 | `electron/` | the desktop shell: `main.ts` (window, quit, menu), `server.ts` (the local Next server), `port.ts`, `data-dir.ts`, `quit.ts`; packaging configs `electron-builder.yml` and `electron-builder.portable.yml` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
@@ -85,9 +85,9 @@ committed; they are not project documentation.
 - **The site's traps are in `parser.md` §Fields.**
 - **The site hides contacts on purpose.** OCR is best-effort; every recognised
   contact is shown next to its image and labelled automatic.
-- **The OCR model ships in `node_modules`**; no network after `npm install`.
-- **`robots.txt`** allows listing pagination only; one request at a time, 1.2 s
-  apart (`sync-pipeline.md` §Politeness).
+- **The OCR model ships in `node_modules`**: no network after `npm install`.
+- **`robots.txt`** allows listing pagination only; stay polite
+  (`sync-pipeline.md` §Politeness).
 - `data/` is git-ignored: never commit the database, a WAL file or OCR weights.
 
 ## Read Map
@@ -106,7 +106,7 @@ committed; they are not project documentation.
 | change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `lib/state.ts`, `lib/action-log.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-note.tsx`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, note, undo), `npm run build` |
 | change the bulk selection, its bar or a batch mark | `ui-and-api.md` (Bulk selection), `data-model.md` (a batch is one chip) | `lib/selection.ts`, `lib/bulk-mark.ts`, `app/_components/bulk-bar.tsx`, `app/_components/vacancy-feed.tsx` | `npm test` (selection and bulk tests), `npm run build`, check in the browser |
 | add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | `npm test` (state-route), `npm run typecheck` |
-| change a tag, the tag filter, the dictionary or its undo | `data-model.md` (tags), `ui-and-api.md` (Tags) | `lib/tags.ts`, `lib/tag-filter.ts`, `lib/tag-commands.ts`, `lib/tag-client.ts`, `app/_components/tag-*.tsx` | `npm test` (the tag tests), `npm run build`, check in the browser |
+| change a tag, the tag filter, the dictionary or its undo | `data-model.md` (tags), `ui-and-api.md` (Tags) | `lib/tags.ts`, `lib/tag-filter.ts`, `lib/tag-commands.ts`, `lib/tag-client.ts`, `lib/tag-menu-placement.ts`, `app/_components/tag-*.tsx` | `npm test` (the tag tests), `npm run build`, check in the browser |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |
 | change the desktop shell, packaging, or where user data lives | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml`, `next.config.ts` | `npm test` (the electron tests), `npm run desktop:build`, the smoke checklist in the plan |
 | Anything not listed above | `overview.md` | — | — |
@@ -125,8 +125,7 @@ to, never the whole `docs/architecture/` at once.
 - Code is the source of truth. When documentation and implemented code disagree,
   fix the documentation.
 - A file added to or removed from `docs/architecture/` updates the Read Map
-  immediately; do not delete a stale file silently — propose removal in the
-  report.
+  immediately; never delete a stale file silently — propose removal.
 - Do not document plans as facts: a feature that does not exist is marked
   `Planned (not implemented)`, or left out.
 - Definition of done: compare the changed code with the `Covers:` lines of the

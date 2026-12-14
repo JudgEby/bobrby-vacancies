@@ -3,7 +3,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import type { TagSummary } from "@/lib/repository";
-import { placeTagMenu, type TagMenuPlacement } from "@/lib/tag-menu-placement";
+import {
+  placeTagMenu,
+  TAG_MENU_MIN_HEIGHT_REM,
+  type TagMenuPlacement,
+} from "@/lib/tag-menu-placement";
 import type { TagColor } from "@/lib/tags";
 
 import { TagForm } from "./tag-form";
@@ -57,26 +61,42 @@ export function TagMenu({
 }: TagMenuProps) {
   const [creating, setCreating] = useState(false);
   const menu = useRef<HTMLDivElement | null>(null);
+  /** The measured gap between the block and the menu; it grows with the text scale. */
+  const gap = useRef<number | null>(null);
   const [placement, setPlacement] = useState<TagMenuPlacement>({ side: "down", maxHeight: null });
 
-  // Measured once as the menu opens, before the first paint: if it does not fit
-  // under the block, it flips above and is capped to the room it has.
+  // Measured before the first paint and again whenever the content changes
+  // size (the create form opens, a line of error appears): if the menu does not
+  // fit under the block, it flips above and is capped to the room it has.
   useLayoutEffectOnClient(() => {
     const node = menu.current;
     const block = anchor?.current ?? null;
     if (node === null || block === null) return;
-    const menuRect = node.getBoundingClientRect();
+
     const anchorRect = block.getBoundingClientRect();
+    if (gap.current === null) {
+      gap.current = Math.max(0, node.getBoundingClientRect().top - anchorRect.bottom);
+    }
+
+    // Lift the inline ceiling for one synchronous read, so the height measured
+    // is the one the menu wants, not the one its last cap allowed.
+    const capped = node.style.maxHeight;
+    node.style.maxHeight = "";
+    const menuHeight = node.getBoundingClientRect().height;
+    node.style.maxHeight = capped;
+
+    const rootFontPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     setPlacement(
       placeTagMenu({
         anchorTop: anchorRect.top,
         anchorBottom: anchorRect.bottom,
-        menuTop: menuRect.top,
-        menuHeight: menuRect.height,
+        gap: gap.current,
+        menuHeight,
         viewportHeight: window.innerHeight,
+        minHeight: TAG_MENU_MIN_HEIGHT_REM * rootFontPx,
       }),
     );
-  }, [anchor]);
+  }, [anchor, creating, error, formError, tags.length]);
 
   return (
     <div

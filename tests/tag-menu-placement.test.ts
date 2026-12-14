@@ -10,7 +10,7 @@ describe("placeTagMenu", () => {
       placeTagMenu({
         anchorTop: 200,
         anchorBottom: 240,
-        menuTop: 246,
+        gap: 6,
         menuHeight: 300,
         viewportHeight: 800,
       }),
@@ -23,7 +23,7 @@ describe("placeTagMenu", () => {
       placeTagMenu({
         anchorTop: 620,
         anchorBottom: 660,
-        menuTop: 666,
+        gap: 6,
         menuHeight: 300,
         viewportHeight: 800,
       }),
@@ -36,7 +36,7 @@ describe("placeTagMenu", () => {
       placeTagMenu({
         anchorTop: 450,
         anchorBottom: 490,
-        menuTop: 496,
+        gap: 6,
         menuHeight: 500,
         viewportHeight: 800,
       }),
@@ -49,7 +49,7 @@ describe("placeTagMenu", () => {
       placeTagMenu({
         anchorTop: 120,
         anchorBottom: 160,
-        menuTop: 166,
+        gap: 6,
         menuHeight: 700,
         viewportHeight: 500,
       }),
@@ -62,7 +62,7 @@ describe("placeTagMenu", () => {
       placeTagMenu({
         anchorTop: 50,
         anchorBottom: 80,
-        menuTop: 86,
+        gap: 6,
         menuHeight: 300,
         viewportHeight: 120,
       }),
@@ -75,7 +75,7 @@ describe("placeTagMenu", () => {
       placeTagMenu({
         anchorTop: 200,
         anchorBottom: 240,
-        menuTop: 246,
+        gap: 6,
         menuHeight: 546,
         viewportHeight: 800,
       }),
@@ -88,7 +88,7 @@ describe("placeTagMenu", () => {
       placeTagMenu({
         anchorTop: 620,
         anchorBottom: 660,
-        menuTop: 666,
+        gap: 6,
         menuHeight: 606,
         viewportHeight: 800,
       }),
@@ -101,10 +101,24 @@ describe("placeTagMenu", () => {
       placeTagMenu({
         anchorTop: 200,
         anchorBottom: 240,
-        menuTop: 250,
+        gap: 10,
         menuHeight: 546,
         viewportHeight: 800,
       }),
     ).toEqual({ side: "down", maxHeight: 542 });
+  });
+
+  it("scales the height floor with the text size", () => {
+    // The same tiny window, but the root font is 24 px so 6rem is 144 px.
+    expect(
+      placeTagMenu({
+        anchorTop: 50,
+        anchorBottom: 80,
+        gap: 6,
+        menuHeight: 300,
+        viewportHeight: 120,
+        minHeight: 144,
+      }),
+    ).toEqual({ side: "up", maxHeight: 144 });
   });
 });
