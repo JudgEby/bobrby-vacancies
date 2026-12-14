@@ -65,6 +65,21 @@ CREATE TABLE IF NOT EXISTS employer_hidden (
   created_at        TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS tags (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  name              TEXT NOT NULL,
+  name_key          TEXT NOT NULL UNIQUE,
+  color             TEXT NOT NULL,
+  created_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS vacancy_tags (
+  vacancy_id        INTEGER NOT NULL REFERENCES vacancies(id) ON DELETE CASCADE,
+  tag_id            INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  created_at        TEXT NOT NULL,
+  PRIMARY KEY (vacancy_id, tag_id)
+);
+
 CREATE TABLE IF NOT EXISTS action_log (
   id                INTEGER PRIMARY KEY,
   created_at        TEXT NOT NULL,
@@ -118,6 +133,7 @@ CREATE INDEX IF NOT EXISTS idx_vac_last_seen ON vacancies(last_seen_at DESC);
 CREATE INDEX IF NOT EXISTS idx_vac_removed   ON vacancies(removed_at);
 CREATE INDEX IF NOT EXISTS idx_contact_vac   ON vacancy_contacts(vacancy_id);
 CREATE INDEX IF NOT EXISTS idx_contact_hash  ON vacancy_contacts(image_hash);
+CREATE INDEX IF NOT EXISTS idx_vacancy_tags_tag ON vacancy_tags(tag_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_action_vacancy ON action_log(vacancy_id)
   WHERE vacancy_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_action_unp ON action_log(unp)
@@ -131,7 +147,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_action_unp ON action_log(unp)
  */
 export function migrateSchema(db: Database.Database): void {
   const columns = db.prepare("PRAGMA table_info(action_log)").all() as { name: string }[];
-  if (!columns.some((column) => column.name === "batch")) {
+  const has = (column: string): boolean => columns.some((entry) => entry.name === column);
+  if (!has("batch")) {
     db.exec("ALTER TABLE action_log ADD COLUMN batch TEXT");
   }
+  if (!has("tag_id")) {
+    db.exec("ALTER TABLE action_log ADD COLUMN tag_id INTEGER");
+  }
+  if (!has("tag_json")) {
+    db.exec("ALTER TABLE action_log ADD COLUMN tag_json TEXT");
+  }
+  db.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_action_tag ON action_log(tag_id)
+       WHERE tag_id IS NOT NULL`,
+  );
 }

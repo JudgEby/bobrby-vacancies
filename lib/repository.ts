@@ -3,6 +3,7 @@ import type Database from "better-sqlite3";
 
 import type { ContactImage, VacancyCard } from "./types";
 import { matchesQuery } from "./search";
+import { normaliseTagName, sortTags, tagNameKey } from "./tags";
 
 /** One recognised or still-unread contact image of a vacancy. */
 export interface VacancyContactRow {
@@ -270,6 +271,176 @@ export function unhideEmployer(db: Database.Database, unp: string): number {
   return info.changes;
 }
 
+/** One tag as a chip shows it: the word and the palette key, no count. */
+export interface TagRef {
+  id: number;
+  name: string;
+  color: string;
+}
+
+/** A tag with the number of vacancies carrying it. */
+export interface TagSummary extends TagRef {
+  count: number;
+}
+
+/** A name the dictionary already holds, under the same case- and ё-folding key. */
+export class TagNameTakenError extends Error {
+  constructor(name: string) {
+    super(`tag name already taken: ${name}`);
+    this.name = "TagNameTakenError";
+  }
+}
+
+/** An id the dictionary does not hold: deleted meanwhile, or a typo. */
+export class TagNotFoundError extends Error {
+  constructor(id: number) {
+    super(`no tag ${id}`);
+    this.name = "TagNotFoundError";
+  }
+}
+
+interface TagDbRow {
+  id: number;
+  name: string;
+  color: string;
+}
+
+interface TagSummaryDbRow extends TagDbRow {
+  count: number;
+}
+
+function toTagRef(row: TagDbRow): TagRef {
+  return { id: row.id, name: row.name, color: row.color };
+}
+
+/** Whether a write lost the race for a unique key — the only one is `tags.name_key`. */
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code: unknown }).code === "SQLITE_CONSTRAINT_UNIQUE"
+  );
+}
+
+/** The whole dictionary with its vacancy counts, alphabetical. */
+export function listTags(db: Database.Database): TagSummary[] {
+  const rows = db
+    .prepare(
+      `SELECT t.id, t.name, t.color, COUNT(vt.vacancy_id) AS count
+       FROM tags t
+       LEFT JOIN vacancy_tags vt ON vt.tag_id = t.id
+       GROUP BY t.id`,
+    )
+    .all() as TagSummaryDbRow[];
+  return sortTags(rows.map((row) => ({ ...toTagRef(row), count: row.count })));
+}
+
+/** A new tag. An empty name is a programming error; a duplicate is a refusal. */
+export function createTag(
+  db: Database.Database,
+  name: string,
+  color: string,
+  now: Date = new Date(),
+): TagRef {
+  const normalised = normaliseTagName(name);
+  if (normalised === "") throw new RangeError("tag name must not be empty");
+  try {
+    const info = db
+      .prepare("INSERT INTO tags (name, name_key, color, created_at) VALUES (?, ?, ?, ?)")
+      .run(normalised, tagNameKey(normalised), color, now.toISOString());
+    return { id: Number(info.lastInsertRowid), name: normalised, color };
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new TagNameTakenError(normalised);
+    throw error;
+  }
+}
+
+/** Renames and recolours one tag; its own case change is not a duplicate. */
+export function updateTag(
+  db: Database.Database,
+  id: number,
+  name: string,
+  color: string,
+): TagRef {
+  const existing = db.prepare("SELECT id FROM tags WHERE id = ?").get(id) as
+    | { id: number }
+    | undefined;
+  if (existing === undefined) throw new TagNotFoundError(id);
+  const normalised = normaliseTagName(name);
+  if (normalised === "") throw new RangeError("tag name must not be empty");
+  try {
+    db.prepare("UPDATE tags SET name = ?, name_key = ?, color = ? WHERE id = ?").run(
+      normalised,
+      tagNameKey(normalised),
+      color,
+      id,
+    );
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new TagNameTakenError(normalised);
+    throw error;
+  }
+  return { id, name: normalised, color };
+}
+
+/** Removes one tag; every link to it goes with it. Returns what was removed. */
+export function deleteTag(db: Database.Database, id: number): TagRef {
+  const existing = db.prepare("SELECT id, name, color FROM tags WHERE id = ?").get(id) as
+    | TagDbRow
+    | undefined;
+  if (existing === undefined) throw new TagNotFoundError(id);
+  db.prepare("DELETE FROM tags WHERE id = ?").run(id);
+  return toTagRef(existing);
+}
+
+/** Attaches one tag to one vacancy, or takes it off; a repeat changes nothing. */
+export function setVacancyTag(
+  db: Database.Database,
+  vacancyId: number,
+  tagId: number,
+  attached: boolean,
+  now: Date = new Date(),
+): void {
+  const run = db.transaction((): void => {
+    if (attached) {
+      db.prepare(
+        "INSERT OR IGNORE INTO vacancy_tags (vacancy_id, tag_id, created_at) VALUES (?, ?, ?)",
+      ).run(vacancyId, tagId, now.toISOString());
+    } else {
+      db.prepare("DELETE FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?").run(
+        vacancyId,
+        tagId,
+      );
+    }
+  });
+  run();
+}
+
+/** Every card's tags in one query, alphabetical inside each list. */
+export function tagsForVacancies(
+  db: Database.Database,
+  vacancyIds: number[],
+): Map<number, TagRef[]> {
+  const grouped = new Map<number, TagRef[]>();
+  if (vacancyIds.length === 0) return grouped;
+  const placeholders = vacancyIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT vt.vacancy_id, t.id, t.name, t.color
+       FROM vacancy_tags vt
+       JOIN tags t ON t.id = vt.tag_id
+       WHERE vt.vacancy_id IN (${placeholders})`,
+    )
+    .all(...vacancyIds) as (TagDbRow & { vacancy_id: number })[];
+  for (const row of rows) {
+    const list = grouped.get(row.vacancy_id) ?? [];
+    list.push(toTagRef(row));
+    grouped.set(row.vacancy_id, list);
+  }
+  for (const [id, list] of grouped) grouped.set(id, sortTags(list));
+  return grouped;
+}
+
 /** The tabs of the list screen (design §11.1). */
 export type VacancyTab =
   | "unmarked"
@@ -334,6 +505,34 @@ const TAB_PREDICATE: Record<VacancyTab, string> = {
   archived: `v.removed_at IS NOT NULL AND COALESCE(s.status, 'none') <> 'hidden'`,
   hidden: `(COALESCE(s.status, 'none') = 'hidden' OR v.unp IN (SELECT unp FROM employer_hidden))`,
 };
+
+/**
+ * The tags the open tab's statuses carry, with how many of its cards carry each:
+ * the filter bar's own numbers. A tag no vacancy of the tab uses is absent, so an
+ * empty answer means «no bar», not a row of zeroes. Counts ignore the search word
+ * and the tag selection on purpose — the bar must not flicker as the owner
+ * presses.
+ */
+export function countTagsInTab(
+  db: Database.Database,
+  tab: VacancyTab,
+  now: Date = new Date(),
+): TagSummary[] {
+  const params: unknown[] = [];
+  if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+  const rows = db
+    .prepare(
+      `SELECT t.id, t.name, t.color, COUNT(*) AS count
+       FROM vacancy_tags vt
+       JOIN tags t ON t.id = vt.tag_id
+       JOIN vacancies v ON v.id = vt.vacancy_id
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE ${TAB_PREDICATE[tab]}
+       GROUP BY t.id`,
+    )
+    .all(...params) as TagSummaryDbRow[];
+  return sortTags(rows.map((row) => ({ ...toTagRef(row), count: row.count })));
+}
 
 const SUMMARY_COLUMNS = `
   v.id, v.external_id, v.url, v.title,
