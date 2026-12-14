@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { pluralVacancies } from "@/lib/format";
+import type { TagSummary } from "@/lib/repository";
 import type { SyncStatus } from "@/lib/sync-control";
 import { appVersion } from "@/lib/version";
 
@@ -19,6 +20,8 @@ export interface SidebarProps {
   textScalePercent: number;
   /** The server's clock, so a relative time renders the same on both sides. */
   serverNow: string;
+  /** The tag dictionary, read with the rest of the column on every request. */
+  tags: TagSummary[];
 }
 
 /**
@@ -31,7 +34,7 @@ export interface SidebarProps {
  * press that hides the pressed button would otherwise drop the keyboard user
  * back to the top of the page.
  */
-export function Sidebar({ total, sync, textScalePercent, serverNow }: SidebarProps) {
+export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: SidebarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
@@ -67,6 +70,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow }: SidebarPro
           lastRun={sync.last}
           serverNow={serverNow}
         />
+        <TagSettings tags={tags} />
         <button
           ref={settingsButton}
           type="button"
@@ -89,7 +93,6 @@ export function Sidebar({ total, sync, textScalePercent, serverNow }: SidebarPro
         </button>
         <h2 className="sidebar-heading">Настройки</h2>
         <TextSizeControl initialPercent={textScalePercent} />
-        <TagSettings open={settingsOpen} />
         <p className="sidebar-version">Версия {appVersion()}</p>
       </div>
     </aside>

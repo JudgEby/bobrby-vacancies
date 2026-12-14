@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { TagSettingsList } from "../app/_components/tag-settings";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
+import { TagSettings, TagSettingsList } from "../app/_components/tag-settings";
 
 const tags = [
   { id: 3, name: "Доставка", color: "green", count: 12 },
@@ -68,5 +70,14 @@ describe("TagSettingsList", () => {
   it("prints the error it was handed", () => {
     expect(render({ error: "Такой тэг уже есть" })).toContain("Такой тэг уже есть");
     expect(render()).not.toContain("tag-error");
+  });
+});
+
+describe("TagSettings", () => {
+  it("takes the dictionary from its props instead of reading it itself", () => {
+    const html = renderToStaticMarkup(<TagSettings tags={tags} />);
+    expect(html).toContain('aria-label="Тэги"');
+    expect(html).toContain("Доставка");
+    expect(html).toContain("Новый тэг");
   });
 });

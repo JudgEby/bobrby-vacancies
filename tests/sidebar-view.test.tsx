@@ -22,6 +22,7 @@ function render(overrides: Partial<Props> = {}): string {
       }}
       textScalePercent={100}
       serverNow={NOW.toISOString()}
+      tags={[]}
       {...overrides}
     />,
   );
@@ -131,9 +132,24 @@ describe("Sidebar", () => {
 });
 
 describe("Sidebar settings with tags", () => {
-  it("keeps a tags section inside the settings view", () => {
-    const html = render();
-    expect(html).toContain("Тэги");
-    expect(html).toContain('aria-label="Тэги"');
+  const dictionary = [{ id: 3, name: "Доставка", color: "green", count: 12 }];
+
+  it("puts the tag dictionary on the main view, under the crawl block", () => {
+    const html = render({ tags: dictionary });
+
+    const tagsAt = html.indexOf('aria-label="Тэги"');
+    expect(tagsAt).toBeGreaterThan(html.indexOf('class="sync-panel"'));
+    expect(tagsAt).toBeLessThan(html.indexOf('class="sidebar-settings"'));
+    expect(html).toContain("Доставка");
+    expect(html).toContain("Новый тэг");
+  });
+
+  it("keeps the settings view to the text size and the version", () => {
+    const html = render({ tags: dictionary });
+
+    const settings = html.slice(html.indexOf('id="sidebar-settings-view"'));
+    expect(settings).not.toContain('aria-label="Тэги"');
+    expect(settings).toContain("Размер текста");
+    expect(settings).toContain("Версия");
   });
 });

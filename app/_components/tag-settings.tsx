@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import type { TagSummary } from "@/lib/repository";
 import { TagRequestError, tagClient } from "@/lib/tag-client";
@@ -100,45 +100,25 @@ export function TagSettingsList({
 }
 
 /**
- * The sidebar's tag section: the dictionary, read when the settings open and
- * kept while they stay open. A successful change refreshes the list behind the
- * sidebar, so the cards' chips and the filter bar follow.
+ * The tag dictionary: the list, the forms and the confirmation. The list is read
+ * by the server with the rest of the sidebar, so a change made anywhere on the
+ * page arrives with the refresh that follows it.
  */
-export function TagSettings({ open }: { open: boolean }) {
+export function TagSettings({ tags }: { tags: TagSummary[] }) {
   const router = useRouter();
-  const [tags, setTags] = useState<TagSummary[] | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
   /** The tag whose deletion is being confirmed. */
   const [deleting, setDeleting] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (!open || tags !== null) return;
-    let live = true;
-    tagClient
-      .list()
-      .then((list) => {
-        if (live) setTags(list);
-      })
-      .catch(() => {
-        if (live) setFailed(tagErrorMessage(0));
-      });
-    return () => {
-      live = false;
-    };
-  }, [open, tags]);
 
   function save(id: number | null, name: string, color: TagColor): void {
     setBusy(true);
     setError(null);
     const request = id === null ? tagClient.create(name, color) : tagClient.update(id, name, color);
     request
-      .then(() => tagClient.list())
-      .then((list) => {
-        setTags(list);
+      .then(() => {
         setEditing(null);
         setCreating(false);
         router.refresh();
@@ -154,9 +134,7 @@ export function TagSettings({ open }: { open: boolean }) {
     setError(null);
     tagClient
       .remove(id)
-      .then(() => tagClient.list())
-      .then((list) => {
-        setTags(list);
+      .then(() => {
         setDeleting(null);
         router.refresh();
       })
@@ -166,7 +144,7 @@ export function TagSettings({ open }: { open: boolean }) {
       .finally(() => setBusy(false));
   }
 
-  const doomed = deleting === null ? null : (tags ?? []).find((tag) => tag.id === deleting) ?? null;
+  const doomed = deleting === null ? null : tags.find((tag) => tag.id === deleting) ?? null;
   // «снимется с 12 вакансий», «с 21 вакансии»: the preposition governs the case.
   const withWord =
     doomed === null
@@ -176,31 +154,28 @@ export function TagSettings({ open }: { open: boolean }) {
   return (
     <section className="tag-settings" aria-label="Тэги">
       <h2 className="sidebar-heading">Тэги</h2>
-      {tags !== null ? (
-        <TagSettingsList
-          tags={tags}
-          editing={editing}
-          creating={creating}
-          busy={busy}
-          error={error}
-          onEdit={(id) => {
-            setEditing(id);
-            setCreating(false);
-            setError(null);
-          }}
-          onSave={save}
-          onDelete={(id) => {
-            setError(null);
-            setDeleting(id);
-          }}
-          onCreateStart={() => {
-            setCreating(true);
-            setEditing(null);
-            setError(null);
-          }}
-        />
-      ) : null}
-      {tags === null && failed !== null ? <p className="tag-error">{failed}</p> : null}
+      <TagSettingsList
+        tags={tags}
+        editing={editing}
+        creating={creating}
+        busy={busy}
+        error={error}
+        onEdit={(id) => {
+          setEditing(id);
+          setCreating(false);
+          setError(null);
+        }}
+        onSave={save}
+        onDelete={(id) => {
+          setError(null);
+          setDeleting(id);
+        }}
+        onCreateStart={() => {
+          setCreating(true);
+          setEditing(null);
+          setError(null);
+        }}
+      />
 
       <ConfirmDialog
         open={doomed !== null}

@@ -39,6 +39,7 @@ export default function RootLayout({
             sync={sidebar.sync}
             textScalePercent={sidebar.textScalePercent}
             serverNow={now.toISOString()}
+            tags={sidebar.tags}
           />
           <div className="frame-main">{children}</div>
         </div>
