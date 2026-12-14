@@ -2,9 +2,11 @@ import type Database from "better-sqlite3";
 
 import { recordAction } from "./action-log";
 import {
+  TagNotFoundError,
   UnknownVacancyError,
   hideEmployer,
   setVacancyState,
+  setVacancyTag,
   unhideEmployer,
   type VacancyStatus,
 } from "./repository";
@@ -22,7 +24,9 @@ export type StateCommand =
   | { action: "status-many"; ids: number[]; status: VacancyStatus }
   | { action: "note"; id: number; note: string | null }
   | { action: "hide-employer"; id: number }
-  | { action: "unhide-employer"; unp: string };
+  | { action: "unhide-employer"; unp: string }
+  | { action: "tag-add"; id: number; tagId: number }
+  | { action: "tag-remove"; id: number; tagId: number };
 
 /**
  * How many cards one bulk mark may carry. A number this large covers a whole
@@ -43,6 +47,8 @@ const COMMAND_KEYS: Record<StateCommand["action"], string[]> = {
   note: ["action", "id", "note"],
   "hide-employer": ["action", "id"],
   "unhide-employer": ["action", "unp"],
+  "tag-add": ["action", "id", "tagId"],
+  "tag-remove": ["action", "id", "tagId"],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -139,6 +145,13 @@ export function parseStateCommand(input: unknown): ParseStateResult {
     return { ok: false, error: "id must be a positive integer" };
   }
 
+  if (name === "tag-add" || name === "tag-remove") {
+    const tagId = input.tagId;
+    if (typeof tagId !== "number" || !Number.isInteger(tagId) || tagId < 1) {
+      return { ok: false, error: "tagId must be a positive integer" };
+    }
+    return { ok: true, command: { action: name, id, tagId } };
+  }
   if (name === "status") {
     if (!isVacancyStatus(input.status)) return { ok: false, error: "unknown status" };
     return { ok: true, command: { action: name, id, status: input.status } };
@@ -249,6 +262,20 @@ export function applyStateCommand(
       case "note":
         setVacancyState(db, command.id, { note: command.note }, now);
         return;
+      case "tag-add": {
+        // A tag press is cheap to repeat and cheap to undo by pressing again, so
+        // it leaves no chip: one chip per vacancy belongs to the mark.
+        if (vacancyFacts(db, command.id) === null) throw new UnknownVacancyError(command.id);
+        const known = db.prepare("SELECT 1 FROM tags WHERE id = ?").get(command.tagId);
+        if (known === undefined) throw new TagNotFoundError(command.tagId);
+        setVacancyTag(db, command.id, command.tagId, true, now);
+        return;
+      }
+      case "tag-remove": {
+        if (vacancyFacts(db, command.id) === null) throw new UnknownVacancyError(command.id);
+        setVacancyTag(db, command.id, command.tagId, false, now);
+        return;
+      }
       case "hide-employer": {
         const vacancy = vacancyFacts(db, command.id);
         if (vacancy === null) throw new UnknownVacancyError(command.id);

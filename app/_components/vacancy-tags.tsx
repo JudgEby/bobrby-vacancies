@@ -1,0 +1,185 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { TagRef, TagSummary } from "@/lib/repository";
+import { rememberScroll } from "@/lib/scroll-anchor";
+import { TagRequestError, tagClient } from "@/lib/tag-client";
+import { sortTags, tagErrorMessage, type TagColor } from "@/lib/tags";
+
+import { TagChip } from "./tag-chip";
+import { TagMenu } from "./tag-menu";
+
+export interface VacancyTagsProps {
+  vacancyId: number;
+  /** The tags the server rendered with the card. */
+  initialTags: TagRef[];
+}
+
+/**
+ * One vacancy's tags: the chips, the «+» and the menu behind it.
+ *
+ * The island draws a press at once and tells the server afterwards. It does not
+ * refresh the page per press: the list behind a menu would jump under the
+ * owner's cursor between two tags. One refresh comes when the menu closes after
+ * a change, so the bar's counts and «Найдено» follow once; a «×» has no menu and
+ * refreshes at once.
+ */
+export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
+  const router = useRouter();
+  const [attached, setAttached] = useState<TagRef[]>(initialTags);
+  const [open, setOpen] = useState(false);
+  const [dictionary, setDictionary] = useState<TagSummary[] | null>(null);
+  const [pending, setPending] = useState<number[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busyCreate, setBusyCreate] = useState(false);
+  /** Whether the screen is behind the server since this menu opened. */
+  const dirty = useRef(false);
+  const box = useRef<HTMLDivElement | null>(null);
+
+  const close = useCallback(() => {
+    setOpen(false);
+    setError(null);
+    if (!dirty.current) return;
+    dirty.current = false;
+    rememberScroll();
+    router.refresh();
+  }, [router]);
+
+  // The dictionary is read when the menu first opens, once for the whole page.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    tagClient
+      .list()
+      .then((tags) => {
+        if (live) setDictionary(tags);
+      })
+      .catch(() => {
+        if (live) setError(tagErrorMessage(0));
+      });
+    return () => {
+      live = false;
+    };
+  }, [open]);
+
+  // Escape and a press outside close it, the way a menu is expected to behave.
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(event: PointerEvent): void {
+      if (box.current !== null && !box.current.contains(event.target as Node)) close();
+    }
+    function onKey(event: KeyboardEvent): void {
+      if (event.key === "Escape") close();
+    }
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, close]);
+
+  function word(cause: unknown): string {
+    return tagErrorMessage(cause instanceof TagRequestError ? cause.status : 0);
+  }
+
+  function toggle(tagId: number): void {
+    const tag = dictionary?.find((entry) => entry.id === tagId);
+    if (tag === undefined || pending.includes(tagId)) return;
+
+    const wasAttached = attached.some((entry) => entry.id === tagId);
+    setError(null);
+    setPending((list) => [...list, tagId]);
+    setAttached((list) =>
+      wasAttached
+        ? list.filter((entry) => entry.id !== tagId)
+        : sortTags([...list, { id: tag.id, name: tag.name, color: tag.color }]),
+    );
+
+    const request = wasAttached
+      ? tagClient.detach(vacancyId, tagId)
+      : tagClient.attach(vacancyId, tagId);
+
+    request
+      .then(() => {
+        dirty.current = true;
+      })
+      .catch((cause: unknown) => {
+        setAttached((list) =>
+          wasAttached
+            ? sortTags([...list, { id: tag.id, name: tag.name, color: tag.color }])
+            : list.filter((entry) => entry.id !== tagId),
+        );
+        setError(word(cause));
+      })
+      .finally(() => setPending((list) => list.filter((id) => id !== tagId)));
+  }
+
+  function create(name: string, color: TagColor): void {
+    setBusyCreate(true);
+    setError(null);
+    tagClient
+      .create(name, color, vacancyId)
+      .then((tag) => {
+        setDictionary((list) => sortTags([...(list ?? []), { ...tag, count: 1 }]));
+        setAttached((list) => sortTags([...list, tag]));
+        dirty.current = true;
+      })
+      .catch((cause: unknown) => setError(word(cause)))
+      .finally(() => setBusyCreate(false));
+  }
+
+  function remove(tagId: number): void {
+    const tag = attached.find((entry) => entry.id === tagId);
+    if (tag === undefined) return;
+    setError(null);
+    setAttached((list) => list.filter((entry) => entry.id !== tagId));
+    tagClient
+      .detach(vacancyId, tagId)
+      .then(() => {
+        rememberScroll();
+        router.refresh();
+      })
+      .catch((cause: unknown) => {
+        setAttached((list) => sortTags([...list, tag]));
+        setError(word(cause));
+      });
+  }
+
+  const showMenuError = error !== null && (!open || dictionary === null);
+
+  return (
+    <div className="card-tags" aria-label="Тэги вакансии" ref={box}>
+      {attached.map((tag) => (
+        <TagChip key={tag.id} tag={tag} onRemove={() => remove(tag.id)} />
+      ))}
+
+      <button
+        type="button"
+        className="tag-add"
+        aria-label={attached.length === 0 ? undefined : "Добавить тэг"}
+        aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        {attached.length === 0 ? "+ тэг" : "+"}
+      </button>
+
+      {open && dictionary !== null ? (
+        <TagMenu
+          tags={dictionary}
+          attached={attached.map((tag) => tag.id)}
+          pending={pending}
+          error={error}
+          busyCreate={busyCreate}
+          onToggle={toggle}
+          onCreate={create}
+          onClose={close}
+        />
+      ) : null}
+
+      {showMenuError ? <p className="tag-error">{error}</p> : null}
+    </div>
+  );
+}

@@ -1445,3 +1445,200 @@ h1 {
     animation: sync-slide 1.4s ease-in-out infinite !important;
   }
 }
+
+/* A card's tags: soft chips, a quiet «+», and the menu behind it. The menu is
+   anchored to the block rather than to the card, so it opens under the chips
+   whatever else the card carries. */
+.card-tags {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0 0.75rem;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--tag-soft, var(--line));
+  border-radius: 999px;
+  background: var(--tag-soft, transparent);
+  color: var(--tag-strong, var(--ink));
+  font-size: 0.8rem;
+}
+
+.tag-chip-remove {
+  border: 0;
+  padding: 0 0.1rem;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.65;
+}
+
+.tag-chip-remove:hover {
+  opacity: 1;
+}
+
+.tag-add {
+  border: 0;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.tag-add:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tag-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 20;
+  width: 18rem;
+  max-height: 22rem;
+  overflow: auto;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 10px 24px rgba(28, 26, 23, 0.14);
+}
+
+.tag-menu-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.tag-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.2rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.tag-menu-row:hover {
+  background: var(--paper);
+}
+
+.tag-menu-name {
+  flex: 1;
+}
+
+.tag-menu-create,
+.tag-menu-done {
+  margin-top: 0.5rem;
+  border: 0;
+  padding: 0.3rem 0.2rem;
+  background: none;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.tag-menu-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tag-menu-done {
+  color: var(--muted);
+}
+
+/* The one form a tag's word and colour are typed in: the card's menu and the
+   settings both draw it, so the rules and the swatches cannot differ. */
+.tag-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.tag-form-name {
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+.tag-form-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.tag-swatch-label {
+  display: inline-flex;
+}
+
+.tag-swatch {
+  appearance: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--tag-strong, var(--muted));
+  cursor: pointer;
+}
+
+.tag-swatch:checked {
+  border-color: var(--ink);
+}
+
+.tag-form-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.tag-form-submit,
+.tag-form-cancel {
+  border: 0;
+  border-radius: 6px;
+  padding: 0.3rem 0.7rem;
+  font-family: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.tag-form-submit {
+  background: var(--accent);
+  color: #fff;
+}
+
+.tag-form-cancel {
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.tag-form-submit:disabled,
+.tag-form-cancel:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.tag-error {
+  margin: 0.35rem 0 0;
+  color: var(--warn);
+  font-size: 0.8rem;
+}

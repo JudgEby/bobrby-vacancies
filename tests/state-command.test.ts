@@ -1,7 +1,13 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { UnknownVacancyError, upsertVacancy } from "../lib/repository";
+import {
+  TagNotFoundError,
+  UnknownVacancyError,
+  createTag,
+  setVacancyTag,
+  upsertVacancy,
+} from "../lib/repository";
 import {
   BULK_MAX_IDS,
   MissingEmployerError,
@@ -234,5 +240,66 @@ describe("applyStateCommand", () => {
     expect(
       db.prepare("SELECT COUNT(*) AS c FROM vacancy_state").get(),
     ).toEqual({ c: 0 });
+  });
+});
+
+describe("tag commands", () => {
+  let test: TestDatabase;
+  let db: Database.Database;
+  let vacancyId: number;
+  let tagId: number;
+
+  beforeEach(() => {
+    test = createTestDatabase();
+    db = test.db;
+    vacancyId = upsertVacancy(db, makeCard()).id;
+    tagId = createTag(db, "Доставка", "green").id;
+  });
+
+  afterEach(() => test.close());
+
+  it("accepts both, and nothing else", () => {
+    expect(parseStateCommand({ action: "tag-add", id: 1, tagId: 2 })).toEqual({
+      ok: true,
+      command: { action: "tag-add", id: 1, tagId: 2 },
+    });
+    expect(parseStateCommand({ action: "tag-remove", id: 1, tagId: 2 }).ok).toBe(true);
+    expect(parseStateCommand({ action: "tag-add", id: 1 }).ok).toBe(false);
+    expect(parseStateCommand({ action: "tag-add", id: 1, tagId: 0 }).ok).toBe(false);
+    expect(parseStateCommand({ action: "tag-add", id: 1, tagId: 1.5 }).ok).toBe(false);
+    expect(parseStateCommand({ action: "tag-add", id: 1, tagId: 2, note: "x" }).ok).toBe(false);
+  });
+
+  it("attaches and detaches without leaving a chip", () => {
+    applyStateCommand(db, { action: "tag-add", id: vacancyId, tagId });
+    const linked = db
+      .prepare("SELECT COUNT(*) AS count FROM vacancy_tags WHERE vacancy_id = ?")
+      .get(vacancyId) as { count: number };
+    expect(linked.count).toBe(1);
+    expect(readRecentActions(db)).toEqual([]);
+
+    applyStateCommand(db, { action: "tag-remove", id: vacancyId, tagId });
+    const empty = db
+      .prepare("SELECT COUNT(*) AS count FROM vacancy_tags WHERE vacancy_id = ?")
+      .get(vacancyId) as { count: number };
+    expect(empty.count).toBe(0);
+    expect(readRecentActions(db)).toEqual([]);
+  });
+
+  it("refuses an unknown tag and an unknown vacancy", () => {
+    expect(() => applyStateCommand(db, { action: "tag-add", id: vacancyId, tagId: 999 })).toThrow(
+      TagNotFoundError,
+    );
+    expect(() => applyStateCommand(db, { action: "tag-add", id: 999, tagId })).toThrow(
+      UnknownVacancyError,
+    );
+    expect(() => applyStateCommand(db, { action: "tag-remove", id: 999, tagId })).toThrow(
+      UnknownVacancyError,
+    );
+  });
+
+  it("detaching a tag that was never attached changes nothing", () => {
+    setVacancyTag(db, vacancyId, tagId, false);
+    expect(() => applyStateCommand(db, { action: "tag-remove", id: vacancyId, tagId })).not.toThrow();
   });
 });

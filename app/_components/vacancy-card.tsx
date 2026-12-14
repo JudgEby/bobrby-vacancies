@@ -7,6 +7,7 @@ import { EMPTY_TAG_FILTER, tagFilterParams, type TagFilterState } from "@/lib/ta
 import { CopyButton } from "./copy-button";
 import { VacancyActions } from "./vacancy-actions";
 import { VacancyNote } from "./vacancy-note";
+import { VacancyTags } from "./vacancy-tags";
 
 /** Longer than this is clamped with a toggle; shorter text is always shown whole. */
 const EXPAND_THRESHOLD = 220;
@@ -188,6 +189,8 @@ export function VacancyCard({
       {vacancy.descriptionText.trim() !== "" ? (
         <Description text={vacancy.descriptionText} />
       ) : null}
+
+      <VacancyTags vacancyId={vacancy.id} initialTags={vacancy.tags} />
 
       <VacancyActions
         vacancyId={vacancy.id}

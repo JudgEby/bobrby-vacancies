@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { POST } from "../app/api/state/route";
 import { closeDatabase, getDatabase } from "../lib/db";
-import { upsertVacancy } from "../lib/repository";
+import { createTag, upsertVacancy } from "../lib/repository";
 import { makeCard } from "./helpers/card";
 
 let dir: string;
@@ -108,5 +108,33 @@ describe("POST /api/state", () => {
       404,
     );
     expect(readState()).toBeUndefined();
+  });
+});
+
+describe("POST /api/state with tags", () => {
+  it("attaches a tag and reports success", async () => {
+    const tag = createTag(getDatabase(), "Доставка", "green");
+    const response = await post({ action: "tag-add", id, tagId: tag.id });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(
+      getDatabase().prepare("SELECT COUNT(*) AS c FROM vacancy_tags WHERE vacancy_id = ?").get(id),
+    ).toEqual({ c: 1 });
+  });
+
+  it("answers 404 for a tag the dictionary does not hold", async () => {
+    const response = await post({ action: "tag-add", id, tagId: 999 });
+    expect(response.status).toBe(404);
+  });
+
+  it("answers 404 for an unknown vacancy", async () => {
+    const tag = createTag(getDatabase(), "Склад", "ochre");
+    expect((await post({ action: "tag-add", id: 9999, tagId: tag.id })).status).toBe(404);
+    expect((await post({ action: "tag-remove", id: 9999, tagId: tag.id })).status).toBe(404);
+  });
+
+  it("answers 400 for a body with the wrong keys", async () => {
+    expect((await post({ action: "tag-add", id })).status).toBe(400);
+    expect((await post({ action: "tag-add", id, tagId: "3" })).status).toBe(400);
   });
 });

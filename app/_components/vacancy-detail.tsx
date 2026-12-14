@@ -5,6 +5,7 @@ import type { VacancyDetail as VacancyDetailRow } from "@/lib/repository";
 import { CopyButton } from "./copy-button";
 import { VacancyActions } from "./vacancy-actions";
 import { VacancyNote } from "./vacancy-note";
+import { VacancyTags } from "./vacancy-tags";
 
 /** A phone is dialled, an e-mail is written: both become links the OS understands. */
 function contactHref(contact: DetailPageContact, text: string): string {
@@ -145,6 +146,8 @@ export function VacancyDetail({
           ))}
         </section>
       )}
+
+      <VacancyTags vacancyId={vacancy.id} initialTags={vacancy.tags} />
 
       <VacancyActions
         vacancyId={vacancy.id}

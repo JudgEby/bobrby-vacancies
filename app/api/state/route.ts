@@ -1,5 +1,5 @@
 import { getDatabase } from "@/lib/db";
-import { UnknownVacancyError } from "@/lib/repository";
+import { TagNotFoundError, UnknownVacancyError } from "@/lib/repository";
 import { applyStateCommand, MissingEmployerError, parseStateCommand } from "@/lib/state";
 
 function fail(error: string, status: number): Response {
@@ -27,6 +27,7 @@ export async function POST(request: Request): Promise<Response> {
   } catch (error) {
     if (error instanceof UnknownVacancyError) return fail("vacancy not found", 404);
     if (error instanceof MissingEmployerError) return fail("vacancy has no employer UNP", 409);
+    if (error instanceof TagNotFoundError) return fail("tag not found", 404);
     throw error;
   }
 
