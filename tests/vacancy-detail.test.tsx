@@ -50,6 +50,7 @@ function vacancy(overrides: Partial<VacancyDetailRow> = {}): VacancyDetailRow {
     firstSeenAt: "2026-12-01T00:00:00.000Z",
     lastSeenAt: "2026-12-09T00:00:00.000Z",
     contacts: [],
+    tags: [],
     ...overrides,
   };
 }

@@ -30,6 +30,7 @@ function vacancy(overrides: Partial<VacancySummary> = {}): VacancySummary {
     hiddenByEmployer: false,
     employerListings: 1,
     contacts: [],
+    tags: [],
     ...overrides,
   };
 }

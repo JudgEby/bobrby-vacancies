@@ -3,6 +3,7 @@ import type Database from "better-sqlite3";
 
 import type { ContactImage, VacancyCard } from "./types";
 import { matchesQuery } from "./search";
+import { EMPTY_TAG_FILTER, isTagFilterActive, parseTagFilter, type TagFilterState } from "./tag-filter";
 import { normaliseTagName, sortTags, tagNameKey } from "./tags";
 
 /** One recognised or still-unread contact image of a vacancy. */
@@ -441,6 +442,24 @@ export function tagsForVacancies(
   return grouped;
 }
 
+/**
+ * The filter an address asks for, with the ids the dictionary no longer holds
+ * dropped: a deleted tag in an old link widens the list instead of emptying it.
+ */
+export function resolveTagFilter(
+  db: Database.Database,
+  rawTags: string | string[] | undefined,
+  rawMode: string | string[] | undefined,
+): TagFilterState {
+  const parsed = parseTagFilter(rawTags, rawMode);
+  if (parsed.ids.length === 0) return EMPTY_TAG_FILTER;
+  const known = new Set(
+    (db.prepare("SELECT id FROM tags").all() as { id: number }[]).map((row) => row.id),
+  );
+  const ids = parsed.ids.filter((id) => known.has(id));
+  return ids.length === 0 ? EMPTY_TAG_FILTER : { ids, mode: parsed.mode };
+}
+
 /** The tabs of the list screen (design §11.1). */
 export type VacancyTab =
   | "unmarked"
@@ -477,6 +496,8 @@ export interface VacancySummary {
   /** That employer's live listings visible in «Все»; 0 for a vacancy without a UNP. */
   employerListings: number;
   contacts: VacancyContactRow[];
+  /** The owner's own tags, alphabetical; empty when the card carries none. */
+  tags: TagRef[];
 }
 
 export interface VacancyDetail extends VacancySummary {
@@ -690,6 +711,7 @@ function toSummary(
   contacts: VacancyContactRow[],
   newestFirstSeen: string,
   facts: EmployerFacts,
+  tags: TagRef[],
 ): VacancySummary {
   return {
     id: row.id,
@@ -712,6 +734,7 @@ function toSummary(
     hiddenByEmployer: row.unp !== null && facts.hidden.has(row.unp),
     employerListings: row.unp === null ? 0 : (facts.listings.get(row.unp) ?? 0),
     contacts,
+    tags,
   };
 }
 
@@ -725,6 +748,50 @@ export interface ListWindow {
   limit?: number;
   offset?: number;
   search?: string | null;
+  /** The tags the list is narrowed to; nothing selected means the whole tab. */
+  filter?: TagFilterState;
+}
+
+/**
+ * The tag half of a tab's `WHERE`: a card carries every selected tag, or any of
+ * them. Written as a subquery over `vacancy_tags` so the tab's own predicate and
+ * the tag condition are answered by one statement — the counters and the list
+ * therefore read the same rows.
+ */
+function tagClause(filter: TagFilterState): { sql: string; params: unknown[] } | null {
+  if (!isTagFilterActive(filter)) return null;
+  const marks = filter.ids.map(() => "?").join(", ");
+  if (filter.mode === "any") {
+    return {
+      sql: `v.id IN (SELECT vacancy_id FROM vacancy_tags WHERE tag_id IN (${marks}))`,
+      params: [...filter.ids],
+    };
+  }
+  return {
+    sql: `v.id IN (SELECT vacancy_id FROM vacancy_tags WHERE tag_id IN (${marks})
+                  GROUP BY vacancy_id HAVING COUNT(DISTINCT tag_id) = ?)`,
+    params: [...filter.ids, filter.ids.length],
+  };
+}
+
+/**
+ * One tab's `WHERE` with its parameters in the order the statements below read
+ * them: the «Новые» window first, then the tags.
+ */
+function tabWhere(
+  tab: VacancyTab,
+  now: Date,
+  filter: TagFilterState = EMPTY_TAG_FILTER,
+): { sql: string; params: unknown[] } {
+  const params: unknown[] = [];
+  let sql = TAB_PREDICATE[tab];
+  if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+  const clause = tagClause(filter);
+  if (clause !== null) {
+    sql = `${sql} AND ${clause.sql}`;
+    params.push(...clause.params);
+  }
+  return { sql, params };
 }
 
 /**
@@ -752,18 +819,18 @@ function selectTabRows(
   db: Database.Database,
   tab: VacancyTab,
   now: Date,
+  filter: TagFilterState = EMPTY_TAG_FILTER,
 ): VacancyDbRow[] {
-  const params: unknown[] = [];
-  if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+  const where = tabWhere(tab, now, filter);
   return db
     .prepare(
       `SELECT ${SUMMARY_COLUMNS}
        FROM vacancies v
        LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
-       WHERE ${TAB_PREDICATE[tab]}
+       WHERE ${where.sql}
        ORDER BY v.published_at DESC, v.id DESC`,
     )
-    .all(...params) as VacancyDbRow[];
+    .all(...where.params) as VacancyDbRow[];
 }
 
 /**
@@ -783,11 +850,12 @@ export function listVacancies(
   slice: ListWindow = {},
 ): VacancySummary[] {
   const search = slice.search?.trim() ?? "";
+  const filter = slice.filter ?? EMPTY_TAG_FILTER;
   let rows: VacancyDbRow[];
 
   if (search === "") {
-    const params: unknown[] = [];
-    if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+    const where = tabWhere(tab, now, filter);
+    const params: unknown[] = [...where.params];
     if (slice.limit !== undefined) params.push(slice.limit, slice.offset ?? 0);
     const windowClause = slice.limit === undefined ? "" : " LIMIT ? OFFSET ?";
 
@@ -796,26 +864,33 @@ export function listVacancies(
         `SELECT ${SUMMARY_COLUMNS}
          FROM vacancies v
          LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
-         WHERE ${TAB_PREDICATE[tab]}
+         WHERE ${where.sql}
          ORDER BY v.published_at DESC, v.id DESC${windowClause}`,
       )
       .all(...params) as VacancyDbRow[];
   } else {
     const offset = slice.offset ?? 0;
-    const matched = selectTabRows(db, tab, now).filter((row) => rowMatches(row, search));
+    const matched = selectTabRows(db, tab, now, filter).filter((row) => rowMatches(row, search));
     rows =
       slice.limit === undefined
         ? matched.slice(offset)
         : matched.slice(offset, offset + slice.limit);
   }
 
-  const contacts = contactsByVacancy(
-    db,
-    rows.map((row) => row.id),
-  );
+  const ids = rows.map((row) => row.id);
+  const contacts = contactsByVacancy(db, ids);
+  const tags = tagsForVacancies(db, ids);
   const facts = employerFacts(db, unpsOf(rows));
   const newestFirstSeen = new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString();
-  return rows.map((row) => toSummary(row, contacts.get(row.id) ?? [], newestFirstSeen, facts));
+  return rows.map((row) =>
+    toSummary(
+      row,
+      contacts.get(row.id) ?? [],
+      newestFirstSeen,
+      facts,
+      tags.get(row.id) ?? [],
+    ),
+  );
 }
 
 /**
@@ -829,23 +904,22 @@ export function countVacancies(
   tab: VacancyTab,
   now: Date = new Date(),
   search: string | null = null,
+  filter: TagFilterState = EMPTY_TAG_FILTER,
 ): number {
   const trimmed = search?.trim() ?? "";
   if (trimmed !== "") {
-    return selectTabRows(db, tab, now).filter((row) => rowMatches(row, trimmed)).length;
+    return selectTabRows(db, tab, now, filter).filter((row) => rowMatches(row, trimmed)).length;
   }
 
-  const params: unknown[] = [];
-  if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
-
+  const where = tabWhere(tab, now, filter);
   const row = db
     .prepare(
       `SELECT COUNT(*) AS count
        FROM vacancies v
        LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
-       WHERE ${TAB_PREDICATE[tab]}`,
+       WHERE ${where.sql}`,
     )
-    .get(...params) as { count: number };
+    .get(...where.params) as { count: number };
   return row.count;
 }
 
@@ -865,12 +939,14 @@ export function getVacancy(
     .get(id) as VacancyDetailDbRow | undefined;
   if (row === undefined) return null;
   const contacts = contactsByVacancy(db, [row.id]).get(row.id) ?? [];
+  const tags = tagsForVacancies(db, [row.id]).get(row.id) ?? [];
   return {
     ...toSummary(
       row,
       contacts,
       new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString(),
       employerFacts(db, unpsOf([row])),
+      tags,
     ),
     descriptionHtml: row.description_html,
     companyUrl: row.company_url,
