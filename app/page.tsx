@@ -40,12 +40,21 @@ export default async function HomePage({
     .join(", ");
   const narrowed = page.query !== null || tagsActive;
 
+  // The mode's own words: «без них» flips the meaning, and «любой из них» is not
+  // quite «с тэгами», so the sentence says which one is on.
+  const tagsWord =
+    page.filter.mode === "none"
+      ? "без тэгов"
+      : page.filter.mode === "any"
+        ? "с любым из тэгов"
+        : "с тэгами";
+
   // One sentence for the result line, so the punctuation never depends on which
   // filters are on.
   const sentence = tagsActive
     ? page.query === null
-      ? `Найдено ${page.matchCount} с тэгами: ${tagNames}`
-      : `Найдено ${page.matchCount} по запросу «${page.query}» с тэгами: ${tagNames}`
+      ? `Найдено ${page.matchCount} ${tagsWord}: ${tagNames}`
+      : `Найдено ${page.matchCount} по запросу «${page.query}» ${tagsWord}: ${tagNames}`
     : `Найдено ${page.matchCount} по запросу «${page.query}»`;
 
   return (
@@ -103,18 +112,26 @@ export default async function HomePage({
             <>
               {page.query === null ? (
                 <>
-                  <h2>С этими тэгами ничего не нашлось</h2>
-                  <p>В этой вкладке нет вакансий с тэгами: {tagNames}.</p>
+                  <h2>
+                    {page.filter.mode === "none"
+                      ? `У всех вакансий этой вкладки есть тэги: ${tagNames}`
+                      : "С этими тэгами ничего не нашлось"}
+                  </h2>
+                  <p>
+                    {page.filter.mode === "none"
+                      ? "Снимите эти тэги с части вакансий или выберите другой."
+                      : `В этой вкладке нет вакансий ${tagsWord}: ${tagNames}.`}
+                  </p>
                 </>
               ) : (
                 <>
                   <h2>
-                    По запросу «{page.query}»{tagsActive ? ` с тэгами: ${tagNames}` : ""} ничего
+                    По запросу «{page.query}»{tagsActive ? ` ${tagsWord}: ${tagNames}` : ""} ничего
                     не нашлось
                   </h2>
                   <p>
                     {tagsActive
-                      ? "В этой вкладке нет вакансий с таким словом и этими тэгами."
+                      ? `В этой вкладке нет вакансий с таким словом и ${tagsWord}: ${tagNames}.`
                       : "В этой вкладке нет вакансий с таким словом."}
                   </p>
                 </>

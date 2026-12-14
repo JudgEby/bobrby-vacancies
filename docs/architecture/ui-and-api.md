@@ -39,20 +39,26 @@ with a heading.
 `buildSidebar` in `lib/sidebar.ts` reads what the column shows once per request:
 `total` is `countVacancies("all")` (archived and hidden excluded, the number the
 old header printed), `sync` is `buildSyncStatus`, `textScalePercent` is the
-saved slider value. The frame has no width cap: the column sits at the window's
-left edge and the page takes every pixel left of it, so a wide monitor fills
-with cards instead of empty paper. The column is `position: sticky`, so it holds
-while the list scrolls and scrolls inside itself when the crawl report is long;
-below `60rem` of width it stacks above the page, back in the shape of the old
-header with the heavy rule under it.
+saved slider value, `tags` is `listTags` — the dictionary with the number of
+vacancies each tag carries. The frame has no width cap: the column sits at the
+window's left edge and the page takes every pixel left of it, so a wide monitor
+fills with cards instead of empty paper. The column is `position: sticky`, so it
+holds while the list scrolls and scrolls inside itself when the crawl report or
+the dictionary is long; below `60rem` of width it stacks above the page, back in
+the shape of the old header with the heavy rule under it.
+
+The main view holds the crawl panel and, under it, the tag dictionary
+(`TagSettings`) — the list with «Изменить», «Удалить» and «+ Новый тэг» — and
+then «Настройки», pinned to the bottom. The dictionary is drawn from the props
+the server read, never fetched by the browser: a tag created in a card's menu
+refreshes the page, and the fresh list arrives with that refresh.
 
 «Настройки» swaps the column's main view for the settings view — «← Назад», a
-heading, `TextSizeControl` and the tag dictionary (`TagSettings`) — without
-touching the address. Both views stay
-mounted and the inactive one carries `hidden`, so the sync panel keeps polling
-and refreshes the list while the settings are open. Focus moves to «Назад» on
-opening and back to «Настройки» on return. Because the frame is shared, an
-automatic crawl may start on any screen, not only the list.
+heading, `TextSizeControl` and the version — without touching the address. Both
+views stay mounted and the inactive one carries `hidden`, so the sync panel
+keeps polling and refreshes the list while the settings are open. Focus moves to
+«Назад» on opening and back to «Настройки» on return. Because the frame is
+shared, an automatic crawl may start on any screen, not only the list.
 
 ### List — `/`
 
@@ -134,19 +140,23 @@ Each chip is a link that toggles one tag and keeps the tab and the search word,
 so filtering needs no JavaScript; a chip carries the tag's colour, its name and
 the number of that tab's vacancies carrying it. Those numbers count the tab only
 — never the search word and never the other selected tags — so the bar does not
-flicker as the owner presses. The switch «все выбранные / любой из них» says
-whether a card must carry every selected tag or any of them; it does nothing
-until two tags are selected (one tag narrows the same way in both modes) and is
-drawn inert until then. «Сбросить» is a link back to the bare tab and disabled
-while nothing is selected. A tag the dictionary holds but this tab does not use
-is absent from its bar; if such a tag is selected by hand, it joins the bar with
-a zero, so the empty screen has something to explain it. Switching tabs drops
-the selection: the bar belongs to the tab it filters.
+flicker as the owner presses. The switch «все выбранные / любой из них / без
+них» says whether a card must carry every selected tag, any of them, or none of
+them. It does nothing until a tag is selected, so it is drawn inert before that;
+with one tag it is live, because «без них» already reads differently from the
+other two. «Сбросить» is a link back to the bare tab and disabled while nothing
+is selected. A tag the dictionary holds but this tab does not use is absent from
+its bar; if such a tag is selected by hand, it joins the bar with a zero, so the
+empty screen has something to explain it. Switching tabs drops the selection:
+the bar belongs to the tab it filters.
 
 The selection lives in the address as `?tags=3.7` (ascending, dot-separated) and
-`?tagsMode=any`; a missing mode means «все выбранные». An id the dictionary does
-not hold is dropped, like an unknown tab falls back, so an old link to a deleted
-tag widens the list instead of emptying it. Anything that carries the tab
+`?tagsMode=any` or `?tagsMode=none`; a missing mode means «все выбранные». The
+`none` mode keeps the cards that carry no selected tag at all, and the result
+line and the empty screen say «без тэгов» instead of «с тэгами»: an empty list
+under it reads «У всех вакансий этой вкладки есть тэги: …». An id the dictionary
+does not hold is dropped, like an unknown tab falls back, so an old link to a
+deleted tag widens the list instead of emptying it. Anything that carries the tab
 carries the filter: `?shown=`, `/api/list`, the search field's own form, a card's
 link to `/vacancy/<id>?from=…&q=…&tags=…` and the detail page's «← ко всем
 вакансиям».

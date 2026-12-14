@@ -3,12 +3,12 @@
  * of SQLite and React so the list page, the filter bar and the browser islands
  * all read the same state and build the same address.
  */
-export type TagFilterMode = "all" | "any";
+export type TagFilterMode = "all" | "any" | "none";
 
 export interface TagFilterState {
   /** Selected tag ids, ascending and without repeats. */
   ids: number[];
-  /** «все выбранные» (`all`) or «любой из них» (`any`). */
+  /** «все выбранные» (`all`), «любой из них» (`any`) or «без них» (`none`). */
   mode: TagFilterMode;
 }
 
@@ -23,7 +23,9 @@ export const TAG_FILTER_MAX = 40;
 
 function modeOf(raw: string | string[] | undefined): TagFilterMode {
   const value = Array.isArray(raw) ? raw[0] : raw;
-  return value === "any" ? "any" : "all";
+  if (value === "any") return "any";
+  if (value === "none") return "none";
+  return "all";
 }
 
 /**
@@ -62,11 +64,11 @@ export function withTagMode(filter: TagFilterState, mode: TagFilterMode): TagFil
   return { ids: filter.ids, mode };
 }
 
-/** The address parameters the filter adds: `tags` and, in `any` mode, `tagsMode`. */
+/** The address parameters the filter adds: `tags` and, outside `all`, `tagsMode`. */
 export function tagFilterParams(filter: TagFilterState): URLSearchParams {
   const params = new URLSearchParams();
   if (filter.ids.length === 0) return params;
   params.set("tags", filter.ids.join("."));
-  if (filter.mode === "any") params.set("tagsMode", "any");
+  if (filter.mode !== "all") params.set("tagsMode", filter.mode);
   return params;
 }

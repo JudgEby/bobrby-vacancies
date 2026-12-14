@@ -55,14 +55,27 @@ describe("TagFilterBar", () => {
     expect(html).toContain("is-active");
   });
 
-  it("offers both modes once two tags are selected, and neither before", () => {
-    const one = render(tags, { ids: [3], mode: "all" });
-    expect(one).toContain('aria-disabled="true"');
+  it("offers all three modes as links from the first selected tag", () => {
+    const html = render(tags, { ids: [3], mode: "all" });
+    expect(html).toContain("все выбранные");
+    expect(html).toContain("любой из них");
+    expect(html).toContain("без них");
+    // The active mode is the current state, the other two are links to it.
+    expect(html).toContain('href="/?tags=3&amp;tagsMode=any"');
+    expect(html).toContain('href="/?tags=3&amp;tagsMode=none"');
+    expect(html).toContain('<span class="tag-mode is-active" aria-current="true">все выбранные</span>');
+  });
 
-    const two = render(tags, { ids: [3, 7], mode: "all" });
-    expect(two).toContain("tags=3.7&amp;tagsMode=any");
-    expect(two).toContain("все выбранные");
-    expect(two).toContain("любой из них");
+  it("keeps the modes inert until something is selected", () => {
+    const html = render(tags);
+    expect(html).not.toContain("tagsMode=");
+    expect(html.match(/aria-disabled="true"/g)?.length).toBe(4);
+  });
+
+  it("shows «без них» as the active mode when the address asks for it", () => {
+    const html = render(tags, { ids: [3, 7], mode: "none" });
+    expect(html).toContain('href="/?tags=3.7&amp;tagsMode=any"');
+    expect(html).toContain('<span class="tag-mode is-active" aria-current="true">без них</span>');
   });
 
   it("disables the reset until something is selected", () => {

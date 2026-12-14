@@ -798,14 +798,21 @@ export interface ListWindow {
 }
 
 /**
- * The tag half of a tab's `WHERE`: a card carries every selected tag, or any of
- * them. Written as a subquery over `vacancy_tags` so the tab's own predicate and
- * the tag condition are answered by one statement — the counters and the list
- * therefore read the same rows.
+ * The tag half of a tab's `WHERE`: a card carries every selected tag, any of
+ * them, or none of them. Written as a subquery over `vacancy_tags` so the tab's
+ * own predicate and the tag condition are answered by one statement — the
+ * counters and the list therefore read the same rows.
  */
 function tagClause(filter: TagFilterState): { sql: string; params: unknown[] } | null {
   if (!isTagFilterActive(filter)) return null;
   const marks = filter.ids.map(() => "?").join(", ");
+  if (filter.mode === "none") {
+    return {
+      sql: `NOT EXISTS (SELECT 1 FROM vacancy_tags
+                         WHERE vacancy_id = v.id AND tag_id IN (${marks}))`,
+      params: [...filter.ids],
+    };
+  }
   if (filter.mode === "any") {
     return {
       sql: `v.id IN (SELECT vacancy_id FROM vacancy_tags WHERE tag_id IN (${marks}))`,

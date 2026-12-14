@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type Database from "better-sqlite3";
 
 import { EMPTY_TAG_FILTER } from "../lib/tag-filter";
+import type { TagFilterMode } from "../lib/tag-filter";
 import {
   countVacancies,
   createTag,
@@ -44,7 +45,7 @@ afterEach(() => {
   close();
 });
 
-function titles(filter: { ids: number[]; mode: "all" | "any" }, search: string | null = null) {
+function titles(filter: { ids: number[]; mode: TagFilterMode }, search: string | null = null) {
   return listVacancies(db, "all", NOW, { filter, search }).map((row) => row.title);
 }
 
@@ -61,6 +62,14 @@ describe("filtering a tab by tags", () => {
     ]);
   });
 
+  it("keeps only the cards carrying none of the selected tags", () => {
+    expect(titles({ ids: [delivery, urgent], mode: "none" })).toEqual(["Уборщик"]);
+  });
+
+  it("keeps a card that carries one tag but not the other", () => {
+    expect(titles({ ids: [delivery], mode: "none" }).sort()).toEqual(["Кассир", "Уборщик"]);
+  });
+
   it("counts exactly what the list returns", () => {
     const filter = { ids: [delivery, urgent], mode: "all" as const };
     expect(countVacancies(db, "all", NOW, null, filter)).toBe(
@@ -68,6 +77,8 @@ describe("filtering a tab by tags", () => {
     );
     const any = { ids: [delivery, urgent], mode: "any" as const };
     expect(countVacancies(db, "all", NOW, null, any)).toBe(3);
+    const none = { ids: [delivery, urgent], mode: "none" as const };
+    expect(countVacancies(db, "all", NOW, null, none)).toBe(1);
   });
 
   it("leaves the tab alone when nothing is selected", () => {
@@ -78,6 +89,8 @@ describe("filtering a tab by tags", () => {
   it("combines a search word with tags", () => {
     expect(titles({ ids: [delivery], mode: "all" }, "грузчик")).toEqual(["Грузчик"]);
     expect(titles({ ids: [urgent], mode: "all" }, "грузчик")).toEqual([]);
+    expect(titles({ ids: [delivery], mode: "none" }, "уборщик")).toEqual(["Уборщик"]);
+    expect(titles({ ids: [delivery], mode: "none" }, "грузчик")).toEqual([]);
   });
 
   it("pages the filtered rows, not the tab's rows", () => {
@@ -122,6 +135,10 @@ describe("resolveTagFilter", () => {
     expect(resolveTagFilter(db, String(delivery), "any")).toEqual({
       ids: [delivery],
       mode: "any",
+    });
+    expect(resolveTagFilter(db, String(delivery), "none")).toEqual({
+      ids: [delivery],
+      mode: "none",
     });
   });
 });

@@ -31,6 +31,7 @@ describe("parseTagFilter", () => {
 
   it("reads the mode, defaulting to all and rejecting anything else", () => {
     expect(parseTagFilter("1", "any").mode).toBe("any");
+    expect(parseTagFilter("1", "none").mode).toBe("none");
     expect(parseTagFilter("1", "ANY").mode).toBe("all");
     expect(parseTagFilter("1", undefined).mode).toBe("all");
   });
@@ -45,6 +46,7 @@ describe("the filter's own rules", () => {
   it("names itself in the address only when something is selected", () => {
     expect(tagFilterParams(EMPTY_TAG_FILTER).toString()).toBe("");
     expect(tagFilterParams({ ids: [3, 7], mode: "any" }).toString()).toBe("tags=3.7&tagsMode=any");
+    expect(tagFilterParams({ ids: [3], mode: "none" }).toString()).toBe("tags=3&tagsMode=none");
     expect(tagFilterParams({ ids: [3], mode: "all" }).toString()).toBe("tags=3");
   });
 
@@ -55,5 +57,6 @@ describe("the filter's own rules", () => {
 
   it("switches the mode without touching the selection", () => {
     expect(withTagMode({ ids: [1, 2], mode: "all" }, "any")).toEqual({ ids: [1, 2], mode: "any" });
+    expect(withTagMode({ ids: [1], mode: "all" }, "none")).toEqual({ ids: [1], mode: "none" });
   });
 });

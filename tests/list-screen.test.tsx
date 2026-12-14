@@ -151,4 +151,27 @@ describe("HomePage with tags", () => {
     expect(html).toContain("Сбросить тэги");
     expect(html).not.toContain("Здесь пока пусто");
   });
+
+  it("counts the cards without the selected tags in «без них» mode", async () => {
+    const db = getDatabase();
+    const delivery = createTag(db, "Доставка", "green");
+    const tagged = upsertVacancy(db, makeCard({ externalId: "15_1", title: "Курьер" })).id;
+    upsertVacancy(db, makeCard({ externalId: "15_2", title: "Уборщик" }));
+    setVacancyTag(db, tagged, delivery.id, true);
+
+    const html = await render({ tags: String(delivery.id), tagsMode: "none" });
+    expect(html).toContain("Найдено 1 без тэгов: Доставка");
+    expect(html).toContain("Уборщик");
+    expect(html).not.toContain("Курьер</h2>");
+  });
+
+  it("says every card of the tab carries the tag when «без них» finds none", async () => {
+    const db = getDatabase();
+    const delivery = createTag(db, "Доставка", "green");
+    const vacancy = upsertVacancy(db, makeCard({ externalId: "15_1", title: "Курьер" })).id;
+    setVacancyTag(db, vacancy, delivery.id, true);
+
+    const html = await render({ tags: String(delivery.id), tagsMode: "none" });
+    expect(html).toContain("У всех вакансий этой вкладки есть тэги: Доставка");
+  });
 });

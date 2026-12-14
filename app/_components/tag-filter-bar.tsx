@@ -20,19 +20,21 @@ export interface TagFilterBarProps {
 const MODE_LABEL: Record<TagFilterMode, string> = {
   all: "все выбранные",
   any: "любой из них",
+  none: "без них",
 };
 
 /**
  * The tag filter under the tabs. Every control is a plain link, so filtering
  * works with JavaScript off, and the server renders the narrowed list. The mode
- * switch means nothing until two tags are selected — one tag narrows the same
- * way in both modes — so before that it stands inert rather than lying.
+ * switch means nothing until a tag is selected, so before that it stands inert
+ * rather than lying; with one tag «без них» already reads differently from the
+ * other two, so all three become live at once.
  */
 export function TagFilterBar({ tags, filter, filters }: TagFilterBarProps) {
   if (tags.length === 0) return null;
 
   const active = isTagFilterActive(filter);
-  const modeReady = filter.ids.length >= 2;
+  const modeReady = filter.ids.length >= 1;
 
   return (
     <div className="tag-bar" aria-label="Фильтр по тэгам">
