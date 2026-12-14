@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { GET as listRoute } from "../app/api/list/route";
 import { closeDatabase, getDatabase } from "../lib/db";
-import { upsertVacancy, setVacancyState } from "../lib/repository";
+import {
+  createTag,
+  setVacancyState,
+  setVacancyTag,
+  upsertVacancy,
+} from "../lib/repository";
 import { makeCard } from "./helpers/card";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -151,5 +156,37 @@ describe("GET /api/list with a search", () => {
       total: number;
     };
     expect(all.total).toBe(1);
+  });
+});
+
+describe("GET /api/list with a tag filter", () => {
+  it("pages the filtered rows and reports their number", async () => {
+    const first = db.prepare("SELECT id FROM vacancies WHERE external_id = ?").get("15_1") as {
+      id: number;
+    };
+    const tag = createTag(db, "Склад", "ochre");
+    setVacancyTag(db, first.id, tag.id, true);
+
+    const answer = (await (await get(`?tab=all&tags=${tag.id}&offset=0&limit=60`)).json()) as {
+      items: { title: string; tags: { id: number }[] }[];
+      total: number;
+    };
+    expect(answer.total).toBe(1);
+    expect(answer.items.map((row) => row.title)).toEqual(["Первая"]);
+    expect(answer.items[0].tags.map((row) => row.id)).toEqual([tag.id]);
+  });
+
+  it("ignores an id the dictionary does not hold", async () => {
+    const answer = (await (await get("?tab=all&tags=999&offset=0&limit=60")).json()) as {
+      items: unknown[];
+      total: number;
+    };
+    expect(answer.total).toBe(2);
+    expect(answer.items).toHaveLength(2);
+  });
+
+  it("rejects a junk window whether a filter is on or not", async () => {
+    expect((await get("?tags=1&limit=0")).status).toBe(400);
+    expect((await get("?tags=1&offset=abc")).status).toBe(400);
   });
 });

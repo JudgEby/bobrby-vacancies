@@ -16,6 +16,7 @@ import { addressDepth, lastVisibleIndex, nextPage, PAGE_SIZE } from "@/lib/list-
 import type { VacancySummary, VacancyTab } from "@/lib/repository";
 import { isRestoring, rememberScroll, restoreScroll } from "@/lib/scroll-anchor";
 import { depthHref, listApiParams } from "@/lib/search";
+import type { TagFilterState } from "@/lib/tag-filter";
 import {
   clearSelection,
   emptySelection,
@@ -71,6 +72,8 @@ export interface VacancyFeedProps {
   tab: VacancyTab;
   /** The word the list is narrowed to; every further page asks for the same one. */
   query: string | null;
+  /** The tags the list is narrowed to; every further page asks for the same ones. */
+  filter: TagFilterState;
   /** Frozen when the page was rendered, so appended cards print dates the same way. */
   now: Date;
 }
@@ -81,7 +84,14 @@ export interface VacancyFeedProps {
  * bottom, and keeps the depth in the address (`?shown=180`) so a reload, a mark
  * or a finished crawl comes back to the same place instead of the top.
  */
-export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: VacancyFeedProps) {
+export function VacancyFeed({
+  initialItems,
+  initialTotal,
+  tab,
+  query,
+  filter,
+  now,
+}: VacancyFeedProps) {
   const router = useRouter();
   const [rows, setRows] = useState(initialItems);
   const [total, setTotal] = useState(initialTotal);
@@ -241,7 +251,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
     setLoading(true);
     try {
       let offset = current.rows.length;
-      const params = listApiParams(tab, query, offset, PAGE_SIZE);
+      const params = listApiParams({ tab, query, filter }, offset, PAGE_SIZE);
       for (let attempt = 0; attempt < MAX_SKIPS; attempt += 1) {
         const response = await fetch(`/api/list?${params}`, { cache: "no-store" });
         if (!response.ok) throw new Error(`list ${response.status}`);
@@ -291,7 +301,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
       current.busy = false;
       setLoading(false);
     }
-  }, [tab, query]);
+  }, [tab, query, filter]);
 
   // The address carries what the viewport needs, not the deepest point ever
   // read: a reload at the top must render one page, not the whole session's
@@ -317,8 +327,8 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
     address.current = depth;
     // Next.js keeps the native history call in its router, so the next
     // router.refresh() renders this page at this depth.
-    window.history.replaceState(null, "", depthHref(tab, query, depth));
-  }, [tab, query]);
+    window.history.replaceState(null, "", depthHref({ tab, query, filter }, depth));
+  }, [tab, query, filter]);
 
   // One measurement per frame, however fast the wheel turns.
   useEffect(() => {
@@ -378,7 +388,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
   const moreHref =
     last === undefined
       ? ""
-      : `${depthHref(tab, query, rows.length + PAGE_SIZE)}#card-${last.id}`;
+      : `${depthHref({ tab, query, filter }, rows.length + PAGE_SIZE)}#card-${last.id}`;
 
   let status: ReactNode = null;
   if (failed) {
@@ -450,6 +460,7 @@ export function VacancyFeed({ initialItems, initialTotal, tab, query, now }: Vac
             now={now}
             tab={tab}
             query={query}
+            filter={filter}
             selected={selection.ids.has(vacancy.id)}
             onToggleSelect={toggleSelect}
             leaving={leaving.has(vacancy.id)}

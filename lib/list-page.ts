@@ -1,8 +1,12 @@
 import type Database from "better-sqlite3";
 
 import {
+  countTagsInTab,
   countVacancies,
+  listTags,
   listVacancies,
+  resolveTagFilter,
+  type TagSummary,
   type VacancySummary,
   type VacancyTab,
 } from "./repository";
@@ -10,6 +14,8 @@ import { readRecentActions, type ActionChip } from "./action-log";
 import { UNDO_CHIPS_EXPANDED } from "./undo-strip";
 import { resolveShown } from "./list-paging";
 import { parseSearchQuery, searchHref } from "./search";
+import { EMPTY_TAG_FILTER, isTagFilterActive, type TagFilterState } from "./tag-filter";
+import { sortTags } from "./tags";
 import { buildSyncStatus, type SyncStatus } from "./sync-control";
 
 /** The order the tabs appear in, straight from the design's tab table. */
@@ -44,7 +50,8 @@ export const TAB_LABEL: Record<VacancyTab, string> = {
  * word travels with it, so switching tabs keeps the search alive.
  */
 export function tabHref(tab: VacancyTab, query: string | null = null): string {
-  return searchHref(tab, query);
+  // A tab press drops the tag selection: the bar belongs to the tab it filters.
+  return searchHref({ tab, query, filter: EMPTY_TAG_FILTER });
 }
 
 /** One tab with its counter, as the tab bar renders it. */
@@ -69,8 +76,12 @@ export interface ListPageState {
   tabCount: number;
   /** The word the owner is searching for, or null when the tab is whole. */
   query: string | null;
-  /** How many rows of the current tab match `query`; null when nothing is searched. */
+  /** How many rows of the current tab match the word and the tags; null when neither is on. */
   matchCount: number | null;
+  /** The tags the list is narrowed to; empty when the whole tab shows. */
+  filter: TagFilterState;
+  /** The filter bar's rows: the tab's tags with their counts, plus a selected tag the tab does not use. */
+  tagBar: TagSummary[];
   /** Finish time of the newest `ok` or `partial` run; null before the first one. */
   lastCompletedAt: string | null;
   /** The crawl in progress, the last run and the automatic-refresh switch. */
@@ -101,10 +112,13 @@ export function buildListPage(
   now: Date = new Date(),
   rawShown?: string | string[],
   rawQuery?: string | string[],
+  rawTags?: string | string[],
+  rawMode?: string | string[],
 ): ListPageState {
   const tab = resolveTab(rawTab);
   const query = parseSearchQuery(rawQuery);
-  // A search changes what the list holds, not what the tabs hold: the counters
+  const filter = resolveTagFilter(db, rawTags, rawMode);
+  // A filter changes what the list holds, not what the tabs hold: the counters
   // keep their tab sizes, and «Найдено N» is the separate number.
   const tabs = TAB_ORDER.map((name) => ({
     tab: name,
@@ -113,7 +127,8 @@ export function buildListPage(
   }));
 
   const tabCount = tabs.find((entry) => entry.tab === tab)!.count;
-  const matchCount = query === null ? null : countVacancies(db, tab, now, query);
+  const narrowed = query !== null || isTagFilterActive(filter);
+  const matchCount = narrowed ? countVacancies(db, tab, now, query, filter) : null;
   const shown = resolveShown(rawShown, matchCount ?? tabCount);
 
   const sync = buildSyncStatus(db, now);
@@ -123,11 +138,39 @@ export function buildListPage(
     tabs,
     query,
     matchCount,
+    filter,
+    tagBar: buildTagBar(db, tab, filter, now),
     recentActions: readRecentActions(db, UNDO_CHIPS_EXPANDED),
     total: tabs.find((entry) => entry.tab === "all")!.count,
     tabCount,
     lastCompletedAt: sync.lastCompleted?.finishedAt ?? null,
     sync,
-    vacancies: listVacancies(db, tab, now, { limit: shown, offset: 0, search: query }),
+    vacancies: listVacancies(db, tab, now, { limit: shown, offset: 0, search: query, filter }),
   };
+}
+
+/**
+ * The bar's rows: the tab's own tags with their counts. A selected tag the tab
+ * does not use joins them with a zero — a hand-typed or aged address must show
+ * what narrows the list, or the empty screen would have nothing to explain it.
+ */
+function buildTagBar(
+  db: Database.Database,
+  tab: VacancyTab,
+  filter: TagFilterState,
+  now: Date,
+): TagSummary[] {
+  const bar = countTagsInTab(db, tab, now);
+  if (filter.ids.length === 0) return bar;
+
+  const present = new Set(bar.map((tag) => tag.id));
+  const missing = filter.ids.filter((id) => !present.has(id));
+  if (missing.length === 0) return bar;
+
+  const dictionary = new Map(listTags(db).map((tag) => [tag.id, tag]));
+  for (const id of missing) {
+    const tag = dictionary.get(id);
+    if (tag !== undefined) bar.push({ ...tag, count: 0 });
+  }
+  return sortTags(bar);
 }

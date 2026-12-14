@@ -1,4 +1,5 @@
 import type { VacancyTab } from "./repository";
+import { tagFilterParams, type TagFilterState } from "./tag-filter";
 
 /**
  * The search field's text, capped so a hand-typed address cannot carry an
@@ -64,43 +65,61 @@ export function matchesQuery(row: SearchableVacancy, query: string): boolean {
 }
 
 /**
- * The address of a list view. Shared by every link and by the feed's rewrite,
- * so the tab and the search word travel together like they do in the page.
+ * One list view as an address needs it: the tab, the search word and the tag
+ * filter. Everything that builds or reads a list address passes this one shape,
+ * so the three can never travel apart.
  */
-export function listAddressParams(tab: VacancyTab, query: string | null): URLSearchParams {
+export interface ListFilters {
+  tab: VacancyTab;
+  query: string | null;
+  filter: TagFilterState;
+}
+
+/**
+ * The address of a list view. Shared by every link and by the feed's rewrite,
+ * so the tab, the search word and the tags travel together like they do in the
+ * page.
+ */
+export function listAddressParams(filters: ListFilters): URLSearchParams {
   const params = new URLSearchParams();
-  if (tab !== DEFAULT_TAB) params.set("tab", tab);
-  if (query !== null && query !== "") params.set("q", query);
+  if (filters.tab !== DEFAULT_TAB) params.set("tab", filters.tab);
+  if (filters.query !== null && filters.query !== "") params.set("q", filters.query);
+  for (const [key, value] of tagFilterParams(filters.filter)) params.set(key, value);
   return params;
 }
 
-/** `/` when the address names neither a tab nor a search; a query string otherwise. */
-export function searchHref(tab: VacancyTab, query: string | null): string {
-  const text = listAddressParams(tab, query).toString();
+/** `/` when the address names neither a tab nor a filter; a query string otherwise. */
+export function searchHref(filters: ListFilters): string {
+  const text = listAddressParams(filters).toString();
   return text === "" ? "/" : `/?${text}`;
 }
 
 /** The address of the list at a scroll depth, which the feed rewrites as the owner scrolls. */
-export function depthHref(tab: VacancyTab, query: string | null, shown: number): string {
-  const params = listAddressParams(tab, query);
+export function depthHref(filters: ListFilters, shown: number): string {
+  const params = listAddressParams(filters);
   params.set("shown", String(shown));
   return `/?${params}`;
 }
 
-/** One endless-scroll request: the tab is always named, and the word only when there is one. */
+/** One endless-scroll request: the tab is always named, the word and the tags only when there are any. */
 export function listApiParams(
-  tab: VacancyTab,
-  query: string | null,
+  filters: ListFilters,
   offset: number,
   limit: number,
 ): URLSearchParams {
   const params = new URLSearchParams({
-    tab,
+    tab: filters.tab,
     offset: String(offset),
     limit: String(limit),
   });
-  if (query !== null && query !== "") params.set("q", query);
+  if (filters.query !== null && filters.query !== "") params.set("q", filters.query);
+  for (const [key, value] of tagFilterParams(filters.filter)) params.set(key, value);
   return params;
+}
+
+/** The address of the same list with another tag filter: one chip pressed. */
+export function tagFilterHref(filters: ListFilters, next: TagFilterState): string {
+  return searchHref({ ...filters, filter: next });
 }
 
 /**
@@ -110,10 +129,10 @@ export function listApiParams(
  * without the box knowing, and a stale memory would make Enter dead.
  */
 export function searchTarget(
-  tab: VacancyTab,
+  filters: ListFilters,
   text: string,
   currentHref: string,
 ): string | null {
-  const href = searchHref(tab, parseSearchQuery(text));
+  const href = searchHref({ ...filters, query: parseSearchQuery(text) });
   return href === currentHref ? null : href;
 }

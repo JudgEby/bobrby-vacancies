@@ -8,9 +8,16 @@ vi.mock("next/navigation", () => ({
 
 import { SearchBox } from "../app/_components/search-box";
 import type { VacancyTab } from "../lib/repository";
+import { EMPTY_TAG_FILTER } from "../lib/tag-filter";
 
-function render(initialQuery = "", tab: VacancyTab = "unmarked"): string {
-  return renderToStaticMarkup(<SearchBox initialQuery={initialQuery} tab={tab} />);
+function render(
+  initialQuery = "",
+  tab: VacancyTab = "unmarked",
+  filter = EMPTY_TAG_FILTER,
+): string {
+  return renderToStaticMarkup(
+    <SearchBox initialQuery={initialQuery} tab={tab} filter={filter} />,
+  );
 }
 
 describe("SearchBox", () => {

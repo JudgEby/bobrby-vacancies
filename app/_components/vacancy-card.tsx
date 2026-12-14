@@ -2,6 +2,7 @@
 
 import { formatDayMonth, formatDaysAgo, formatPublished } from "@/lib/format";
 import type { VacancyContactRow, VacancySummary, VacancyTab } from "@/lib/repository";
+import { EMPTY_TAG_FILTER, tagFilterParams, type TagFilterState } from "@/lib/tag-filter";
 
 import { CopyButton } from "./copy-button";
 import { VacancyActions } from "./vacancy-actions";
@@ -80,6 +81,7 @@ export function VacancyCard({
   now,
   tab,
   query = null,
+  filter = EMPTY_TAG_FILTER,
   selected = false,
   onToggleSelect,
   leaving = false,
@@ -90,6 +92,8 @@ export function VacancyCard({
   tab?: VacancyTab;
   /** The search the card is shown in, so its page can bring the owner back to it. */
   query?: string | null;
+  /** The tags the card is shown under, carried into the same link. */
+  filter?: TagFilterState;
   /** Picked for a bulk action; the card carries the accent frame. */
   selected?: boolean;
   /** The checkbox press; `shift` turns it into a range from the last anchor. */
@@ -106,6 +110,7 @@ export function VacancyCard({
   const ownParams = new URLSearchParams();
   if (tab !== undefined && tab !== "unmarked") ownParams.set("from", tab);
   if (query !== null && query !== "") ownParams.set("q", query);
+  for (const [key, value] of tagFilterParams(filter)) ownParams.set(key, value);
   const ownParamsText = ownParams.toString();
   const localHref =
     ownParamsText === "" ? `/vacancy/${vacancy.id}` : `/vacancy/${vacancy.id}?${ownParamsText}`;

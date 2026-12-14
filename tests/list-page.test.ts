@@ -2,7 +2,14 @@ import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildListPage, resolveTab, TAB_LABEL, TAB_ORDER, tabHref } from "../lib/list-page";
-import { hideEmployer, listVacancies, setVacancyState, upsertVacancy } from "../lib/repository";
+import {
+  createTag,
+  hideEmployer,
+  listVacancies,
+  setVacancyState,
+  setVacancyTag,
+  upsertVacancy,
+} from "../lib/repository";
 import { setAutoSyncEnabled } from "../lib/settings";
 import { applyStateCommand } from "../lib/state";
 import { finishSyncRun, startSyncRun } from "../lib/sync-runs";
@@ -300,5 +307,72 @@ describe("search in the list page", () => {
     expect(page.query).toBeNull();
     expect(page.matchCount).toBeNull();
     expect(page.vacancies).toHaveLength(4);
+  });
+});
+
+describe("buildListPage with a tag filter", () => {
+  it("reads the filter from the query string and drops unknown ids", () => {
+    const tag = createTag(db, "Склад", "ochre");
+    setVacancyTag(db, ids.fresh, tag.id, true);
+
+    const page = buildListPage(db, "all", NOW, undefined, undefined, `${tag.id}.999`, undefined);
+    expect(page.filter).toEqual({ ids: [tag.id], mode: "all" });
+  });
+
+  it("counts the rows the filter leaves and keeps the tab counters untouched", () => {
+    const tag = createTag(db, "Склад", "ochre");
+    setVacancyTag(db, ids.fresh, tag.id, true);
+
+    const whole = buildListPage(db, "all", NOW);
+    const filtered = buildListPage(db, "all", NOW, undefined, undefined, String(tag.id), undefined);
+
+    expect(filtered.matchCount).toBe(1);
+    expect(filtered.vacancies.map((row) => row.id)).toEqual([ids.fresh]);
+    expect(filtered.tabs).toEqual(whole.tabs);
+    expect(filtered.total).toBe(whole.total);
+    expect(filtered.tabCount).toBe(whole.tabCount);
+  });
+
+  it("keeps a selected tag the tab does not use, with a zero, so it can be unselected", () => {
+    const tag = createTag(db, "Только архив", "grey");
+    setVacancyTag(db, ids.hidden, tag.id, true);
+
+    const plain = buildListPage(db, "all", NOW);
+    expect(plain.tagBar.some((row) => row.id === tag.id)).toBe(false);
+
+    const selected = buildListPage(db, "all", NOW, undefined, undefined, String(tag.id), undefined);
+    expect(selected.tagBar).toEqual([{ ...tag, count: 0 }]);
+    expect(selected.matchCount).toBe(0);
+  });
+
+  it("shows the tab's tags with their counts, alphabetically", () => {
+    const warehouse = createTag(db, "Склад", "ochre");
+    const delivery = createTag(db, "Доставка", "green");
+    setVacancyTag(db, ids.fresh, warehouse.id, true);
+    setVacancyTag(db, ids.old, delivery.id, true);
+
+    const page = buildListPage(db, "all", NOW);
+    expect(page.tagBar.map((row) => [row.name, row.count])).toEqual([
+      ["Доставка", 1],
+      ["Склад", 1],
+    ]);
+    expect(page.matchCount).toBeNull();
+  });
+
+  it("treats a tagsMode other than any as «all»", () => {
+    const tag = createTag(db, "Склад", "ochre");
+    expect(buildListPage(db, "all", NOW, undefined, undefined, String(tag.id), "ANY").filter.mode).toBe(
+      "all",
+    );
+    expect(buildListPage(db, "all", NOW, undefined, undefined, String(tag.id), "any").filter.mode).toBe(
+      "any",
+    );
+  });
+
+  it("has no bar and no match count when nothing is tagged", () => {
+    const page = buildListPage(db, "all", NOW);
+    expect(page.tagBar).toEqual([]);
+    expect(page.matchCount).toBeNull();
+    expect(page.filter).toEqual({ ids: [], mode: "all" });
   });
 });

@@ -5,6 +5,7 @@ import { useEffect, useRef, type FormEvent, type MouseEvent } from "react";
 
 import type { VacancyTab } from "@/lib/repository";
 import { parseSearchQuery, searchHref, searchTarget, SEARCH_DELAY_MS } from "@/lib/search";
+import { tagFilterParams, type TagFilterState } from "@/lib/tag-filter";
 
 /**
  * The search field above the list. Typing pauses for a moment, then the address
@@ -17,12 +18,20 @@ import { parseSearchQuery, searchHref, searchTarget, SEARCH_DELAY_MS } from "@/l
  * the list without the box knowing, and a stale memory would leave the input
  * showing an old word and make Enter do nothing.
  */
-export function SearchBox({ initialQuery, tab }: { initialQuery: string; tab: VacancyTab }) {
+export function SearchBox({
+  initialQuery,
+  tab,
+  filter,
+}: {
+  initialQuery: string;
+  tab: VacancyTab;
+  filter: TagFilterState;
+}) {
   const router = useRouter();
   const liveQuery = parseSearchQuery(useSearchParams().get("q") ?? undefined);
   /** The live address, read through a ref so a timer never sees a stale render. */
-  const address = useRef(searchHref(tab, liveQuery));
-  address.current = searchHref(tab, liveQuery);
+  const address = useRef(searchHref({ tab, query: liveQuery, filter }));
+  address.current = searchHref({ tab, query: liveQuery, filter });
   const timer = useRef<number | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
 
@@ -38,7 +47,7 @@ export function SearchBox({ initialQuery, tab }: { initialQuery: string; tab: Va
       window.clearTimeout(timer.current);
       timer.current = null;
     }
-    const href = searchTarget(tab, text, address.current);
+    const href = searchTarget({ tab, query: liveQuery, filter }, text, address.current);
     if (href === null) return;
     router.push(href);
   }
@@ -93,7 +102,7 @@ export function SearchBox({ initialQuery, tab }: { initialQuery: string; tab: Va
             script is needed to decide when the cross is worth showing. */}
         <a
           className="search-reset"
-          href={searchHref(tab, null)}
+          href={searchHref({ tab, query: null, filter })}
           aria-label="Очистить поиск"
           title="Очистить поиск"
           onClick={clear}
@@ -111,7 +120,13 @@ export function SearchBox({ initialQuery, tab }: { initialQuery: string; tab: Va
         </a>
       </div>
       {/* The default tab writes no parameter, so a `null` search is the bare `/`. */}
-      {searchHref(tab, null) === "/" ? null : <input type="hidden" name="tab" value={tab} />}
+      {searchHref({ tab, query: null, filter }) === "/" ? null : (
+        <input type="hidden" name="tab" value={tab} />
+      )}
+      {/* A word typed into the plain GET form keeps the tags the list is filtered by. */}
+      {[...tagFilterParams(filter)].map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
     </form>
   );
 }

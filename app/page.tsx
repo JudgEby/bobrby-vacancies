@@ -19,14 +19,22 @@ export default async function HomePage({
   const params = await searchParams;
   const now = new Date();
   const db = getDatabase();
-  const page = buildListPage(db, params.tab, now, params.shown, params.q);
+  const page = buildListPage(
+    db,
+    params.tab,
+    now,
+    params.shown,
+    params.q,
+    params.tags,
+    params.tagsMode,
+  );
 
   return (
     <main className="shell">
       {/* The name is a link in the sidebar; the page itself must still open with a heading. */}
       <h1 className="sr-only">Вакансии Бобруйска</h1>
 
-      <SearchBox initialQuery={page.query ?? ""} tab={page.tab} />
+      <SearchBox initialQuery={page.query ?? ""} tab={page.tab} filter={page.filter} />
 
       {page.query === null || page.vacancies.length === 0 ? null : (
         <p className="search-result">
@@ -106,6 +114,7 @@ export default async function HomePage({
           initialTotal={page.matchCount ?? page.tabCount}
           tab={page.tab}
           query={page.query}
+          filter={page.filter}
           now={now}
         />
       )}

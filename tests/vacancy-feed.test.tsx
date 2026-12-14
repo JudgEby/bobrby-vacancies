@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 import { VacancyFeed } from "../app/_components/vacancy-feed";
+import { EMPTY_TAG_FILTER } from "../lib/tag-filter";
 import type { VacancySummary } from "../lib/repository";
 
 const NOW = new Date("2026-12-09T16:00:00.000Z");
@@ -42,6 +43,7 @@ function page(total: number, rows: number, query: string | null = null): string 
       initialTotal={total}
       tab="all"
       query={query}
+      filter={EMPTY_TAG_FILTER}
       now={NOW}
     />,
   );

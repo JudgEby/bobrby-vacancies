@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { tabHref, TAB_ORDER } from "../lib/list-page";
+import { EMPTY_TAG_FILTER } from "../lib/tag-filter";
 import {
   depthHref,
   listAddressParams,
@@ -11,7 +12,14 @@ import {
   searchHref,
   searchTarget,
   SEARCH_MAX_LENGTH,
+  tagFilterHref,
+  type ListFilters,
 } from "../lib/search";
+
+/** The same address with no tags: the shape every helper now takes. */
+function plain(tab: ListFilters["tab"], query: string | null): ListFilters {
+  return { tab, query, filter: EMPTY_TAG_FILTER };
+}
 
 const row = {
   title: "Рабочий на складе",
@@ -67,24 +75,24 @@ describe("matchesQuery", () => {
 
 describe("list addresses", () => {
   it("leaves the default tab and an empty query out", () => {
-    expect(searchHref("unmarked", null)).toBe("/");
+    expect(searchHref(plain("unmarked", null))).toBe("/");
   });
 
   it("names the tab and the query", () => {
-    expect(searchHref("all", "грузчик")).toBe(
+    expect(searchHref(plain("all", "грузчик"))).toBe(
       "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA",
     );
-    expect(searchHref("unmarked", "грузчик")).toBe(
+    expect(searchHref(plain("unmarked", "грузчик"))).toBe(
       "/?q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA",
     );
   });
 
   it("agrees with tabHref when nothing is searched", () => {
-    for (const tab of TAB_ORDER) expect(searchHref(tab, null)).toBe(tabHref(tab));
+    for (const tab of TAB_ORDER) expect(searchHref(plain(tab, null))).toBe(tabHref(tab));
   });
 
   it("exposes the same parameters for the feed to extend", () => {
-    const params = listAddressParams("new", "грузчик");
+    const params = listAddressParams(plain("new", "грузчик"));
     expect(params.get("tab")).toBe("new");
     expect(params.get("q")).toBe("грузчик");
   });
@@ -92,7 +100,7 @@ describe("list addresses", () => {
 
 describe("addresses the feed builds", () => {
   it("asks the list route with the tab, the word and the window", () => {
-    const params = listApiParams("all", "грузчик", 60, 60);
+    const params = listApiParams(plain("all", "грузчик"), 60, 60);
     expect(params.get("tab")).toBe("all");
     expect(params.get("q")).toBe("грузчик");
     expect(params.get("offset")).toBe("60");
@@ -100,25 +108,61 @@ describe("addresses the feed builds", () => {
   });
 
   it("leaves the word out of the request when nothing is searched", () => {
-    expect(listApiParams("all", null, 0, 60).has("q")).toBe(false);
+    expect(listApiParams(plain("all", null), 0, 60).has("q")).toBe(false);
   });
 
   it("writes the depth together with the search word", () => {
-    expect(depthHref("all", "грузчик", 120)).toBe(
+    expect(depthHref(plain("all", "грузчик"), 120)).toBe(
       "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA&shown=120",
     );
-    expect(depthHref("unmarked", null, 60)).toBe("/?shown=60");
+    expect(depthHref(plain("unmarked", null), 60)).toBe("/?shown=60");
   });
 
   it("asks for a new address only when it differs from the live one", () => {
-    expect(searchTarget("all", "грузчик", "/?tab=all")).toBe(
+    expect(searchTarget(plain("all", "грузчик"), "грузчик", "/?tab=all")).toBe(
       "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA",
     );
     expect(
-      searchTarget("all", "грузчик", "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA"),
+      searchTarget(plain("all", "грузчик"), "грузчик", "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA"),
     ).toBeNull();
-    expect(searchTarget("all", "грузчик", "/?tab=all&q=%D1%81%D0%B2%D0%B0%D1%80%D1%89%D0%B8%D0%BA")).toBe(
+    expect(searchTarget(plain("all", "грузчик"), "грузчик", "/?tab=all&q=%D1%81%D0%B2%D0%B0%D1%80%D1%89%D0%B8%D0%BA")).toBe(
       "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA",
+    );
+  });
+});
+
+describe("addresses that carry the tag filter", () => {
+  it("carries it in every list address", () => {
+    const filters: ListFilters = { tab: "all", query: "грузчик", filter: { ids: [3, 7], mode: "any" } };
+    expect(searchHref(filters)).toBe(
+      "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA&tags=3.7&tagsMode=any",
+    );
+    expect(depthHref(filters, 120)).toBe(
+      "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA&tags=3.7&tagsMode=any&shown=120",
+    );
+    expect(listApiParams(filters, 0, 60).get("tags")).toBe("3.7");
+    expect(listApiParams(filters, 0, 60).get("tagsMode")).toBe("any");
+  });
+
+  it("leaves it out of a tab press, so switching the tab clears the selection", () => {
+    expect(tabHref("all", "грузчик")).toBe(
+      "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA",
+    );
+  });
+
+  it("keeps the filter when the word changes", () => {
+    const filters: ListFilters = { tab: "all", query: null, filter: { ids: [3], mode: "all" } };
+    expect(searchTarget(filters, "склад", "/")).toBe(
+      "/?tab=all&q=%D1%81%D0%BA%D0%BB%D0%B0%D0%B4&tags=3",
+    );
+  });
+
+  it("builds a chip press on the same list", () => {
+    const filters: ListFilters = { tab: "all", query: null, filter: { ids: [3], mode: "all" } };
+    expect(tagFilterHref(filters, { ids: [3, 7], mode: "all" })).toBe("/?tab=all&tags=3.7");
+    expect(tagFilterHref(filters, EMPTY_TAG_FILTER)).toBe("/?tab=all");
+    expect(tagFilterHref({ tab: "unmarked", query: null, filter: EMPTY_TAG_FILTER }, { ids: [1], mode: "any" })).toBe(
+      "/?tags=1&tagsMode=any",
     );
   });
 });
