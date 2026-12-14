@@ -1,5 +1,12 @@
 import { getDatabase } from "@/lib/db";
-import { listTags } from "@/lib/repository";
+import {
+  TagNameTakenError,
+  TagNotFoundError,
+  UnknownVacancyError,
+  listTags,
+} from "@/lib/repository";
+import { applyTagCommand, parseTagCommand } from "@/lib/tag-commands";
+import { TAG_NAME_TAKEN_MESSAGE } from "@/lib/tags";
 
 export const dynamic = "force-dynamic";
 
@@ -12,4 +19,34 @@ export async function GET(): Promise<Response> {
     { tags: listTags(getDatabase()) },
     { headers: { "cache-control": "no-store" } },
   );
+}
+
+function fail(error: string, status: number): Response {
+  return Response.json({ error }, { status });
+}
+
+/**
+ * One change to the dictionary: create (from the settings or from a card's
+ * menu), rename, recolour. A rejected body changes nothing.
+ */
+export async function POST(request: Request): Promise<Response> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return fail("body must be JSON", 400);
+  }
+
+  const parsed = parseTagCommand(body);
+  if (!parsed.ok) return fail(parsed.error, 400);
+
+  try {
+    const tag = applyTagCommand(getDatabase(), parsed.command);
+    return Response.json({ tag }, { status: parsed.command.action === "create" ? 201 : 200 });
+  } catch (error) {
+    if (error instanceof TagNameTakenError) return fail(TAG_NAME_TAKEN_MESSAGE, 409);
+    if (error instanceof TagNotFoundError) return fail("tag not found", 404);
+    if (error instanceof UnknownVacancyError) return fail("vacancy not found", 404);
+    throw error;
+  }
 }

@@ -129,3 +129,11 @@ describe("Sidebar", () => {
     expect(html).toContain("Собираем: 5 из 20 страниц");
   });
 });
+
+describe("Sidebar settings with tags", () => {
+  it("keeps a tags section inside the settings view", () => {
+    const html = render();
+    expect(html).toContain("Тэги");
+    expect(html).toContain('aria-label="Тэги"');
+  });
+});

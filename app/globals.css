@@ -1642,3 +1642,67 @@ h1 {
   color: var(--warn);
   font-size: 0.8rem;
 }
+
+/* The sidebar's tag dictionary: one compact row per tag, an edit and, later, a
+   delete. The column is narrow, so a long name is cut rather than wrapped. */
+.tag-settings {
+  margin-top: 1.25rem;
+}
+
+.tag-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.tag-settings-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.tag-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.tag-row-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-row-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+}
+
+.tag-row-edit {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.tag-row-edit:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.tag-settings-add {
+  align-self: flex-start;
+  border: 0;
+  padding: 0.2rem 0;
+  background: none;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}

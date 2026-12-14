@@ -7,6 +7,7 @@ import type { SyncStatus } from "@/lib/sync-control";
 import { appVersion } from "@/lib/version";
 
 import { SyncPanel } from "./sync-panel";
+import { TagSettings } from "./tag-settings";
 import { TextSizeControl } from "./text-size-control";
 
 export interface SidebarProps {
@@ -88,6 +89,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow }: SidebarPro
         </button>
         <h2 className="sidebar-heading">Настройки</h2>
         <TextSizeControl initialPercent={textScalePercent} />
+        <TagSettings open={settingsOpen} />
         <p className="sidebar-version">Версия {appVersion()}</p>
       </div>
     </aside>
