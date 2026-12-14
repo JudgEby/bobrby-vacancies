@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-import { chipLabel } from "@/lib/action-label";
+import { chipLabel, undoErrorMessage } from "@/lib/action-label";
 import type { ActionChip } from "@/lib/action-log";
 import { formatPublished } from "@/lib/format";
 import { rememberScroll } from "@/lib/scroll-anchor";
@@ -76,11 +76,7 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
       });
       if (!response.ok) {
         close();
-        setError(
-          response.status === 404
-            ? "Возможно, действие уже отменено — список обновлён."
-            : "Не удалось отменить. Попробуйте ещё раз.",
-        );
+        setError(undoErrorMessage(response.status));
         return;
       }
       close();
@@ -89,7 +85,7 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
       router.refresh();
     } catch {
       close();
-      setError("Не удалось отменить. Попробуйте ещё раз.");
+      setError(undoErrorMessage(0));
     } finally {
       setBusy(false);
     }

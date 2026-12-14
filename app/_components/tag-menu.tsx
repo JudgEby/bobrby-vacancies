@@ -14,11 +14,14 @@ export interface TagMenuProps {
   attached: number[];
   /** Tags whose request is on its way; their rows wait. */
   pending: number[];
-  /** The line under the list: a refused press, a refused name. */
+  /** A refused press on an existing tag: shown at the menu's own level. */
   error: string | null;
+  /** A refused create: shown under the form, where its name was typed. */
+  formError: string | null;
   busyCreate: boolean;
   onToggle: (tagId: number) => void;
-  onCreate: (name: string, color: TagColor) => void;
+  /** Resolves true once the tag exists, so the form knows to close itself. */
+  onCreate: (name: string, color: TagColor) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -35,6 +38,7 @@ export function TagMenu({
   attached,
   pending,
   error,
+  formError,
   busyCreate,
   onToggle,
   onCreate,
@@ -59,12 +63,18 @@ export function TagMenu({
         ))}
       </div>
 
+      {error === null ? null : <p className="tag-error">{error}</p>}
+
       {creating ? (
         <TagForm
           submitLabel="Создать"
           busy={busyCreate}
-          error={error}
-          onSubmit={onCreate}
+          error={formError}
+          onSubmit={(name, color) => {
+            void onCreate(name, color).then((created) => {
+              if (created) setCreating(false);
+            });
+          }}
           onCancel={() => setCreating(false)}
         />
       ) : (
@@ -72,8 +82,6 @@ export function TagMenu({
           + Новый тэг
         </button>
       )}
-
-      {creating || error === null ? null : <p className="tag-error">{error}</p>}
 
       <div className="tag-menu-footer">
         <button type="button" className="tag-menu-done" onClick={onClose}>

@@ -59,3 +59,16 @@ export function chipLabel(
       return `Удалил тэг · ${chip.title}`;
   }
 }
+
+/**
+ * What a failed undo tells the owner, by the server's answer. Its own 409 case
+ * exists because that answer is the owner's own doing: the deleted tag's name is
+ * held by a newer tag, and only they can free it.
+ */
+export function undoErrorMessage(status: number): string {
+  if (status === 404) return "Возможно, действие уже отменено — список обновлён.";
+  if (status === 409) {
+    return "Тэг с таким именем уже есть — удалите его, чтобы вернуть прежний.";
+  }
+  return "Не удалось отменить. Попробуйте ещё раз.";
+}

@@ -255,10 +255,12 @@ carries none). The «+» opens `TagMenu` — the whole dictionary as checkboxes,
 press toggling one tag at once and the menu staying open, so three tags go on in
 one visit. Its last row opens `TagForm` (the name and the eight colour swatches)
 and creates a tag that lands on this card. The menu closes on Escape, on a press
-outside and on «Готово». The island draws a press at once and tells the server
-after it; the page refreshes once, when the menu closes after a change, so the
-bar's numbers and «Найдено» follow without the list jumping between two tags. A
-«×» has no menu and refreshes at once. Tags belong to the owner: a sync never
+outside, on «Готово» and on a second press of «+». The island draws a press at
+once and tells the server after it; the page refreshes once, when the menu closes
+after a change, so the bar's numbers and «Найдено» follow without the list
+jumping between two tags. A close that comes before the server has answered waits
+for the answer first — otherwise the bar would keep the numbers from before it.
+A «×» has no menu and refreshes at once. Tags belong to the owner: a sync never
 touches them.
 
 The note lives in its own block, `VacancyNote` in

@@ -16,9 +16,10 @@ function render(overrides: Partial<Parameters<typeof TagMenu>[0]> = {}): string 
       attached={[3]}
       pending={[]}
       error={null}
+      formError={null}
       busyCreate={false}
       onToggle={() => {}}
-      onCreate={() => {}}
+      onCreate={async () => true}
       onClose={() => {}}
       {...overrides}
     />,
@@ -49,11 +50,16 @@ describe("TagMenu", () => {
     expect(render()).toContain("Новый тэг");
   });
 
-  it("shows the error line the island hands it", () => {
-    expect(render({ error: "Не удалось сохранить. Попробуйте ещё раз." })).toContain(
-      "Не удалось сохранить",
-    );
+  it("shows a refused press at the menu's own level, not under the form", () => {
+    const html = render({ error: "Не удалось сохранить. Попробуйте ещё раз." });
+    expect(html).toContain("Не удалось сохранить");
+    // The line belongs to the list of tags, so it stands above the create row.
+    expect(html.indexOf("Не удалось сохранить")).toBeLessThan(html.indexOf("+ Новый тэг"));
     expect(render()).not.toContain("tag-error");
+  });
+
+  it("leaves the form's own refusal to the form", () => {
+    expect(render({ formError: "Такой тэг уже есть" })).not.toContain("Такой тэг уже есть");
   });
 
   it("says so when the dictionary is empty but keeps the way to fill it", () => {

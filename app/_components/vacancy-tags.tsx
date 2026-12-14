@@ -32,7 +32,10 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
   const [open, setOpen] = useState(false);
   const [dictionary, setDictionary] = useState<TagSummary[] | null>(null);
   const [pending, setPending] = useState<number[]>([]);
+  /** A refused press on an existing tag; shown at the menu's level. */
   const [error, setError] = useState<string | null>(null);
+  /** A refused create; shown under the form that asked for it. */
+  const [formError, setFormError] = useState<string | null>(null);
   const [busyCreate, setBusyCreate] = useState(false);
   /** Whether the screen is behind the server since this menu opened. */
   const dirty = useRef(false);
@@ -43,7 +46,10 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
   const close = useCallback(() => {
     setOpen(false);
     setError(null);
-    if (!dirty.current) return;
+    setFormError(null);
+    // A press still on its way counts as a change: the page must refresh when it
+    // lands, or the bar would keep the numbers from before it.
+    if (!dirty.current && inflight.current.length === 0) return;
     dirty.current = false;
     // A refresh before the last press lands would render the bar without it:
     // the owner would see a count one short of the chips on the cards.
@@ -131,20 +137,24 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
       .finally(() => setPending((list) => list.filter((id) => id !== tagId)));
   }
 
-  function create(name: string, color: TagColor): void {
+  function create(name: string, color: TagColor): Promise<boolean> {
     setBusyCreate(true);
-    setError(null);
+    setFormError(null);
     // Marked dirty before the request: the new tag belongs to this card either
     // way the server answers, and closing waits for the answer before it draws.
     dirty.current = true;
     const request = tagClient.create(name, color, vacancyId);
     inflight.current.push(request.catch(() => undefined));
-    request
+    return request
       .then((tag) => {
         setDictionary((list) => sortTags([...(list ?? []), { ...tag, count: 1 }]));
         setAttached((list) => sortTags([...list, tag]));
+        return true;
       })
-      .catch((cause: unknown) => setError(word(cause)))
+      .catch((cause: unknown) => {
+        setFormError(word(cause));
+        return false;
+      })
       .finally(() => setBusyCreate(false));
   }
 
@@ -165,7 +175,7 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
       });
   }
 
-  const showMenuError = error !== null && (!open || dictionary === null);
+  const showMenuError = (error ?? formError) !== null && (!open || dictionary === null);
 
   return (
     <div className="card-tags" aria-label="Тэги вакансии" ref={box}>
@@ -189,6 +199,7 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
           attached={attached.map((tag) => tag.id)}
           pending={pending}
           error={error}
+          formError={formError}
           busyCreate={busyCreate}
           onToggle={toggle}
           onCreate={create}
@@ -196,7 +207,7 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
         />
       ) : null}
 
-      {showMenuError ? <p className="tag-error">{error}</p> : null}
+      {showMenuError ? <p className="tag-error">{error ?? formError}</p> : null}
     </div>
   );
 }

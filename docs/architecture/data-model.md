@@ -205,9 +205,9 @@ falls back to 100 % instead of stretching the page to the stored number.
   there.
 - **Tags are a second axis of owner data, many per vacancy.** `tags` is the
   dictionary (word, palette key) and `vacancy_tags` one row per link, so «all of
-  these tags» is a `GROUP BY … HAVING COUNT(*)` over an index rather than a
-  string to parse. A sync writes neither table; `upsertVacancy` rewrites a card's
-  contacts and leaves its tags alone. `name_key` is the case- and `ё`-folded
+  these tags» is a `GROUP BY … HAVING COUNT(DISTINCT tag_id)` over an index rather
+  than a string to parse. A sync writes neither table; `upsertVacancy` rewrites a
+  card's contacts and leaves its tags alone. `name_key` is the case- and `ё`-folded
   name and carries the unique index, so «Доставка» and «доставка» are one tag;
   `AUTOINCREMENT` retires a deleted id, because the undo chip restores a tag by
   id and must never take over a newer tag that reused it.

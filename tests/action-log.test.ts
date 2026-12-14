@@ -7,7 +7,7 @@ import {
   undoAction,
   UndoNotFoundError,
 } from "../lib/action-log";
-import { chipLabel } from "../lib/action-label";
+import { chipLabel, undoErrorMessage } from "../lib/action-label";
 import { applyStateCommand } from "../lib/state";
 import {
   TagNameTakenError,
@@ -45,6 +45,14 @@ function vacancy(id: string, overrides: { title?: string; unp?: string | null } 
     NOW,
   ).id;
 }
+
+describe("undoErrorMessage", () => {
+  it("says what a refused undo means", () => {
+    expect(undoErrorMessage(404)).toContain("уже отменено");
+    expect(undoErrorMessage(409)).toContain("таким именем уже есть");
+    expect(undoErrorMessage(500)).toContain("Попробуйте ещё раз");
+  });
+});
 
 describe("chipLabel", () => {
   it("names a status press by the status it set", () => {
