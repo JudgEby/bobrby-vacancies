@@ -529,6 +529,139 @@ h1 {
   opacity: 0.75;
 }
 
+/* The tag filter under the tabs: every tag the open tab uses, one press each.
+   Plain links, so the filter works with JavaScript off. */
+.tag-bar {
+  margin: -0.6rem 0 1.25rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.tag-bar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.tag-bar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--tag-soft, var(--line));
+  border-radius: 999px;
+  background: var(--tag-soft, transparent);
+  color: var(--tag-strong, var(--ink));
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.tag-bar-chip:hover {
+  border-color: var(--tag-strong, var(--accent));
+}
+
+.tag-bar-chip.is-active {
+  background: var(--tag-strong, var(--accent));
+  border-color: var(--tag-strong, var(--accent));
+  color: #fff;
+}
+
+.tag-bar-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+.tag-dot {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--tag-strong, var(--muted));
+}
+
+.tag-bar-chip.is-active .tag-dot {
+  background: #fff;
+}
+
+.tag-bar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-top: 0.55rem;
+}
+
+.tag-bar-modes {
+  display: inline-flex;
+  gap: 0.6rem;
+}
+
+.tag-mode {
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.tag-mode:hover {
+  text-decoration: underline;
+}
+
+.tag-mode.is-active {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tag-mode[aria-disabled="true"],
+.tag-reset[aria-disabled="true"] {
+  color: var(--muted);
+  opacity: 0.55;
+  text-decoration: none;
+}
+
+.tag-reset {
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+
+/* The eight tag tones: a strong one for text and edges, a soft one for the chip.
+   The keys are stored in the database; a key with no rule falls back to the
+   paper colours, so a hand-edited row never blanks a chip. */
+[data-color="green"] {
+  --tag-strong: #2f6f4f;
+  --tag-soft: #e4efe6;
+}
+[data-color="ochre"] {
+  --tag-strong: #a8631b;
+  --tag-soft: #f6e9d8;
+}
+[data-color="blue"] {
+  --tag-strong: #2b547e;
+  --tag-soft: #e3ecf6;
+}
+[data-color="violet"] {
+  --tag-strong: #5b3f80;
+  --tag-soft: #ece6f4;
+}
+[data-color="teal"] {
+  --tag-strong: #1f6b6b;
+  --tag-soft: #e0f0ef;
+}
+[data-color="rose"] {
+  --tag-strong: #9b2c50;
+  --tag-soft: #f8e5eb;
+}
+[data-color="brown"] {
+  --tag-strong: #6b4a2f;
+  --tag-soft: #f0e6dc;
+}
+[data-color="grey"] {
+  --tag-strong: #5c5852;
+  --tag-soft: #efeee9;
+}
+
 /* The undo strip: what was just marked, one chip per object, newest first. */
 .undo-strip {
   display: flex;
@@ -1175,6 +1308,10 @@ h1 {
 .empty p {
   max-width: 34rem;
   margin: 0 auto;
+}
+
+.empty p.empty-resets {
+  margin-top: 0.75rem;
 }
 
 /* Detail page: one vacancy, read top to bottom, on a sheet of paper. */

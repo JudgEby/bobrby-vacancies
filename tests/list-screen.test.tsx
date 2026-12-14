@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({
 
 import HomePage from "../app/page";
 import { closeDatabase, getDatabase } from "../lib/db";
-import { upsertVacancy } from "../lib/repository";
+import { createTag, setVacancyTag, upsertVacancy } from "../lib/repository";
 import { finishSyncRun, startSyncRun } from "../lib/sync-runs";
 import { makeCard } from "./helpers/card";
 
@@ -102,5 +102,53 @@ describe("HomePage search", () => {
     expect(html).toContain("ничего не нашлось");
     expect(html).toContain("Поискать во вкладке");
     expect(html).toContain("tab=all");
+  });
+});
+
+describe("HomePage with tags", () => {
+  function render(params: Record<string, string>): Promise<string> {
+    return HomePage({ searchParams: Promise.resolve(params) }).then((tree) =>
+      renderToStaticMarkup(tree),
+    );
+  }
+
+  it("puts the bar between the tabs and the cards", async () => {
+    const db = getDatabase();
+    const delivery = createTag(db, "Доставка", "green");
+    const vacancy = upsertVacancy(db, makeCard({ externalId: "15_1", title: "Курьер" })).id;
+    setVacancyTag(db, vacancy, delivery.id, true);
+
+    const html = await render({});
+    expect(html).toContain('class="tag-bar"');
+    expect(html).toContain("Доставка");
+    expect(html.indexOf('class="tabs"')).toBeLessThan(html.indexOf('class="tag-bar"'));
+    expect(html.indexOf('class="tag-bar"')).toBeLessThan(html.indexOf('id="card-'));
+  });
+
+  it("says how many are left and offers to drop the tags", async () => {
+    const db = getDatabase();
+    const delivery = createTag(db, "Доставка", "green");
+    const first = upsertVacancy(db, makeCard({ externalId: "15_1", title: "Курьер" })).id;
+    const second = upsertVacancy(db, makeCard({ externalId: "15_2", title: "Продавец" })).id;
+    setVacancyTag(db, first, delivery.id, true);
+    setVacancyTag(db, second, delivery.id, true);
+
+    const html = await render({ tags: String(delivery.id) });
+    expect(html).toContain("Найдено 2 с тэгами: Доставка");
+    expect(html).toContain("Сбросить тэги");
+    expect(html).toContain("Курьер");
+  });
+
+  it("explains an empty tag filter instead of «Здесь пока пусто»", async () => {
+    const db = getDatabase();
+    const delivery = createTag(db, "Доставка", "green");
+    const warehouse = createTag(db, "Склад", "ochre");
+    const vacancy = upsertVacancy(db, makeCard({ externalId: "15_1", title: "Курьер" })).id;
+    setVacancyTag(db, vacancy, delivery.id, true);
+
+    const html = await render({ tags: `${delivery.id}.${warehouse.id}` });
+    expect(html).toContain("С этими тэгами ничего не нашлось");
+    expect(html).toContain("Сбросить тэги");
+    expect(html).not.toContain("Здесь пока пусто");
   });
 });

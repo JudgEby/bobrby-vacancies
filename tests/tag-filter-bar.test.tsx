@@ -1,0 +1,83 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { TagFilterBar } from "../app/_components/tag-filter-bar";
+import type { TagSummary } from "../lib/repository";
+import type { ListFilters } from "../lib/search";
+import { EMPTY_TAG_FILTER } from "../lib/tag-filter";
+
+const filters: ListFilters = { tab: "unmarked", query: null, filter: EMPTY_TAG_FILTER };
+
+const tags: TagSummary[] = [
+  { id: 3, name: "Доставка", color: "green", count: 12 },
+  { id: 7, name: "Срочно", color: "rose", count: 4 },
+];
+
+function render(tagRows: TagSummary[], filter = EMPTY_TAG_FILTER): string {
+  return renderToStaticMarkup(
+    <TagFilterBar tags={tagRows} filter={filter} filters={filters} />,
+  );
+}
+
+describe("TagFilterBar", () => {
+  it("renders nothing when the tab has no tags", () => {
+    expect(render([])).toBe("");
+  });
+
+  it("links every tag to the same list with it toggled", () => {
+    const html = render(tags);
+    expect(html).toContain('href="/?tags=3"');
+    expect(html).toContain('href="/?tags=7"');
+    expect(html).toContain("Доставка");
+    expect(html).toContain(">12<");
+    expect(html).toContain('aria-label="Фильтр по тэгам"');
+  });
+
+  it("keeps the search word and the tab in the chip's address", () => {
+    const html = renderToStaticMarkup(
+      <TagFilterBar
+        tags={tags}
+        filter={EMPTY_TAG_FILTER}
+        filters={{ tab: "all", query: "грузчик", filter: EMPTY_TAG_FILTER }}
+      />,
+    );
+    expect(html).toContain("tab=all");
+    expect(html).toContain("q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA");
+  });
+
+  it("marks a selected tag and links it to the list without it", () => {
+    const html = render(tags, { ids: [3], mode: "all" });
+    // The selected chip takes itself off; the unselected one adds itself.
+    expect(html).toContain('<a class="tag-bar-chip is-active" data-color="green" href="/"');
+    expect(html).toContain('href="/?tags=3.7"');
+    expect(html).toContain("выбран");
+    expect(html).toContain('aria-current="true"');
+    expect(html).toContain("is-active");
+  });
+
+  it("offers both modes once two tags are selected, and neither before", () => {
+    const one = render(tags, { ids: [3], mode: "all" });
+    expect(one).toContain('aria-disabled="true"');
+
+    const two = render(tags, { ids: [3, 7], mode: "all" });
+    expect(two).toContain("tags=3.7&amp;tagsMode=any");
+    expect(two).toContain("все выбранные");
+    expect(two).toContain("любой из них");
+  });
+
+  it("disables the reset until something is selected", () => {
+    expect(render(tags)).toContain("tag-reset");
+    expect(render(tags)).toContain('aria-disabled="true"');
+    expect(render(tags, { ids: [3], mode: "any" })).toContain('href="/"');
+  });
+
+  it("renders sixty chips without losing one", () => {
+    const many: TagSummary[] = Array.from({ length: 60 }, (_, index) => ({
+      id: index + 1,
+      name: `Тэг ${index + 1}`,
+      color: "grey",
+      count: index,
+    }));
+    expect(render(many).match(/class="tag-bar-chip(?=[ "])/g)).toHaveLength(60);
+  });
+});

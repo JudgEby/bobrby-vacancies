@@ -1,7 +1,10 @@
 import { getDatabase } from "@/lib/db";
 import { buildListPage, tabHref } from "@/lib/list-page";
+import { tagFilterHref, type ListFilters } from "@/lib/search";
+import { EMPTY_TAG_FILTER, isTagFilterActive } from "@/lib/tag-filter";
 
 import { SearchBox } from "./_components/search-box";
+import { TagFilterBar } from "./_components/tag-filter-bar";
 import { UndoPanel } from "./_components/undo-panel";
 import { VacancyFeed } from "./_components/vacancy-feed";
 
@@ -29,6 +32,22 @@ export default async function HomePage({
     params.tagsMode,
   );
 
+  const filters: ListFilters = { tab: page.tab, query: page.query, filter: page.filter };
+  const tagsActive = isTagFilterActive(page.filter);
+  const tagNames = page.tagBar
+    .filter((tag) => page.filter.ids.includes(tag.id))
+    .map((tag) => tag.name)
+    .join(", ");
+  const narrowed = page.query !== null || tagsActive;
+
+  // One sentence for the result line, so the punctuation never depends on which
+  // filters are on.
+  const sentence = tagsActive
+    ? page.query === null
+      ? `Найдено ${page.matchCount} с тэгами: ${tagNames}`
+      : `Найдено ${page.matchCount} по запросу «${page.query}» с тэгами: ${tagNames}`
+    : `Найдено ${page.matchCount} по запросу «${page.query}»`;
+
   return (
     <main className="shell">
       {/* The name is a link in the sidebar; the page itself must still open with a heading. */}
@@ -36,12 +55,22 @@ export default async function HomePage({
 
       <SearchBox initialQuery={page.query ?? ""} tab={page.tab} filter={page.filter} />
 
-      {page.query === null || page.vacancies.length === 0 ? null : (
+      {!narrowed || page.vacancies.length === 0 ? null : (
         <p className="search-result">
-          Найдено {page.matchCount} по запросу «{page.query}» ·{" "}
-          <a className="search-clear" href={tabHref(page.tab)}>
-            Сбросить
-          </a>
+          {sentence} ·{" "}
+          {page.query === null ? null : (
+            <>
+              <a className="search-clear" href={tabHref(page.tab)}>
+                Сбросить поиск
+              </a>
+              {tagsActive ? " · " : null}
+            </>
+          )}
+          {tagsActive ? (
+            <a className="search-clear" href={tagFilterHref(filters, EMPTY_TAG_FILTER)}>
+              Сбросить тэги
+            </a>
+          ) : null}
         </p>
       )}
 
@@ -62,49 +91,74 @@ export default async function HomePage({
         })}
       </nav>
 
+      <TagFilterBar tags={page.tagBar} filter={page.filter} filters={filters} />
+
       {page.recentActions.length === 0 ? null : (
         <UndoPanel chips={page.recentActions} now={now} />
       )}
 
       {page.vacancies.length === 0 ? (
         <div className="empty">
-          {page.query === null ? (
-            page.sync.current !== null ? (
-              <>
-                <h2>Идёт сбор вакансий</h2>
-                <p>
-                  Программа читает объявления с bobr.by. Это занимает несколько минут, и
-                  вакансии появляются здесь по мере сбора — за прогрессом следите в блоке
-                  сбора слева.
-                </p>
-              </>
-            ) : page.sync.last?.status === "failed" ? (
-              <>
-                <h2>Собрать вакансии не удалось</h2>
-                <p>
-                  {page.sync.last.error ?? "Проверьте подключение к интернету."} Нажмите
-                  «Обновить» в блоке сбора, чтобы попробовать снова.
-                </p>
-              </>
-            ) : (
-              <>
-                <h2>Здесь пока пусто</h2>
-                <p>
-                  Вакансий в этой вкладке нет. Если база ещё не наполнялась, первый сбор
-                  начнётся сам — за прогрессом следите в блоке сбора. Если не начался,
-                  нажмите «Обновить».
-                </p>
-              </>
-            )
-          ) : (
+          {narrowed ? (
             <>
-              <h2>По запросу «{page.query}» ничего не нашлось</h2>
-              <p>В этой вкладке нет вакансий с таким словом.</p>
-              {page.tab === "all" ? null : (
+              {page.query === null ? (
+                <>
+                  <h2>С этими тэгами ничего не нашлось</h2>
+                  <p>В этой вкладке нет вакансий с тэгами: {tagNames}.</p>
+                </>
+              ) : (
+                <>
+                  <h2>
+                    По запросу «{page.query}»{tagsActive ? ` с тэгами: ${tagNames}` : ""} ничего
+                    не нашлось
+                  </h2>
+                  <p>
+                    {tagsActive
+                      ? "В этой вкладке нет вакансий с таким словом и этими тэгами."
+                      : "В этой вкладке нет вакансий с таким словом."}
+                  </p>
+                </>
+              )}
+              <p className="empty-resets">
+                {page.query === null ? null : (
+                  <a href={tabHref(page.tab)}>Сбросить поиск</a>
+                )}
+                {page.query !== null && tagsActive ? " · " : null}
+                {tagsActive ? (
+                  <a href={tagFilterHref(filters, EMPTY_TAG_FILTER)}>Сбросить тэги</a>
+                ) : null}
+              </p>
+              {page.tab === "all" || page.query === null ? null : (
                 <p>
                   <a href={tabHref("all", page.query)}>Поискать во вкладке «Все»</a>
                 </p>
               )}
+            </>
+          ) : page.sync.current !== null ? (
+            <>
+              <h2>Идёт сбор вакансий</h2>
+              <p>
+                Программа читает объявления с bobr.by. Это занимает несколько минут, и
+                вакансии появляются здесь по мере сбора — за прогрессом следите в блоке
+                сбора слева.
+              </p>
+            </>
+          ) : page.sync.last?.status === "failed" ? (
+            <>
+              <h2>Собрать вакансии не удалось</h2>
+              <p>
+                {page.sync.last.error ?? "Проверьте подключение к интернету."} Нажмите
+                «Обновить» в блоке сбора, чтобы попробовать снова.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2>Здесь пока пусто</h2>
+              <p>
+                Вакансий в этой вкладке нет. Если база ещё не наполнялась, первый сбор
+                начнётся сам — за прогрессом следите в блоке сбора. Если не начался,
+                нажмите «Обновить».
+              </p>
             </>
           )}
         </div>
