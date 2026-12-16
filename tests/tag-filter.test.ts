@@ -67,6 +67,11 @@ describe("the filter's own rules", () => {
     expect(withTag(UNTAGGED_TAG_FILTER, 7)).toEqual({ ids: [7], mode: "all" });
   });
 
+  it("keeps the untagged mode out of the mode switch's type", () => {
+    // @ts-expect-error the untagged chip is its own toggle, never a mode switch target
+    expect(withTagMode({ ids: [1], mode: "all" }, "untagged")).toEqual({ ids: [1], mode: "untagged" });
+  });
+
   it("switches the mode without touching the selection", () => {
     expect(withTagMode({ ids: [1, 2], mode: "all" }, "any")).toEqual({ ids: [1, 2], mode: "any" });
     expect(withTagMode({ ids: [1], mode: "all" }, "none")).toEqual({ ids: [1], mode: "none" });

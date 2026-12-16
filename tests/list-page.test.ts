@@ -378,4 +378,14 @@ describe("buildListPage with a tag filter", () => {
     expect(page.matchCount).toBeNull();
     expect(page.filter).toEqual({ ids: [], mode: "all" });
   });
+
+  it("leaves the untagged count at zero when no bar will be shown", () => {
+    expect(buildListPage(db, "all", NOW).untaggedCount).toBe(0);
+  });
+
+  it("counts the untagged rows for the chip whenever the bar is shown", () => {
+    const tag = createTag(db, "Склад", "ochre");
+    setVacancyTag(db, ids.fresh, tag.id, true);
+    expect(buildListPage(db, "all", NOW).untaggedCount).toBe(3);
+  });
 });

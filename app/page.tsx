@@ -40,6 +40,9 @@ export default async function HomePage({
     .map((tag) => tag.name)
     .join(", ");
   const narrowed = page.query !== null || tagsActive;
+  // A tab with no vacancies at all keeps its own empty screen: claiming that
+  // every vacancy of it is already tagged would describe rows that do not exist.
+  const filterExplained = narrowed && !(untagged && page.tabCount === 0);
 
   // The mode's own words: the untagged chip filters on its own, and «любой из
   // них» is not quite «с тэгами», so the sentence says which one is on.
@@ -118,7 +121,7 @@ export default async function HomePage({
 
       {page.vacancies.length === 0 ? (
         <div className="empty">
-          {narrowed ? (
+          {filterExplained ? (
             <>
               {page.query === null ? (
                 untagged ? (

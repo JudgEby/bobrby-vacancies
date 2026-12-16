@@ -212,6 +212,12 @@ describe("HomePage with tags", () => {
     expect(html).not.toContain("Здесь пока пусто");
   });
 
+  it("never claims an empty tab is fully tagged", async () => {
+    const html = await render({ tagsMode: "untagged" });
+    expect(html).toContain("Здесь пока пусто");
+    expect(html).not.toContain("Все вакансии этой вкладки уже с тэгами");
+  });
+
   it("explains an untagged search that finds nothing", async () => {
     const db = getDatabase();
     const delivery = createTag(db, "Доставка", "green");

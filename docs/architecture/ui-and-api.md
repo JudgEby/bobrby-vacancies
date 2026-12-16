@@ -477,7 +477,8 @@ falls back to «Без метки».
   «Сбросить тэги»; with a search word on too, both resets are offered.
 - No rows in untagged mode: «Все вакансии этой вкладки уже с тэгами», or «По
   запросу «…» без тэгов ничего не нашлось» with a search word, and «Сбросить
-  тэги».
+  тэги». A tab that holds no vacancies at all keeps its own empty screen
+  («Здесь пока пусто») even under `?tagsMode=untagged`.
 - A tab with no tagged vacancies: no bar at all — unless the untagged filter is
   on by hand, when the bar shows its active chip and «Сбросить».
 - A failed sync: the recorded error plus a retry hint.

@@ -67,7 +67,10 @@ export function withTag(filter: TagFilterState, id: number): TagFilterState {
   return { ids: [...filter.ids, id].sort((left, right) => left - right), mode: filter.mode };
 }
 
-export function withTagMode(filter: TagFilterState, mode: TagFilterMode): TagFilterState {
+export function withTagMode(
+  filter: TagFilterState,
+  mode: Exclude<TagFilterMode, "untagged">,
+): TagFilterState {
   return { ids: filter.ids, mode };
 }
 

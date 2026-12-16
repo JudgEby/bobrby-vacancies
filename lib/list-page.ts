@@ -135,6 +135,11 @@ export function buildListPage(
   const shown = resolveShown(rawShown, matchCount ?? tabCount);
 
   const sync = buildSyncStatus(db, now);
+  const tagBar = buildTagBar(db, tab, filter, now);
+  // The chip is only drawn when the bar is: a tab with no tagged vacancies
+  // hides it, so the count is skipped there.
+  const untaggedCount =
+    tagBar.length > 0 || filter.mode === "untagged" ? countUntaggedInTab(db, tab, now) : 0;
 
   return {
     tab,
@@ -142,8 +147,8 @@ export function buildListPage(
     query,
     matchCount,
     filter,
-    tagBar: buildTagBar(db, tab, filter, now),
-    untaggedCount: countUntaggedInTab(db, tab, now),
+    tagBar,
+    untaggedCount,
     recentActions: readRecentActions(db, UNDO_CHIPS_EXPANDED),
     total: tabs.find((entry) => entry.tab === "all")!.count,
     tabCount,
