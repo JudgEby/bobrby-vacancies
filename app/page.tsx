@@ -34,28 +34,33 @@ export default async function HomePage({
 
   const filters: ListFilters = { tab: page.tab, query: page.query, filter: page.filter };
   const tagsActive = isTagFilterActive(page.filter);
+  const untagged = page.filter.mode === "untagged";
   const tagNames = page.tagBar
     .filter((tag) => page.filter.ids.includes(tag.id))
     .map((tag) => tag.name)
     .join(", ");
   const narrowed = page.query !== null || tagsActive;
 
-  // The mode's own words: «без них» flips the meaning, and «любой из них» is not
-  // quite «с тэгами», so the sentence says which one is on.
+  // The mode's own words: the untagged chip filters on its own, and «любой из
+  // них» is not quite «с тэгами», so the sentence says which one is on.
   const tagsWord =
     page.filter.mode === "none"
-      ? "без тэгов"
+      ? "без выбранных тэгов"
       : page.filter.mode === "any"
         ? "с любым из тэгов"
         : "с тэгами";
 
   // One sentence for the result line, so the punctuation never depends on which
   // filters are on.
-  const sentence = tagsActive
+  const sentence = untagged
     ? page.query === null
-      ? `Найдено ${page.matchCount} ${tagsWord}: ${tagNames}`
-      : `Найдено ${page.matchCount} по запросу «${page.query}» ${tagsWord}: ${tagNames}`
-    : `Найдено ${page.matchCount} по запросу «${page.query}»`;
+      ? `Найдено ${page.matchCount} без тэгов`
+      : `Найдено ${page.matchCount} по запросу «${page.query}» без тэгов`
+    : tagsActive
+      ? page.query === null
+        ? `Найдено ${page.matchCount} ${tagsWord}: ${tagNames}`
+        : `Найдено ${page.matchCount} по запросу «${page.query}» ${tagsWord}: ${tagNames}`
+      : `Найдено ${page.matchCount} по запросу «${page.query}»`;
 
   return (
     <main className="shell">
@@ -100,7 +105,12 @@ export default async function HomePage({
         })}
       </nav>
 
-      <TagFilterBar tags={page.tagBar} filter={page.filter} filters={filters} />
+      <TagFilterBar
+        tags={page.tagBar}
+        untaggedCount={page.untaggedCount}
+        filter={page.filter}
+        filters={filters}
+      />
 
       {page.recentActions.length === 0 ? null : (
         <UndoPanel chips={page.recentActions} now={now} />
@@ -111,17 +121,29 @@ export default async function HomePage({
           {narrowed ? (
             <>
               {page.query === null ? (
+                untagged ? (
+                  <>
+                    <h2>Все вакансии этой вкладки уже с тэгами</h2>
+                    <p>Снимите тэги с части вакансий или откройте другую вкладку.</p>
+                  </>
+                ) : (
+                  <>
+                    <h2>
+                      {page.filter.mode === "none"
+                        ? `Все вакансии этой вкладки несут хотя бы один из тэгов: ${tagNames}`
+                        : "С этими тэгами ничего не нашлось"}
+                    </h2>
+                    <p>
+                      {page.filter.mode === "none"
+                        ? "Снимите эти тэги с части вакансий или выберите другой."
+                        : `В этой вкладке нет вакансий ${tagsWord}: ${tagNames}.`}
+                    </p>
+                  </>
+                )
+              ) : untagged ? (
                 <>
-                  <h2>
-                    {page.filter.mode === "none"
-                      ? `Все вакансии этой вкладки несут хотя бы один из тэгов: ${tagNames}`
-                      : "С этими тэгами ничего не нашлось"}
-                  </h2>
-                  <p>
-                    {page.filter.mode === "none"
-                      ? "Снимите эти тэги с части вакансий или выберите другой."
-                      : `В этой вкладке нет вакансий ${tagsWord}: ${tagNames}.`}
-                  </p>
+                  <h2>По запросу «{page.query}» без тэгов ничего не нашлось</h2>
+                  <p>В этой вкладке нет вакансий без тэгов с таким словом.</p>
                 </>
               ) : (
                 <>

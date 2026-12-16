@@ -2,36 +2,43 @@ import type { TagSummary } from "@/lib/repository";
 import { tagFilterHref, type ListFilters } from "@/lib/search";
 import {
   EMPTY_TAG_FILTER,
+  UNTAGGED_TAG_FILTER,
   isTagFilterActive,
   withTag,
   withTagMode,
-  type TagFilterMode,
   type TagFilterState,
 } from "@/lib/tag-filter";
 
 export interface TagFilterBarProps {
-  /** The tab's tags with their counts; an empty list means no bar at all. */
+  /** The tab's tags with their counts; empty when the tab uses none. */
   tags: TagSummary[];
+  /** How many of the tab's vacancies carry no tag at all. */
+  untaggedCount: number;
   filter: TagFilterState;
   /** The tab and the search word travel with every press. */
   filters: ListFilters;
 }
 
-const MODE_LABEL: Record<TagFilterMode, string> = {
+const TAG_MODES = ["all", "any", "none"] as const;
+type TagMode = (typeof TAG_MODES)[number];
+
+const MODE_LABEL: Record<TagMode, string> = {
   all: "все выбранные",
   any: "любой из них",
-  none: "без них",
+  none: "без выбранных",
 };
 
 /**
  * The tag filter under the tabs. Every control is a plain link, so filtering
- * works with JavaScript off, and the server renders the narrowed list. The mode
- * switch means nothing until a tag is selected, so before that it stands inert
- * rather than lying; with one tag «без них» already reads differently from the
- * other two, so all three become live at once.
+ * works with JavaScript off, and the server renders the narrowed list. The
+ * first chip shows the tab's vacancies with no tags at all; the mode switch
+ * means nothing until a tag is selected, so before that it stands inert rather
+ * than lying, and with one tag «без выбранных» already reads differently from
+ * the other two, so all three become live at once.
  */
-export function TagFilterBar({ tags, filter, filters }: TagFilterBarProps) {
-  if (tags.length === 0) return null;
+export function TagFilterBar({ tags, untaggedCount, filter, filters }: TagFilterBarProps) {
+  const untagged = filter.mode === "untagged";
+  if (tags.length === 0 && !untagged) return null;
 
   const active = isTagFilterActive(filter);
   const modeReady = filter.ids.length >= 1;
@@ -39,6 +46,17 @@ export function TagFilterBar({ tags, filter, filters }: TagFilterBarProps) {
   return (
     <div className="tag-bar" aria-label="Фильтр по тэгам">
       <div className="tag-bar-chips">
+        <a
+          className={
+            untagged ? "tag-bar-chip tag-bar-untagged is-active" : "tag-bar-chip tag-bar-untagged"
+          }
+          href={tagFilterHref(filters, untagged ? EMPTY_TAG_FILTER : UNTAGGED_TAG_FILTER)}
+          aria-current={untagged ? "true" : undefined}
+        >
+          без тэгов
+          <span className="tag-bar-count">{untaggedCount}</span>
+          {untagged ? <span className="sr-only">выбран</span> : null}
+        </a>
         {tags.map((tag) => {
           const selected = filter.ids.includes(tag.id);
           return (
@@ -60,7 +78,7 @@ export function TagFilterBar({ tags, filter, filters }: TagFilterBarProps) {
 
       <div className="tag-bar-controls">
         <span className="tag-bar-modes">
-          {(Object.keys(MODE_LABEL) as TagFilterMode[]).map((mode) => {
+          {TAG_MODES.map((mode) => {
             const current = filter.mode === mode;
             if (!modeReady || current) {
               return (

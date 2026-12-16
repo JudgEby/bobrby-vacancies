@@ -76,7 +76,7 @@ shared, an automatic crawl may start on any screen, not only the list.
 `export const dynamic = "force-dynamic"`: a crawl runs in another process, so
 the page reads SQLite on every request instead of serving a cached copy.
 Everything it prints comes from `buildListPage` in `lib/list-page.ts`, which
-takes the query string (`?tab=`, `?shown=`, `?q=`, `?tags=`) and `now` and returns
+takes the query string (`?tab=`, `?shown=`, `?q=`, `?tags=`, `?tagsMode=`) and `now` and returns
 the tab, the six counters, the search word with its match count, the tag bar, the
 sync state and the rows of the depth it renders. One render
 carries one page of cards — 60 by default, more when the address asks for a
@@ -145,28 +145,37 @@ it.
 #### Tags
 
 The tag filter bar (`TagFilterBar` in `app/_components/tag-filter-bar.tsx`) sits
-between the tabs and the undo strip, whenever the open tab has tagged vacancies.
-Each chip is a link that toggles one tag and keeps the tab and the search word,
-so filtering needs no JavaScript; a chip carries the tag's colour, its name and
-the number of that tab's vacancies carrying it. Those numbers count the tab only
-— never the search word and never the other selected tags — so the bar does not
+between the tabs and the undo strip, whenever the open tab has tagged vacancies
+or the untagged filter is on by hand. Its first chip, «без тэгов», is a dashed
+grey toggle showing the number of the tab's vacancies carrying no tag at all
+(shown even at zero); pressing it clears the selected tags and narrows the list
+to those vacancies, and pressing it again or a tag chip leaves it. Each other
+chip is a link that toggles one tag and keeps the tab and the search word, so
+filtering needs no JavaScript; a chip carries the tag's colour, its name and the
+number of that tab's vacancies carrying it. Those numbers count the tab only —
+never the search word and never the other selected tags — so the bar does not
 flicker as the owner presses. The switch «все выбранные / любой из них / без
-них» says whether a card must carry every selected tag, any of them, or none of
-them. It does nothing until a tag is selected, so it is drawn inert before that;
-with one tag it is live, because «без них» already reads differently from the
-other two. «Сбросить» is a link back to the bare tab and disabled while nothing
-is selected. A tag the dictionary holds but this tab does not use is absent from
-its bar; if such a tag is selected by hand, it joins the bar with a zero, so the
-empty screen has something to explain it. Switching tabs drops the selection:
-the bar belongs to the tab it filters.
+выбранных» says whether a card must carry every selected tag, any of them, or
+none of them. It does nothing until a tag is selected (and never in untagged
+mode), so it is drawn inert before that; with one tag it is live, because «без
+выбранных» already reads differently from the other two. «Сбросить» is a link
+back to the bare tab and disabled while nothing is selected. A tag the dictionary
+holds but this tab does not use is absent from its bar; if such a tag is selected
+by hand, it joins the bar with a zero, so the empty screen has something to
+explain it. Switching tabs drops the selection: the bar belongs to the tab it
+filters.
 
 The selection lives in the address as `?tags=3.7` (ascending, dot-separated) and
 `?tagsMode=any` or `?tagsMode=none`; a missing mode means «все выбранные». The
-`none` mode keeps the cards that carry no selected tag at all, and the result
-line and the empty screen say «без тэгов» instead of «с тэгами»: an empty list
-under it reads «Все вакансии этой вкладки несут хотя бы один из тэгов: …», which
-is the condition that emptied it, whether one tag or several are selected. An id
-the dictionary
+untagged chip is `?tagsMode=untagged` with no `tags` parameter and ignores any
+`tags` typed beside it. The `none` mode keeps the cards that carry no selected
+tag at all, and the result line and the empty screen say «без выбранных тэгов»
+instead of «с тэгами»: an empty list under it reads «Все вакансии этой вкладки
+несут хотя бы один из тэгов: …», which is the condition that emptied it, whether
+one tag or several are selected. In untagged mode the result line says «Найдено N
+без тэгов» (with a search word «Найдено N по запросу «…» без тэгов»); an empty
+result reads «Все вакансии этой вкладки уже с тэгами» or «По запросу «…» без
+тэгов ничего не нашлось». An id the dictionary
 does not hold is dropped, like an unknown tab falls back, so an old link to a
 deleted tag widens the list instead of emptying it. Anything that carries the tab
 carries the filter: `?shown=`, `/api/list`, the search field's own form, a card's
@@ -466,7 +475,11 @@ falls back to «Без метки».
   «Поискать во вкладке «Все»» link on every tab but «Все».
 - No rows for the selected tags: «С этими тэгами ничего не нашлось» and
   «Сбросить тэги»; with a search word on too, both resets are offered.
-- A tab with no tagged vacancies: no bar at all.
+- No rows in untagged mode: «Все вакансии этой вкладки уже с тэгами», or «По
+  запросу «…» без тэгов ничего не нашлось» with a search word, and «Сбросить
+  тэги».
+- A tab with no tagged vacancies: no bar at all — unless the untagged filter is
+  on by hand, when the bar shows its active chip and «Сбросить».
 - A failed sync: the recorded error plus a retry hint.
 - A vacancy with no contacts: no contacts block at all.
 

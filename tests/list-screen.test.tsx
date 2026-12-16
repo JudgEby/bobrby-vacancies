@@ -160,7 +160,7 @@ describe("HomePage with tags", () => {
     setVacancyTag(db, tagged, delivery.id, true);
 
     const html = await render({ tags: String(delivery.id), tagsMode: "none" });
-    expect(html).toContain("Найдено 1 без тэгов: Доставка");
+    expect(html).toContain("Найдено 1 без выбранных тэгов: Доставка");
     expect(html).toContain("Уборщик");
     expect(html).not.toContain("Курьер</h2>");
   });
@@ -173,5 +173,53 @@ describe("HomePage with tags", () => {
 
     const html = await render({ tags: String(delivery.id), tagsMode: "none" });
     expect(html).toContain("Все вакансии этой вкладки несут хотя бы один из тэгов: Доставка");
+  });
+
+  it("shows only untagged vacancies in untagged mode", async () => {
+    const db = getDatabase();
+    const delivery = createTag(db, "Доставка", "green");
+    const tagged = upsertVacancy(db, makeCard({ externalId: "15_1", title: "Курьер" })).id;
+    upsertVacancy(db, makeCard({ externalId: "15_2", title: "Уборщик" }));
+    setVacancyTag(db, tagged, delivery.id, true);
+
+    const html = await render({ tagsMode: "untagged" });
+    expect(html).toContain("Найдено 1 без тэгов");
+    expect(html).toContain('href="/?tagsMode=untagged"');
+    expect(html).toContain("Уборщик");
+    expect(html).not.toContain("Курьер</a>");
+  });
+
+  it("keeps the search word with the untagged result line", async () => {
+    const db = getDatabase();
+    const delivery = createTag(db, "Доставка", "green");
+    const tagged = upsertVacancy(db, makeCard({ externalId: "15_1", title: "Курьер" })).id;
+    upsertVacancy(db, makeCard({ externalId: "15_2", title: "Уборщик" }));
+    setVacancyTag(db, tagged, delivery.id, true);
+
+    const html = await render({ tagsMode: "untagged", q: "уборщик" });
+    expect(html).toContain("Найдено 1 по запросу «уборщик» без тэгов");
+  });
+
+  it("explains an untagged filter that finds nothing because every card carries a tag", async () => {
+    const db = getDatabase();
+    const delivery = createTag(db, "Доставка", "green");
+    const vacancy = upsertVacancy(db, makeCard({ externalId: "15_1", title: "Курьер" })).id;
+    setVacancyTag(db, vacancy, delivery.id, true);
+
+    const html = await render({ tagsMode: "untagged" });
+    expect(html).toContain("Все вакансии этой вкладки уже с тэгами");
+    expect(html).toContain("Сбросить тэги");
+    expect(html).not.toContain("Здесь пока пусто");
+  });
+
+  it("explains an untagged search that finds nothing", async () => {
+    const db = getDatabase();
+    const delivery = createTag(db, "Доставка", "green");
+    const vacancy = upsertVacancy(db, makeCard({ externalId: "15_1", title: "Курьер" })).id;
+    setVacancyTag(db, vacancy, delivery.id, true);
+
+    const html = await render({ tagsMode: "untagged", q: "сварщик" });
+    expect(html).toContain("По запросу «сварщик» без тэгов ничего не нашлось");
+    expect(html).toContain("В этой вкладке нет вакансий без тэгов с таким словом.");
   });
 });

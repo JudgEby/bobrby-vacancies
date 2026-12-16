@@ -592,6 +592,18 @@ h1 {
   background: #fff;
 }
 
+.tag-bar-untagged {
+  border-style: dashed;
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+}
+
+.tag-bar-untagged:not(.is-active):hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
 .tag-bar-controls {
   display: flex;
   flex-wrap: wrap;

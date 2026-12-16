@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 
 import {
   countTagsInTab,
+  countUntaggedInTab,
   countVacancies,
   listTags,
   listVacancies,
@@ -82,6 +83,8 @@ export interface ListPageState {
   filter: TagFilterState;
   /** The filter bar's rows: the tab's tags with their counts, plus a selected tag the tab does not use. */
   tagBar: TagSummary[];
+  /** The untagged vacancies of the current tab: the «без тэгов» chip's number. */
+  untaggedCount: number;
   /** Finish time of the newest `ok` or `partial` run; null before the first one. */
   lastCompletedAt: string | null;
   /** The crawl in progress, the last run and the automatic-refresh switch. */
@@ -140,6 +143,7 @@ export function buildListPage(
     matchCount,
     filter,
     tagBar: buildTagBar(db, tab, filter, now),
+    untaggedCount: countUntaggedInTab(db, tab, now),
     recentActions: readRecentActions(db, UNDO_CHIPS_EXPANDED),
     total: tabs.find((entry) => entry.tab === "all")!.count,
     tabCount,

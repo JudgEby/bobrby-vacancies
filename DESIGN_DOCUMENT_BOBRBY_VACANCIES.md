@@ -460,11 +460,13 @@ while the mark stays one. They answer «what kind of work is this» (доста�
 - Under the tabs, the filter bar lists every tag the open tab uses with the
   number of its vacancies carrying it. A press selects or deselects a tag, the
   selection may hold several, and the switch «все выбранные / любой из них»
-  decides whether a card must carry all of them or any. «Сбросить» clears the
-  selection. Switching tabs clears it too.
-- The selection lives in the address (`?tags=…&tagsMode=…`), so a reload and a
-  return from the detail page keep the filtered list; the search word and the
-  tags narrow the same list together.
+  decides whether a card must carry all of them or any. A third mode «без
+  выбранных» excludes the selected tags. The first chip «без тэгов» with the
+  tab's untagged count is a one-press toggle that shows the vacancies carrying
+  no tag at all. «Сбросить» clears the selection. Switching tabs clears it too.
+- The selection lives in the address (`?tags=…&tagsMode=…`, or `?tagsMode=untagged`
+  alone), so a reload and a return from the detail page keep the filtered list;
+  the search word and the tags narrow the same list together.
 - The dictionary lives in the sidebar's settings: create with a colour, rename,
   recolour, and delete behind a confirmation that names how many vacancies lose
   the tag. A deleted tag is one chip in the undo strip and comes back with its
