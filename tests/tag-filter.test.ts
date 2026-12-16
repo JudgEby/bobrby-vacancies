@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   EMPTY_TAG_FILTER,
   TAG_FILTER_MAX,
+  UNTAGGED_TAG_FILTER,
   isTagFilterActive,
   parseTagFilter,
   tagFilterParams,
@@ -53,6 +54,17 @@ describe("the filter's own rules", () => {
   it("knows when it is active", () => {
     expect(isTagFilterActive(EMPTY_TAG_FILTER)).toBe(false);
     expect(isTagFilterActive({ ids: [1], mode: "all" })).toBe(true);
+  });
+
+  it("reads the untagged mode without any selection", () => {
+    expect(parseTagFilter(undefined, "untagged")).toEqual(UNTAGGED_TAG_FILTER);
+    expect(parseTagFilter("3.7", "untagged")).toEqual(UNTAGGED_TAG_FILTER);
+    expect(tagFilterParams(UNTAGGED_TAG_FILTER).toString()).toBe("tagsMode=untagged");
+    expect(isTagFilterActive(UNTAGGED_TAG_FILTER)).toBe(true);
+  });
+
+  it("leaves the untagged mode for the first tag pressed", () => {
+    expect(withTag(UNTAGGED_TAG_FILTER, 7)).toEqual({ ids: [7], mode: "all" });
   });
 
   it("switches the mode without touching the selection", () => {

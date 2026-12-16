@@ -3,7 +3,7 @@ import type Database from "better-sqlite3";
 
 import type { ContactImage, VacancyCard } from "./types";
 import { matchesQuery } from "./search";
-import { EMPTY_TAG_FILTER, isTagFilterActive, parseTagFilter, type TagFilterState } from "./tag-filter";
+import { EMPTY_TAG_FILTER, UNTAGGED_TAG_FILTER, isTagFilterActive, parseTagFilter, type TagFilterState } from "./tag-filter";
 import { normaliseTagName, sortTags, tagNameKey } from "./tags";
 
 /** One recognised or still-unread contact image of a vacancy. */
@@ -497,6 +497,7 @@ export function resolveTagFilter(
   rawMode: string | string[] | undefined,
 ): TagFilterState {
   const parsed = parseTagFilter(rawTags, rawMode);
+  if (parsed.mode === "untagged") return UNTAGGED_TAG_FILTER;
   if (parsed.ids.length === 0) return EMPTY_TAG_FILTER;
   const known = new Set(
     (db.prepare("SELECT id FROM tags").all() as { id: number }[]).map((row) => row.id),
@@ -598,6 +599,30 @@ export function countTagsInTab(
     )
     .all(...params) as TagSummaryDbRow[];
   return sortTags(rows.map((row) => ({ ...toTagRef(row), count: row.count })));
+}
+
+/**
+ * How many of the open tab's vacancies carry no tag at all: the number on the
+ * «без тэгов» chip. It reads the tab's own predicate and ignores the search
+ * word, like the tag counts beside it.
+ */
+export function countUntaggedInTab(
+  db: Database.Database,
+  tab: VacancyTab,
+  now: Date = new Date(),
+): number {
+  const params: unknown[] = [];
+  if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS count
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE ${TAB_PREDICATE[tab]}
+         AND NOT EXISTS (SELECT 1 FROM vacancy_tags WHERE vacancy_id = v.id)`,
+    )
+    .get(...params) as { count: number };
+  return row.count;
 }
 
 const SUMMARY_COLUMNS = `
@@ -805,6 +830,12 @@ export interface ListWindow {
  */
 function tagClause(filter: TagFilterState): { sql: string; params: unknown[] } | null {
   if (!isTagFilterActive(filter)) return null;
+  if (filter.mode === "untagged") {
+    return {
+      sql: "NOT EXISTS (SELECT 1 FROM vacancy_tags WHERE vacancy_id = v.id)",
+      params: [],
+    };
+  }
   const marks = filter.ids.map(() => "?").join(", ");
   if (filter.mode === "none") {
     return {

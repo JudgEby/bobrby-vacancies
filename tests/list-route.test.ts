@@ -189,4 +189,20 @@ describe("GET /api/list with a tag filter", () => {
     expect((await get("?tags=1&limit=0")).status).toBe(400);
     expect((await get("?tags=1&offset=abc")).status).toBe(400);
   });
+
+  it("pages the untagged rows when the address asks for untagged mode", async () => {
+    const first = db.prepare("SELECT id FROM vacancies WHERE external_id = ?").get("15_1") as {
+      id: number;
+    };
+    const tag = createTag(db, "Склад", "ochre");
+    setVacancyTag(db, first.id, tag.id, true);
+
+    const answer = (await (await get("?tab=all&tagsMode=untagged&offset=0&limit=60")).json()) as {
+      items: { title: string; tags: unknown[] }[];
+      total: number;
+    };
+    expect(answer.total).toBe(1);
+    expect(answer.items.map((row) => row.title)).toEqual(["Вторая"]);
+    expect(answer.items[0].tags).toEqual([]);
+  });
 });

@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type Database from "better-sqlite3";
 
-import { EMPTY_TAG_FILTER } from "../lib/tag-filter";
+import { EMPTY_TAG_FILTER, UNTAGGED_TAG_FILTER } from "../lib/tag-filter";
 import type { TagFilterMode } from "../lib/tag-filter";
 import {
+  countUntaggedInTab,
   countVacancies,
   createTag,
   getVacancy,
   listVacancies,
   resolveTagFilter,
+  setVacancyState,
   setVacancyTag,
   upsertVacancy,
 } from "../lib/repository";
@@ -64,6 +66,27 @@ describe("filtering a tab by tags", () => {
 
   it("keeps only the cards carrying none of the selected tags", () => {
     expect(titles({ ids: [delivery, urgent], mode: "none" })).toEqual(["Уборщик"]);
+  });
+
+  it("keeps only the cards with no tags at all in untagged mode", () => {
+    expect(titles(UNTAGGED_TAG_FILTER)).toEqual(["Уборщик"]);
+    expect(countVacancies(db, "all", NOW, null, UNTAGGED_TAG_FILTER)).toBe(1);
+  });
+
+  it("combines a search word with the untagged mode", () => {
+    expect(titles(UNTAGGED_TAG_FILTER, "уборщик")).toEqual(["Уборщик"]);
+    expect(titles(UNTAGGED_TAG_FILTER, "продавец")).toEqual([]);
+  });
+
+  it("counts the tab's untagged cards inside the tab's own predicate", () => {
+    expect(countUntaggedInTab(db, "all", NOW)).toBe(1);
+    const cleaner = listVacancies(db, "all", NOW).find((row) => row.title === "Уборщик")!;
+    setVacancyState(db, cleaner.id, { status: "favorite" });
+    expect(countUntaggedInTab(db, "unmarked", NOW)).toBe(0);
+    expect(countUntaggedInTab(db, "favorite", NOW)).toBe(1);
+    const old = new Date(NOW.getTime() - 10 * 24 * 60 * 60 * 1000);
+    upsertVacancy(db, makeCard({ externalId: "15_8", title: "Старый без тэга" }), old);
+    expect(countUntaggedInTab(db, "new", NOW)).toBe(1);
   });
 
   it("keeps a card that carries one tag but not the other", () => {
@@ -140,6 +163,11 @@ describe("resolveTagFilter", () => {
       ids: [delivery],
       mode: "none",
     });
+  });
+
+  it("resolves the untagged mode to the same state whatever ids came with it", () => {
+    expect(resolveTagFilter(db, undefined, "untagged")).toEqual(UNTAGGED_TAG_FILTER);
+    expect(resolveTagFilter(db, "999", "untagged")).toEqual(UNTAGGED_TAG_FILTER);
   });
 });
 

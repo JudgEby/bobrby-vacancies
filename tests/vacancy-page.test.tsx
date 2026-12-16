@@ -55,4 +55,10 @@ describe("VacancyPage back link", () => {
   it("ignores a blank search word", async () => {
     expect(await render({ from: "all", q: "   " })).toContain('href="/?tab=all"');
   });
+
+  it("returns to the same untagged filter on the same tab", async () => {
+    expect(await render({ from: "all", tagsMode: "untagged" })).toContain(
+      'href="/?tab=all&amp;tagsMode=untagged"',
+    );
+  });
 });

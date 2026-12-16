@@ -5,6 +5,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }))
 
 import { VacancyCard } from "../app/_components/vacancy-card";
 import type { VacancyContactRow, VacancySummary, VacancyTab } from "../lib/repository";
+import { UNTAGGED_TAG_FILTER } from "../lib/tag-filter";
 
 const NOW = new Date("2026-12-09T16:00:00.000Z");
 
@@ -224,6 +225,13 @@ describe("VacancyCard search link", () => {
       <VacancyCard vacancy={vacancy()} now={NOW} tab="unmarked" query="грузчик" />,
     );
     expect(html).toContain('href="/vacancy/1?q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA"');
+  });
+
+  it("carries the untagged filter into the detail link", () => {
+    const html = renderToStaticMarkup(
+      <VacancyCard vacancy={vacancy()} now={NOW} tab="all" filter={UNTAGGED_TAG_FILTER} />,
+    );
+    expect(html).toContain('href="/vacancy/1?from=all&amp;tagsMode=untagged"');
   });
 });
 

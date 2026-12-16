@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { tabHref, TAB_ORDER } from "../lib/list-page";
-import { EMPTY_TAG_FILTER } from "../lib/tag-filter";
+import { EMPTY_TAG_FILTER, UNTAGGED_TAG_FILTER } from "../lib/tag-filter";
 import {
   depthHref,
   listAddressParams,
@@ -164,5 +164,21 @@ describe("addresses that carry the tag filter", () => {
     expect(tagFilterHref({ tab: "unmarked", query: null, filter: EMPTY_TAG_FILTER }, { ids: [1], mode: "any" })).toBe(
       "/?tags=1&tagsMode=any",
     );
+  });
+
+  it("carries the untagged mode without a tags parameter", () => {
+    const untagged: ListFilters = { tab: "all", query: "грузчик", filter: UNTAGGED_TAG_FILTER };
+    expect(searchHref(untagged)).toBe(
+      "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA&tagsMode=untagged",
+    );
+    expect(depthHref(untagged, 120)).toBe(
+      "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA&tagsMode=untagged&shown=120",
+    );
+    expect(listApiParams(untagged, 0, 60).get("tagsMode")).toBe("untagged");
+    expect(listApiParams(untagged, 0, 60).get("tags")).toBeNull();
+    expect(tagFilterHref(untagged, { ids: [3], mode: "all" })).toBe(
+      "/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA&tags=3",
+    );
+    expect(tabHref("all", "грузчик")).toBe("/?tab=all&q=%D0%B3%D1%80%D1%83%D0%B7%D1%87%D0%B8%D0%BA");
   });
 });

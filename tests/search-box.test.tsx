@@ -8,7 +8,7 @@ vi.mock("next/navigation", () => ({
 
 import { SearchBox } from "../app/_components/search-box";
 import type { VacancyTab } from "../lib/repository";
-import { EMPTY_TAG_FILTER } from "../lib/tag-filter";
+import { EMPTY_TAG_FILTER, UNTAGGED_TAG_FILTER } from "../lib/tag-filter";
 
 function render(
   initialQuery = "",
@@ -56,5 +56,11 @@ describe("SearchBox", () => {
     expect(html).toMatch(/<form[^>]*action="\/"/);
     expect(html).toMatch(/<form[^>]*method="get"/);
     expect(html).toContain('role="search"');
+  });
+
+  it("carries the untagged filter as a hidden field without a tags field", () => {
+    const html = render("", "all", UNTAGGED_TAG_FILTER);
+    expect(html).toMatch(/name="tagsMode"[^>]*value="untagged"/);
+    expect(html).not.toMatch(/name="tags"/);
   });
 });
