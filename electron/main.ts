@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   dialog,
   Menu,
+  screen,
   shell,
   type MenuItemConstructorOptions,
 } from "electron";
@@ -15,6 +16,14 @@ import { pickFreePort } from "./port";
 import { crawlRunning } from "./quit";
 import { startServer, stopServer, waitForServer, type ServerHandle } from "./server";
 import { isSameOrigin } from "./url";
+import {
+  loadWindowState,
+  MIN_HEIGHT,
+  MIN_WIDTH,
+  resolveWindowPlacement,
+  saveWindowState,
+  type Monitor,
+} from "./window-state";
 
 /**
  * The desktop shell: one window, one local server behind it, one crawl child
@@ -27,6 +36,8 @@ let server: ServerHandle | null = null;
 let window: BrowserWindow | null = null;
 let baseUrl = DEV_URL ?? "";
 let quitting = false;
+/** Where the window's last place and size are remembered; set once in `start`. */
+let windowStateFile: string | null = null;
 
 function menuTemplate(): MenuItemConstructorOptions[] {
   return [
@@ -63,12 +74,41 @@ function isWebLink(url: string): boolean {
   return url.startsWith("http://") || url.startsWith("https://");
 }
 
+/** The monitor work areas, primary first, as the placement rules expect. */
+function monitorWorkAreas(): Monitor[] {
+  const primary = screen.getPrimaryDisplay();
+  return [
+    primary,
+    ...screen.getAllDisplays().filter((display) => display.id !== primary.id),
+  ].map((display) => display.workArea);
+}
+
+/** Remembers where the window is right now, so the next start opens it the same. */
+function saveWindowPlace(window_: BrowserWindow): void {
+  if (windowStateFile === null) return;
+  const bounds = window_.getNormalBounds();
+  saveWindowState(windowStateFile, {
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    isMaximized: window_.isMaximized(),
+  });
+}
+
 function createWindow(url: string): void {
+  // A saved place from a monitor that is gone (or a damaged file) falls back to
+  // a centred default window instead of one lost behind the screen edge.
+  const saved = windowStateFile === null ? null : loadWindowState(windowStateFile);
+  const placement = resolveWindowPlacement(saved, monitorWorkAreas());
+
   const window_ = new BrowserWindow({
-    width: 1180,
-    height: 820,
-    minWidth: 900,
-    minHeight: 600,
+    x: placement.x,
+    y: placement.y,
+    width: placement.width,
+    height: placement.height,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     show: false,
     autoHideMenuBar: true,
     backgroundColor: "#ffffff",
@@ -81,7 +121,11 @@ function createWindow(url: string): void {
   });
   window = window_;
 
-  window_.once("ready-to-show", () => window_.show());
+  window_.once("ready-to-show", () => {
+    if (placement.isMaximized) window_.maximize();
+    window_.show();
+  });
+  window_.on("close", () => saveWindowPlace(window_));
   window_.on("closed", () => {
     window = null;
   });
@@ -109,6 +153,8 @@ async function start(): Promise<void> {
       exeDir,
       hasPortableMarker: existsSync(join(exeDir, "portable.marker")),
     });
+    // Beside the database, so a portable folder carries its window place too.
+    windowStateFile = join(dataDir, "window.json");
     const port = await pickFreePort();
 
     baseUrl = `http://127.0.0.1:${port}`;
@@ -128,6 +174,9 @@ async function start(): Promise<void> {
       },
     });
     await waitForServer(port, 30_000, 200, server.stderrTail);
+  } else {
+    // Development has no packaged data folder: Electron's own profile keeps it.
+    windowStateFile = join(app.getPath("userData"), "window.json");
   }
 
   createWindow(baseUrl);
