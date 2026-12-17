@@ -1,13 +1,28 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+const nav = vi.hoisted(() => ({ pathname: "/" }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {} }),
+  usePathname: () => nav.pathname,
+}));
 
 import { Sidebar } from "../app/_components/sidebar";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
+const SUPPORT_URL = "https://judgeby.github.io/info-static/bobrby-vacancies/";
+
+/** The attributes of the anchor that wraps the brand title, or null when it is plain text. */
+function brandLink(html: string): string | null {
+  const match = html.match(/<a[^>]*class="sidebar-title"[^>]*>/);
+  return match === null ? null : match[0];
+}
 
 type Props = Parameters<typeof Sidebar>[0];
+
+beforeEach(() => {
+  nav.pathname = "/";
+});
 
 function render(overrides: Partial<Props> = {}): string {
   return renderToStaticMarkup(
@@ -42,7 +57,6 @@ describe("Sidebar", () => {
   it("always shows the name and the live count", () => {
     const html = render();
 
-    expect(html).toMatch(/<a[^>]*class="sidebar-title"[^>]*href="\/"|<a[^>]*href="\/"[^>]*class="sidebar-title"/);
     expect(html).toContain("Вакансии Бобруйска");
     expect(html).toContain("локальный трекер · 880 вакансий в базе");
   });
@@ -64,7 +78,28 @@ describe("Sidebar", () => {
     expect(settings).toContain("Настройки");
   });
 
+  it("on the home page the brand is plain text, not a link", () => {
+    nav.pathname = "/";
+
+    const html = render();
+
+    expect(brandLink(html)).toBeNull();
+    expect(html).toMatch(/<span[^>]*class="sidebar-title"[^>]*>Вакансии Бобруйска<\/span>/);
+  });
+
+  it("on every other page the brand links home", () => {
+    nav.pathname = "/about";
+
+    const html = render();
+
+    const link = brandLink(html);
+    expect(link).toContain('href="/"');
+    expect(html).toContain('<a class="sidebar-title" href="/">Вакансии Бобруйска</a>');
+  });
+
   it("names the brand link after the title only", () => {
+    nav.pathname = "/vacancy/42";
+
     const html = render();
 
     const brandStart = html.indexOf('class="sidebar-brand"');
@@ -72,6 +107,24 @@ describe("Sidebar", () => {
     const link = html.slice(brandStart, linkEnd);
     expect(link).toContain("Вакансии Бобруйска");
     expect(link).not.toContain("локальный трекер");
+  });
+
+  it("puts the three footer rows in order, with «Настройки» last", () => {
+    const html = render();
+
+    const aboutAt = html.indexOf('>О программе</a>');
+    const supportAt = html.indexOf('>Поблагодарить и связаться</a>');
+    const settingsAt = html.indexOf(">Настройки</button>");
+    expect(aboutAt).toBeGreaterThan(-1);
+    expect(supportAt).toBeGreaterThan(aboutAt);
+    expect(settingsAt).toBeGreaterThan(supportAt);
+
+    expect(html).toMatch(/<a[^>]*href="\/about"[^>]*>О программе<\/a>/);
+    expect(html).toMatch(
+      new RegExp(
+        `<a[^>]*href="${SUPPORT_URL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*target="_blank"[^>]*rel="noreferrer"[^>]*>Поблагодарить и связаться</a>`,
+      ),
+    );
   });
 
   it("points the settings button at the settings view, not a toggle it cannot show", () => {
@@ -95,8 +148,10 @@ describe("Sidebar", () => {
 
     const html = render();
 
-    expect(html).toContain("Версия 9.9.9");
-    expect(html).not.toContain("https://");
+    const start = html.indexOf('class="sidebar-version"');
+    const versionLine = html.slice(start, html.indexOf("</p>", start) + 4);
+    expect(versionLine).toContain("Версия 9.9.9");
+    expect(versionLine).not.toContain("<a");
     delete process.env.NEXT_PUBLIC_APP_VERSION;
   });
 

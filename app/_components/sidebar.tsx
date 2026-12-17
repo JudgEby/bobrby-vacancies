@@ -1,8 +1,10 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { pluralVacancies } from "@/lib/format";
+import { SUPPORT_URL } from "@/lib/links";
 import type { TagSummary } from "@/lib/repository";
 import type { SyncStatus } from "@/lib/sync-control";
 import { appVersion } from "@/lib/version";
@@ -35,6 +37,10 @@ export interface SidebarProps {
  * back to the top of the page.
  */
 export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: SidebarProps) {
+  const pathname = usePathname();
+  // On the list itself the name is already where the link would lead: a link
+  // that changes nothing reads as a broken button, so there it is plain text.
+  const homeIsHere = pathname === "/";
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
@@ -54,9 +60,13 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
   return (
     <aside className="sidebar" aria-label="Вакансии Бобруйска">
       <div className="sidebar-brand">
-        <a className="sidebar-title" href="/">
-          Вакансии Бобруйска
-        </a>
+        {homeIsHere ? (
+          <span className="sidebar-title">Вакансии Бобруйска</span>
+        ) : (
+          <a className="sidebar-title" href="/">
+            Вакансии Бобруйска
+          </a>
+        )}
         <span className="sidebar-sub">
           локальный трекер · {pluralVacancies(total)} в базе
         </span>
@@ -71,15 +81,21 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
           serverNow={serverNow}
         />
         <TagSettings tags={tags} />
-        <button
-          ref={settingsButton}
-          type="button"
-          className="sidebar-settings"
-          aria-controls="sidebar-settings-view"
-          onClick={() => setSettingsOpen(true)}
-        >
-          Настройки
-        </button>
+        <div className="sidebar-footer">
+          <a href="/about">О программе</a>
+          <a href={SUPPORT_URL} target="_blank" rel="noreferrer">
+            Поблагодарить и связаться
+          </a>
+          <button
+            ref={settingsButton}
+            type="button"
+            className="sidebar-settings"
+            aria-controls="sidebar-settings-view"
+            onClick={() => setSettingsOpen(true)}
+          >
+            Настройки
+          </button>
+        </div>
       </div>
 
       <div id="sidebar-settings-view" className="sidebar-view sidebar-settings-view" hidden={!settingsOpen}>
