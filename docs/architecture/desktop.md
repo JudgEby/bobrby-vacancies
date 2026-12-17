@@ -1,7 +1,8 @@
 # Desktop application
 
-Covers: `electron/` (`main.ts`, `server.ts`, `port.ts`, `data-dir.ts`,
-`quit.ts`), `scripts/desktop/` (the build and dev launchers),
+Covers: `electron/` (`main.ts`, `server.ts`, `splash.ts`, `port.ts`,
+`data-dir.ts`, `quit.ts`), `scripts/desktop/` (the build, dev, prune and OCR
+smoke scripts),
 `electron-builder.yml`, `electron-builder.portable.yml`, the `output:
 "standalone"` and `NEXT_PUBLIC_APP_VERSION` entries in `next.config.ts`, the
 first-run branch in `app/page.tsx`, the version line in
@@ -27,7 +28,7 @@ and test the result.
 
 ```
 Bobrby Vacancies.exe (Electron main)
-├─ window: BrowserWindow → http://127.0.0.1:<free port>
+├─ window: BrowserWindow → splash data URL, then http://127.0.0.1:<free port>
 ├─ Next standalone server (`resources/next/server.js`)
 │    started as Electron running in its Node role (ELECTRON_RUN_AS_NODE)
 └─ crawl child (`resources/sync/sync.cjs`), only while a crawl runs
@@ -35,6 +36,12 @@ Bobrby Vacancies.exe (Electron main)
 
 - One instance: `app.requestSingleInstanceLock()`; a second launch focuses the
   first window.
+- The window is created before the server starts and loads the built-in splash
+  page (`splashHtml()` in `electron/splash.ts`) as a self-contained `data:`
+  URL, so it appears at once. When `waitForServer` resolves, the same window
+  loads the app URL. A retry after a failed start reloads the splash into the
+  existing window instead of opening a second one; development
+  (`BOBRBY_DEV_URL`) loads the dev server directly, with no splash.
 - The port comes from `pickFreePort()` (bind to port 0, close the probe). The
   server is started with `HOSTNAME=127.0.0.1`, so nothing is exposed to the
   network.
@@ -129,6 +136,26 @@ database in the user's data folder on first launch.
 `build/` is git-ignored. `asar` is off: native modules, the Tesseract worker
 and the language data stay ordinary files, which removes a class of
 "works in dev, breaks when packaged" bugs.
+
+Before packing, `pruneDeps` in `scripts/desktop/prune.mjs` trims the staged
+dependency trees (`next/deps`, `next/.next/node_modules` and `sync/deps`): it
+removes the unused `@tesseract.js-data/eng/4.0.0` model, the wasm fallback
+`@img/sharp-wasm32`, `better-sqlite3`'s `deps/`, `src/`, `binding.gyp` (and the
+same for Next's traced hashed `better-sqlite3-<hash>` copy) plus every prebuild
+except `${platform}-${arch}.node`, and in `tesseract.js-core` every file except
+the three LSTM cores (`.js` and `.wasm` each) and package metadata.
+`missingRequired` fails the build before packing if a needed file is gone, and
+both electron-builder configs set `electronLanguages: [ru, en]`, which keeps
+only `ru.pak`, `en-US.pak` and `en-GB.pak`.
+
+After packaging, `build.mjs` checks `release/win-unpacked` (locales, the pruned
+files are absent, the traced SQLite copy keeps only the target prebuild) and
+runs the OCR smoke test: `scripts/desktop/smoke-ocr.ts` bundled as
+`build/desktop/smoke-ocr.cjs`, executed by `Bobrby Vacancies.exe` with
+`ELECTRON_RUN_AS_NODE=1` and `NODE_PATH` pointing at the packaged `next/deps`
+and `sync/deps`. It opens an in-memory SQLite database, parses HTML with
+cheerio and recognises `tests/fixtures/ocr-samples/phone-01.png` as
+`+375296319585`.
 
 The icon is rendered from `app/icon.svg` with sharp at build time. The version
 comes from `package.json` and reaches the UI through
