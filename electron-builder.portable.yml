@@ -5,6 +5,10 @@ directories:
   buildResources: build/desktop
 asar: false
 npmRebuild: false
+# Only the interface languages the app uses; Electron ships 55 locales.
+electronLanguages:
+  - ru
+  - en
 files:
   - build/desktop/main.cjs
   - package.json

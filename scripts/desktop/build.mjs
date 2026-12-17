@@ -1,10 +1,12 @@
-import { execSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { execSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 import sharp from "sharp";
+
+import { missingRequired, pruneDeps } from "./prune.mjs";
 
 /**
  * `npm run desktop:build`: a Next.js standalone server, the crawl bundle with
@@ -23,8 +25,76 @@ const syncDir = join(out, "sync");
 
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
+/** The electron-builder configs build Windows x64 only for now. */
+const target = { platform: "win32", arch: "x64" };
+
 function run(command, cwd = root) {
   execSync(command, { cwd, stdio: "inherit" });
+}
+
+/** Total bytes of a file or of every file under a directory. */
+function sizeBytes(path) {
+  if (!existsSync(path)) return 0;
+  const info = statSync(path);
+  if (!info.isDirectory()) return info.size;
+  let total = 0;
+  for (const entry of readdirSync(path)) total += sizeBytes(join(path, entry));
+  return total;
+}
+
+function toMb(bytes) {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** A pruned tree that lost a needed file must fail the build, not a launch. */
+function assertRequired(depsDir, kind) {
+  const missing = missingRequired(depsDir, kind, target);
+  if (missing.length > 0) {
+    throw new Error(`packaged ${kind} deps are missing: ${missing.join(", ")}`);
+  }
+}
+
+/** What the unpacked package must look like after pruning and localization. */
+function checkUnpacked(unpacked) {
+  const locales = readdirSync(join(unpacked, "locales")).filter((name) => name.endsWith(".pak"));
+  if (!locales.includes("ru.pak") || !locales.includes("en-US.pak")) {
+    throw new Error(`the packaged locales lost ru or en-US: ${locales.join(", ")}`);
+  }
+  const extra = locales.filter((name) => name !== "ru.pak" && !name.startsWith("en-"));
+  if (extra.length > 0) {
+    throw new Error(`the packaged locales still hold other languages: ${extra.join(", ")}`);
+  }
+
+  const mustBeGone = [
+    "resources/sync/deps/@tesseract.js-data/eng/4.0.0",
+    "resources/sync/deps/@img/sharp-wasm32",
+    "resources/next/deps/@img/sharp-wasm32",
+    "resources/sync/deps/tesseract.js-core/tesseract-core.wasm",
+    "resources/sync/deps/better-sqlite3/prebuilds/linux-x64.node",
+  ];
+  for (const relativePath of mustBeGone) {
+    if (existsSync(join(unpacked, ...relativePath.split("/")))) {
+      throw new Error(`the package still contains ${relativePath}`);
+    }
+  }
+
+  // Next traces better-sqlite3 into `.next/node_modules/better-sqlite3-<hash>`
+  // as well; that copy is pruned too and must keep only the target prebuild.
+  const tracedRoot = join(unpacked, "resources", "next", ".next", "node_modules");
+  const keepPrebuild = `${target.platform}-${target.arch}.node`;
+  if (existsSync(tracedRoot)) {
+    for (const entry of readdirSync(tracedRoot)) {
+      if (!entry.startsWith("better-sqlite3-")) continue;
+      const prebuilds = join(tracedRoot, entry, "prebuilds");
+      if (!existsSync(join(prebuilds, keepPrebuild))) {
+        throw new Error(`the traced ${entry} lost its ${keepPrebuild} prebuild`);
+      }
+      const others = readdirSync(prebuilds).filter((name) => name !== keepPrebuild);
+      if (others.length > 0) {
+        throw new Error(`the traced ${entry} still has other prebuilds: ${others.join(", ")}`);
+      }
+    }
+  }
 }
 
 /** The version actually installed here, so a release build pins what was tested. */
@@ -89,6 +159,12 @@ if (leaked.length > 0) {
   throw new Error(`the packaged tree contains database files: ${leaked.join(", ")}`);
 }
 
+const removedNext = [
+  ...pruneDeps(join(staged, "deps"), target),
+  ...pruneDeps(join(staged, ".next", "node_modules"), target),
+];
+console.log(`desktop: pruned ${removedNext.length} entries from next deps`);
+
 console.log("desktop: installing the crawl dependencies");
 mkdirSync(syncDir, { recursive: true });
 writeFileSync(
@@ -115,6 +191,9 @@ run("npm install --omit=dev --no-audit --no-fund", syncDir);
 // the crawl's tree is renamed: Node finds it through NODE_PATH, which the main
 // process sets for the server and the crawl inherits.
 renameSync(join(syncDir, "node_modules"), join(syncDir, "deps"));
+
+const removedSync = pruneDeps(join(syncDir, "deps"), target);
+console.log(`desktop: pruned ${removedSync.length} entries from sync deps`);
 
 console.log("desktop: bundling the crawl");
 await build({
@@ -153,6 +232,28 @@ await build({
   logLevel: "info",
 });
 
+console.log("desktop: bundling the OCR smoke test");
+await build({
+  entryPoints: [join(root, "scripts", "desktop", "smoke-ocr.ts")],
+  outfile: join(out, "smoke-ocr.cjs"),
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node22",
+  external: ["better-sqlite3", "sharp", "tesseract.js", "cheerio", "@tesseract.js-data/eng"],
+  define: { "import.meta.url": "__bobrbyBundleUrl" },
+  banner: {
+    js: 'const __bobrbyBundleUrl = require("node:url").pathToFileURL(__filename).href;',
+  },
+  logLevel: "info",
+});
+if (readFileSync(join(out, "smoke-ocr.cjs"), "utf8").includes("import_meta")) {
+  throw new Error("smoke-ocr.cjs still contains import.meta; a CommonJS bundle cannot run it");
+}
+
+assertRequired(join(staged, "deps"), "next");
+assertRequired(join(syncDir, "deps"), "sync");
+
 console.log("desktop: rendering the icon");
 await sharp(join(root, "app", "icon.svg")).resize(256, 256).png().toFile(join(out, "icon.png"));
 
@@ -165,4 +266,41 @@ run("npx electron-builder --config electron-builder.yml --win --x64");
 console.log("desktop: electron-builder: portable zip");
 run("npx electron-builder --config electron-builder.portable.yml --win --x64");
 
+console.log("desktop: verifying the packaged app");
+const unpacked = join(out, "release", "win-unpacked");
+checkUnpacked(unpacked);
+
+const expectedPhone = "+375296319585";
+const smoke = spawnSync(
+  join(unpacked, "Bobrby Vacancies.exe"),
+  [
+    join(out, "smoke-ocr.cjs"),
+    join(root, "tests", "fixtures", "ocr-samples", "phone-01.png"),
+    expectedPhone,
+  ],
+  {
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: "1",
+      NODE_PATH: [
+        join(unpacked, "resources", "next", "deps"),
+        join(unpacked, "resources", "sync", "deps"),
+      ].join(delimiter),
+    },
+    encoding: "utf8",
+    timeout: 120_000,
+  },
+);
+const smokeOut = `${smoke.stdout ?? ""}${smoke.stderr ?? ""}`.trim();
+if (smoke.status !== 0 || !smokeOut.includes(`smoke: ok ${expectedPhone}`)) {
+  throw new Error(`the packaged OCR smoke test failed (status ${smoke.status}): ${smokeOut}`);
+}
+console.log(`desktop: ${smokeOut.split(/\r?\n/).filter(Boolean).pop()}`);
+
+const installer = join(out, "release", `Bobrby-Vacancies-Setup-${pkg.version}.exe`);
+const zip = join(out, "release", `Bobrby-Vacancies-${pkg.version}-win-x64.zip`);
+console.log(
+  `desktop: sizes — installer ${toMb(sizeBytes(installer))}, ` +
+    `portable zip ${toMb(sizeBytes(zip))}, unpacked ${toMb(sizeBytes(unpacked))}`,
+);
 console.log(`desktop: done — see ${join(out, "release")}`);

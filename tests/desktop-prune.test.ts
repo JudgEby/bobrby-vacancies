@@ -157,6 +157,23 @@ describe("pruneDeps", () => {
     }
   });
 
+  it("prunes the hashed better-sqlite3 copy Next traces into .next/node_modules", () => {
+    touch(
+      dir,
+      "better-sqlite3-90e2652d1716b047/package.json",
+      "better-sqlite3-90e2652d1716b047/lib/index.js",
+      "better-sqlite3-90e2652d1716b047/prebuilds/win32-x64.node",
+      "better-sqlite3-90e2652d1716b047/prebuilds/linux-x64.node",
+    );
+
+    pruneDeps(dir, { platform: "win32", arch: "x64" });
+
+    const traced = join(dir, "better-sqlite3-90e2652d1716b047");
+    expect(existsSync(join(traced, "prebuilds/win32-x64.node"))).toBe(true);
+    expect(existsSync(join(traced, "prebuilds/linux-x64.node"))).toBe(false);
+    expect(existsSync(join(traced, "lib/index.js"))).toBe(true);
+  });
+
   it("ignores a tree that has no such packages", () => {
     const empty = join(dir, "empty");
     mkdirSync(empty);

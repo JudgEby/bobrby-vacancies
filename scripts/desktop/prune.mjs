@@ -54,16 +54,24 @@ export function pruneDeps(depsDir, target = {}) {
   removeIfExists(depsDir, "@tesseract.js-data/eng/4.0.0", removed);
   removeIfExists(depsDir, "@img/sharp-wasm32", removed);
 
-  removeIfExists(depsDir, "better-sqlite3/deps", removed);
-  removeIfExists(depsDir, "better-sqlite3/src", removed);
-  removeIfExists(depsDir, "better-sqlite3/binding.gyp", removed);
-
-  const prebuilds = join(depsDir, "better-sqlite3", "prebuilds");
-  if (existsSync(prebuilds)) {
-    const keep = `${platform}-${arch}.node`;
-    for (const entry of readdirSync(prebuilds)) {
-      if (entry !== keep) {
-        removeIfExists(depsDir, `better-sqlite3/prebuilds/${entry}`, removed);
+  // Next traces the native module into `.next/node_modules` under a hashed
+  // folder name (`better-sqlite3-<hash>`); both copies carry every platform.
+  const packageDirs = existsSync(depsDir)
+    ? readdirSync(depsDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && /^better-sqlite3(-[0-9a-f]+)?$/.test(entry.name))
+        .map((entry) => entry.name)
+    : [];
+  for (const packageDir of packageDirs) {
+    removeIfExists(depsDir, `${packageDir}/deps`, removed);
+    removeIfExists(depsDir, `${packageDir}/src`, removed);
+    removeIfExists(depsDir, `${packageDir}/binding.gyp`, removed);
+    const prebuilds = join(depsDir, packageDir, "prebuilds");
+    if (existsSync(prebuilds)) {
+      const keep = `${platform}-${arch}.node`;
+      for (const entry of readdirSync(prebuilds)) {
+        if (entry !== keep) {
+          removeIfExists(depsDir, `${packageDir}/prebuilds/${entry}`, removed);
+        }
       }
     }
   }
