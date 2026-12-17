@@ -238,6 +238,16 @@ describe("missingRequired", () => {
     ]);
   });
 
+  it("refuses to check a sync tree without a target", () => {
+    buildSyncTree(dir);
+    const missingWithoutTarget = missingRequired as unknown as (
+      depsDir: string,
+      kind: "sync",
+    ) => string[];
+
+    expect(() => missingWithoutTarget(dir, "sync")).toThrow(/target/);
+  });
+
   it("checks only the core files in a next tree", () => {
     buildNextTree(dir);
     pruneDeps(dir, { platform: "win32", arch: "x64" });

@@ -71,6 +71,18 @@ export function stderrLogPath(dataDir: string = resolveDataDir()): string {
   return join(dataDir, "sync.stderr.log");
 }
 
+/** Compares two path entries the way this platform's filesystem does. */
+function samePathEntry(a: string, b: string): boolean {
+  const clean = (value: string): string => value.replace(/[\\/]+$/, "");
+  if (process.platform === "win32") {
+    return (
+      clean(a).replace(/\//g, "\\").toLowerCase() ===
+      clean(b).replace(/\//g, "\\").toLowerCase()
+    );
+  }
+  return clean(a) === clean(b);
+}
+
 /** Everything needed to start the crawl, decided without starting it. */
 export interface SyncSpawn {
   command: string;
@@ -100,7 +112,7 @@ export function buildSyncSpawn(
     const ownDeps = join(dirname(bundled), "deps");
     const inherited = (env.NODE_PATH ?? "")
       .split(delimiter)
-      .filter((entry) => entry !== "" && entry !== ownDeps);
+      .filter((entry) => entry !== "" && !samePathEntry(entry, ownDeps));
     return {
       command: process.execPath,
       args: [bundled],

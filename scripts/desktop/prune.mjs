@@ -100,10 +100,15 @@ export function pruneDeps(depsDir, target = {}) {
  *
  * @param {string} depsDir
  * @param {"next" | "sync"} kind
- * @param {{ platform?: string; arch?: string }} [target]
+ * @param {{ platform: string; arch: string }} target required: the packaging
+ *   target is known where the build calls this, and defaulting to the machine
+ *   running the check would validate another platform's sharp package.
  * @returns {string[]}
  */
-export function missingRequired(depsDir, kind, target = {}) {
+export function missingRequired(depsDir, kind, target) {
+  if (target === undefined || target === null) {
+    throw new Error("missingRequired: target ({ platform, arch }) is required");
+  }
   const platform = target.platform ?? process.platform;
   const arch = target.arch ?? process.arch;
 

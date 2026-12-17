@@ -43,6 +43,21 @@ describe("buildSyncSpawn", () => {
     expect(spawn.env.NODE_PATH).toBe([syncDeps, nextDeps].join(delimiter));
   });
 
+  it("drops a differently spelled copy of the crawl's own dependency folder", () => {
+    const bundle = join("/app", "resources", "sync", "sync.cjs");
+    const syncDeps = join("/app", "resources", "sync", "deps");
+    const nextDeps = join("/app", "resources", "next", "deps");
+    const variant =
+      process.platform === "win32" ? `${syncDeps.toUpperCase()}\\` : `${syncDeps}/`;
+
+    const spawn = buildSyncSpawn(
+      { BOBRBY_SYNC_ENTRY: bundle, NODE_PATH: [variant, nextDeps].join(delimiter) },
+      "/app",
+    );
+
+    expect(spawn.env.NODE_PATH).toBe([syncDeps, nextDeps].join(delimiter));
+  });
+
   it("sets NODE_PATH to the crawl's own dependency folder when none is inherited", () => {
     const bundle = join("/app", "resources", "sync", "sync.cjs");
     const syncDeps = join("/app", "resources", "sync", "deps");
