@@ -5,6 +5,7 @@ import {
   parseVersion,
   preflightErrors,
   releaseSteps,
+  run,
 } from "../scripts/release.mjs";
 
 describe("parseVersion", () => {
@@ -32,22 +33,53 @@ describe("checkNextVersion", () => {
 
   it("rejects a lower or invalid version", () => {
     expect(() => checkNextVersion("0.2.0", "0.1.9")).toThrow(/lower/);
+    expect(() => checkNextVersion("1.2.3", "0.2.3")).toThrow(/lower/);
     expect(() => checkNextVersion("0.1.0", "1.0.0")).toThrow(/0\.X\.Y/);
     expect(() => checkNextVersion("0.1.0", "garbage")).toThrow(/major\.minor\.patch/);
   });
 });
 
 describe("preflightErrors", () => {
+  const ok = {
+    branch: "develop",
+    dirty: [],
+    mainIsAncestor: true,
+    originMainIsAncestor: true,
+    mainCheckedOutElsewhere: false,
+    tagConflict: false,
+  };
+
   it("passes a clean develop whose main is an ancestor", () => {
-    expect(preflightErrors({ branch: "develop", dirty: [], mainIsAncestor: true })).toEqual([]);
+    expect(preflightErrors(ok)).toEqual([]);
   });
 
   it("names every problem before any change", () => {
-    const errors = preflightErrors({ branch: "main", dirty: [" M package.json"], mainIsAncestor: false });
-    expect(errors).toHaveLength(3);
+    const errors = preflightErrors({
+      ...ok,
+      branch: "main",
+      dirty: [" M package.json"],
+      mainIsAncestor: false,
+      originMainIsAncestor: false,
+      mainCheckedOutElsewhere: true,
+      tagConflict: true,
+    });
+    expect(errors).toHaveLength(6);
     expect(errors[0]).toMatch(/develop/);
     expect(errors[1]).toMatch(/clean/);
     expect(errors[2]).toMatch(/main/);
+    expect(errors[3]).toMatch(/origin\/main/);
+    expect(errors[4]).toMatch(/worktree/);
+    expect(errors[5]).toMatch(/tag/);
+  });
+});
+
+describe("run", () => {
+  it("starts npm on this platform", () => {
+    expect(run("npm", ["--version"], process.cwd(), false)).toBe(true);
+  });
+
+  it("starts git on this platform", () => {
+    expect(run("git", ["--version"], process.cwd(), false)).toBe(true);
   });
 });
 

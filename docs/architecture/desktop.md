@@ -196,21 +196,25 @@ middle number, fixes raise the last; the first release is `0.1.0`, moving the
 existing version from `package.json` into the first tag without a separate
 bump commit.
 
-`scripts/release.mjs` checks the branch is `develop`, the tree is clean and
-`main` is an ancestor of `develop` (so moving `main` never drops a release);
-`parseVersion`, `checkNextVersion`, `preflightErrors` and `releaseSteps` are
-covered by `tests/release.test.ts`. It then runs `npm test` and
-`npm run typecheck`, and for a new version writes it into `package.json` (and
-`package-lock.json` when present) and commits `chore: release <version>` on
-`develop`. Next it moves `main` to that commit, tags `v<version>`, runs
-`npm run desktop:build` on this PC, and creates a GitHub Release
+`scripts/release.mjs` fetches `origin` and checks the branch is `develop`, the
+tree is clean, `main` and `origin/main` are ancestors of `develop` (so moving
+and pushing `main` never drops a release), `main` is not checked out in another
+worktree, and any existing tag for this version points at `HEAD` (a retry after
+a failed build resumes instead of failing on the tag); `parseVersion`,
+`checkNextVersion`, `preflightErrors`, `releaseSteps` and `run` are covered by
+`tests/release.test.ts`. It then runs `npm test` and `npm run typecheck`, and
+for a new version writes it into `package.json` (and `package-lock.json` when
+present) and commits `chore: release <version>` on `develop`. Next it moves
+`main` to that commit, tags `v<version>`, runs `npm run desktop:build` on this
+PC, checks both artifacts exist, and creates a GitHub Release
 `Bobrby Vacancies <version>` with the release notes and the installer and
 portable zip from `build/desktop/release`. Only after the release is created
 does it push `develop`, `main` and the tag to `origin`. Any failure before
 publishing prints the step it stopped at and leaves the remote untouched (any
-local version commit, `main` move and tag stay local); a failed push after publishing prints the manual `git push origin develop main
-v<version>` command. macOS and Linux builds and GitHub Actions are out of
-scope; the build runs only on the owner's Windows PC.
+local version commit, `main` move and tag stay local); a failed push after
+publishing prints the manual `git push origin develop main v<version>`
+command. macOS and Linux builds and GitHub Actions are out of scope; the build
+runs only on the owner's Windows PC.
 
 ## Updating
 

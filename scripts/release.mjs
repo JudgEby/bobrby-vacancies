@@ -26,15 +26,24 @@ export function checkNextVersion(current, requested) {
   if (next.major !== 0) {
     throw new Error(`the version scheme is 0.X.Y; requested ${requested}`);
   }
-  if (next.minor === cur.minor && next.patch === cur.patch) return "same";
-  if (next.minor < cur.minor || (next.minor === cur.minor && next.patch < cur.patch)) {
+  if (next.major === cur.major && next.minor === cur.minor && next.patch === cur.patch) {
+    return "same";
+  }
+  if (next.major < cur.major || next.minor < cur.minor || (next.minor === cur.minor && next.patch < cur.patch)) {
     throw new Error(`requested version ${requested} is lower than current ${current}`);
   }
   return "bump";
 }
 
 /** Everything that would make a release start from the wrong place. */
-export function preflightErrors({ branch, dirty, mainIsAncestor }) {
+export function preflightErrors({
+  branch,
+  dirty,
+  mainIsAncestor,
+  originMainIsAncestor,
+  mainCheckedOutElsewhere,
+  tagConflict,
+}) {
   const errors = [];
   if (branch !== "develop") errors.push(`current branch is ${branch}, expected develop`);
   if (dirty.length > 0) {
@@ -42,6 +51,15 @@ export function preflightErrors({ branch, dirty, mainIsAncestor }) {
   }
   if (!mainIsAncestor) {
     errors.push("main is not an ancestor of develop; refusing to move main");
+  }
+  if (!originMainIsAncestor) {
+    errors.push("origin/main is not an ancestor of develop; refusing to push main");
+  }
+  if (mainCheckedOutElsewhere) {
+    errors.push("main is checked out in another worktree; refusing to move main");
+  }
+  if (tagConflict) {
+    errors.push("the release tag already exists at another commit");
   }
   return errors;
 }
@@ -89,9 +107,17 @@ function git(root, ...args) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8" });
 }
 
-function run(command, args, root) {
-  const executable = process.platform === "win32" && command === "npm" ? "npm.cmd" : command;
-  const result = spawnSync(executable, args, { cwd: root, stdio: "inherit" });
+export function run(command, args, root, showOutput = true) {
+  // Node refuses to start .cmd/.bat without a shell since the CVE-2024-27980
+  // fix, and npm on Windows is npm.cmd. Only npm uses the shell; its arguments
+  // are plain script names or action names with no spaces.
+  const useShell = process.platform === "win32" && command === "npm";
+  const result = spawnSync(command, args, {
+    cwd: root,
+    stdio: showOutput ? "inherit" : "pipe",
+    shell: useShell,
+  });
+  if (result.error) console.error(`release: ${command} could not start: ${result.error.message}`);
   return result.status === 0;
 }
 
@@ -127,17 +153,40 @@ function main() {
     .map((line) => line.trim())
     .filter(Boolean);
   const branch = git(root, "rev-parse", "--abbrev-ref", "HEAD").trim();
-  let mainIsAncestor = true;
-  try {
-    git(root, "merge-base", "--is-ancestor", "main", "HEAD");
-  } catch {
-    mainIsAncestor = false;
+  if (!run("git", ["fetch", "origin"], root)) {
+    fail("could not fetch origin; check the network connection");
   }
-  const errors = preflightErrors({ branch, dirty, mainIsAncestor });
+  const isAncestor = (ref) => {
+    try {
+      git(root, "merge-base", "--is-ancestor", ref, "HEAD");
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const head = git(root, "rev-parse", "HEAD").trim();
+  const mainCheckedOutElsewhere = git(root, "worktree", "list", "--porcelain")
+    .split(/\r?\n/)
+    .some((line) => line.startsWith("branch refs/heads/main"));
+  const tagName = `v${version}`;
+  let tagAtHead = false;
+  let tagConflict = false;
+  if (git(root, "tag", "--list", tagName).trim() !== "") {
+    const tagCommit = git(root, "rev-parse", `${tagName}^{commit}`).trim();
+    tagAtHead = tagCommit === head;
+    tagConflict = !tagAtHead;
+  }
+  const errors = preflightErrors({
+    branch,
+    dirty,
+    mainIsAncestor: isAncestor("main"),
+    originMainIsAncestor: isAncestor("origin/main"),
+    mainCheckedOutElsewhere,
+    tagConflict,
+  });
   if (errors.length > 0) fail(errors.join("; "));
-  if (kind === "bump" && git(root, "tag", "--list", `v${version}`).trim() !== "") {
-    fail(`tag v${version} already exists`);
-  }
+  const mainAtHead = git(root, "rev-parse", "main").trim() === head;
+  const releaseExists = run("gh", ["release", "view", tagName], root, false);
 
   const steps = releaseSteps({ version, kind, notesPath, root });
   for (const step of steps) {
@@ -152,9 +201,32 @@ function main() {
         writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
       }
     }
+    if (step.name === "rewind-main" && mainAtHead) {
+      console.log("release: rewind-main — main already points at HEAD");
+      continue;
+    }
+    if (step.name === "tag" && tagAtHead) {
+      console.log(`release: tag — ${tagName} already points at HEAD`);
+      continue;
+    }
+    if (step.name === "gh-release" && releaseExists) {
+      console.log(`release: gh-release — ${tagName} is already published`);
+      continue;
+    }
     console.log(`release: ${step.name} — ${step.command} ${step.args.join(" ")}`);
     if (!run(step.command, step.args, root)) {
-      fail(`stopped at ${step.name}; nothing was pushed${kind === "bump" ? " and main may already point at the local release commit" : ""}`);
+      fail(`stopped at ${step.name}; nothing was pushed, but local main or the ${tagName} tag may already point at the release commit`);
+    }
+    if (step.name === "build") {
+      const releaseDir = join(root, "build", "desktop", "release");
+      const built = [
+        join(releaseDir, `Bobrby-Vacancies-Setup-${version}.exe`),
+        join(releaseDir, `Bobrby-Vacancies-${version}-win-x64.zip`),
+      ];
+      const missing = built.filter((file) => !existsSync(file));
+      if (missing.length > 0) {
+        fail(`stopped at build; missing artifacts: ${missing.join(", ")}`);
+      }
     }
   }
 
