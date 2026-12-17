@@ -2,13 +2,13 @@
 
 Covers: `electron/` (`main.ts`, `server.ts`, `splash.ts`, `port.ts`,
 `data-dir.ts`, `quit.ts`), `scripts/desktop/` (the build, dev, prune and OCR
-smoke scripts),
+smoke scripts), `scripts/release.mjs`,
 `electron-builder.yml`, `electron-builder.portable.yml`, the `output:
 "standalone"` and `NEXT_PUBLIC_APP_VERSION` entries in `next.config.ts`, the
 first-run branch in `app/page.tsx`, the version line in
 `app/_components/sidebar.tsx`.
 Read when: changing the window, the startup sequence, where user data lives,
-the installer, the portable build, or the crawl's packaging.
+the installer, the portable build, the release command, or the crawl's packaging.
 Design: `docs/superpowers/specs/2026-12-11-electron-desktop-design.md`
 (working file, not committed).
 
@@ -184,6 +184,33 @@ There is no code-signing certificate. Windows SmartScreen shows «Windows
 protected your PC»; the user presses «Подробнее» → «Выполнить в любом случае».
 The Russian one-pager for the people who receive the program is
 `docs/desktop/install-ru.md`.
+
+## Releases
+
+Development lands on `develop`, which is pushed to GitHub after every finished
+task; `main` carries only releases. A release starts on the owner's request: the
+agent proposes the next `0.X.Y` version and the Russian release notes, and after
+the owner confirms both runs `npm run release -- <version> --notes <file>`
+(`scripts/release.mjs`). The version scheme is `0.X.Y`: new features raise the
+middle number, fixes raise the last; the first release is `0.1.0`, moving the
+existing version from `package.json` into the first tag without a separate
+bump commit.
+
+`scripts/release.mjs` checks the branch is `develop`, the tree is clean and
+`main` is an ancestor of `develop` (so moving `main` never drops a release);
+`parseVersion`, `checkNextVersion`, `preflightErrors` and `releaseSteps` are
+covered by `tests/release.test.ts`. It then runs `npm test` and
+`npm run typecheck`, and for a new version writes it into `package.json` (and
+`package-lock.json` when present) and commits `chore: release <version>` on
+`develop`. Next it moves `main` to that commit, tags `v<version>`, runs
+`npm run desktop:build` on this PC, and creates a GitHub Release
+`Bobrby Vacancies <version>` with the release notes and the installer and
+portable zip from `build/desktop/release`. Only after the release is created
+does it push `develop`, `main` and the tag to `origin`. Any failure before
+publishing prints the step it stopped at and leaves the remote untouched (any
+local version commit, `main` move and tag stay local); a failed push after publishing prints the manual `git push origin develop main
+v<version>` command. macOS and Linux builds and GitHub Actions are out of
+scope; the build runs only on the owner's Windows PC.
 
 ## Updating
 

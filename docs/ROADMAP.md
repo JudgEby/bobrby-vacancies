@@ -12,7 +12,8 @@ The order in which this project gets built. One phase per session.
    to the owner and waits for approval;
 4. executes it with the `executing-plans` skill, test first;
 5. runs the phase's **Done when** checks, ticks the box here, updates
-   `docs/architecture/` where the code changed, and commits to `main`;
+   `docs/architecture/` where the code changed, and commits and pushes to
+   `develop`;
 6. stops. The next phase starts in a new session, never in the same one.
 
 A phase that turns out bigger than one session is split in its detailed plan;

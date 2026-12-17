@@ -17,13 +17,14 @@ Owner decisions (2026-12-09):
 - **No ticket board.** Work starts from the owner's request, not from a tracker.
 - **The build order is `docs/ROADMAP.md`.** Take the first unchecked phase, plan
   it, get approval, execute, tick it; the next phase is a new session.
-- **No pull requests.** Changes are committed to `main` directly.
-- Commit locally as you work; **push only after the owner's explicit yes** for
-  that push. Never force-push.
+- **No pull requests.** Commit straight to `develop`; `main` takes only
+  releases. Push `develop` after each task (tests, typecheck, review green);
+  never force-push.
+- **Releases** only on request: propose `0.X.Y` version and Russian notes
+  (`desktop.md` §Releases). Never bump the version while working.
 - Commit messages in English, Conventional Commits
-  (`feat:`, `fix:`, `docs:`, `chore:`); tickets do not exist, so no ticket keys.
-- Describe a change to the owner in Russian, plainly; code, comments and
-  documentation stay English.
+  (`feat:`, `fix:`, `docs:`, `chore:`); no ticket keys.
+- Replies in Russian; code, comments, docs in English.
 
 ## Commands
 
@@ -51,7 +52,7 @@ touches `data/app.db`.
 |---|---|
 | `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `about/page.tsx` (the guide), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, tags, bulk-bar, undo, sync, …), `globals.css`, `api/` (list, state, tags, undo, sync, settings) |
 | `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `tags.ts`, `tag-filter.ts`, `tag-commands.ts`, `tag-client.ts`, `tag-menu-placement.ts`, `links.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
-| `scripts/` | `sync.ts`, the body of `npm run sync`; `desktop/` — the desktop build and dev launchers |
+| `scripts/` | `sync.ts` (`npm run sync`), `release.mjs`; `desktop/` — build and dev launchers |
 | `electron/` | the desktop shell: `main.ts` (window, quit, menu), `window-state.ts` (saved place), `server.ts` (Next server), `port.ts`, `data-dir.ts`, `quit.ts`; packaging: `electron-builder.yml`, `electron-builder.portable.yml` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
@@ -73,7 +74,7 @@ one at that step.
 | a multi-step task is agreed | `writing-plans`, then `executing-plans` | the plan is a working file under `docs/superpowers/plans/`, git-ignored |
 | code is written or fixed | `test-driven-development` | a failing test first, once a test runner exists |
 | before saying "done" | `verification-before-completion` | run the commands from the Read Map row of the touched area |
-| review before finishing | `requesting-code-review` | findings only; no PRs and no branches — changes land on `main` |
+| review before finishing | `requesting-code-review` | findings only; no PRs — changes land on `develop` |
 
 Design specs and plans are working files in `docs/superpowers/`, never
 committed; they are not project documentation.
