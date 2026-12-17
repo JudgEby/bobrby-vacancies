@@ -1,5 +1,5 @@
 import { execSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -135,7 +135,7 @@ function cleanDir(dir) {
     const full = join(dir, entry.name);
     if (entry.isDirectory() && readdirSync(full).length === 0) {
       try {
-        rmSync(full, { recursive: false, force: true });
+        rmdirSync(full);
       } catch (error) {
         if (error.code === "EBUSY" || error.code === "EPERM") {
           console.warn(`desktop: keeping empty locked folder ${full}`);
