@@ -16,6 +16,7 @@ import { pickFreePort } from "./port";
 import { crawlRunning } from "./quit";
 import { startServer, stopServer, waitForServer, type ServerHandle } from "./server";
 import { splashUrl } from "./splash";
+import { startupAborted } from "./startup";
 import { isSameOrigin } from "./url";
 import {
   loadWindowState,
@@ -181,6 +182,9 @@ async function start(): Promise<void> {
   else loadInWindow(splashUrl());
 
   const port = await pickFreePort();
+  // The user may have closed the splash while the port was being picked:
+  // starting a server now would leave an invisible child behind the quit.
+  if (startupAborted(quitting, liveWindow() !== null)) return;
 
   baseUrl = `http://127.0.0.1:${port}`;
   server = startServer({
@@ -252,11 +256,20 @@ async function confirmQuit(): Promise<void> {
   app.quit();
 }
 
+/** Stops the local server if one is running, and forgets its handle. */
+async function stopServerIfRunning(): Promise<void> {
+  if (server === null) return;
+  await stopServer(server);
+  server = null;
+}
+
 async function startupFailed(error: unknown): Promise<void> {
   // The user closed the splash (or the app is already quitting): there is no
   // window to hang a dialog on, and the failed start must not keep the app alive.
-  if (quitting || liveWindow() === null) {
+  // Stop the server here as well: the quit path's own stop may be racing us.
+  if (startupAborted(quitting, liveWindow() !== null)) {
     quitting = true;
+    await stopServerIfRunning();
     app.quit();
     return;
   }
@@ -279,10 +292,7 @@ async function startupFailed(error: unknown): Promise<void> {
   }
   // A retry must not leave the previous failed server running: it would keep
   // its port and its database handle for the rest of the session.
-  if (server !== null) {
-    await stopServer(server);
-    server = null;
-  }
+  await stopServerIfRunning();
   try {
     await start();
   } catch (retryError) {

@@ -143,7 +143,8 @@ removes the unused `@tesseract.js-data/eng/4.0.0` model, the wasm fallback
 `@img/sharp-wasm32`, `better-sqlite3`'s `deps/`, `src/`, `binding.gyp` (and the
 same for Next's traced hashed `better-sqlite3-<hash>` copy) plus every prebuild
 except `${platform}-${arch}.node`, and in `tesseract.js-core` every file except
-the three LSTM cores (`.js` and `.wasm` each) and package metadata.
+the three LSTM cores (`.js` and `.wasm` each), its `index.js` entry point and
+package metadata.
 `missingRequired` fails the build before packing if a needed file is gone, and
 both electron-builder configs set `electronLanguages: [ru, en]`, which keeps
 only `ru.pak`, `en-US.pak` and `en-GB.pak`.

@@ -12,6 +12,10 @@ import { join } from "node:path";
  * `missingRequired` before the package is built.
  */
 
+// Verified against tesseract.js-core 7.0.0 (pinned through tesseract.js 7).
+// When either is upgraded, re-check that file names did not change or new
+// core variants did not appear: an added variant would be pruned silently and
+// fail on a CPU whose SIMD path the build machine never exercised.
 const LSTM_CORES = [
   "tesseract-core-lstm.js",
   "tesseract-core-lstm.wasm",
