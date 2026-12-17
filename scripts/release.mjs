@@ -1,12 +1,15 @@
-import { join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * Helpers and CLI for releasing a version.
  *
- * The release command lifts the version in `package.json`, commits it on
- * `develop`, moves `main` to that commit, tags `v<version>`, builds the desktop
- * installer and portable zip, and publishes a GitHub Release. Nothing is
- * pushed when a step before publishing fails.
+ * `npm run release -- <version> --notes <file>` lifts the version in
+ * `package.json`, commits it on `develop`, moves `main` to that commit, tags
+ * `v<version>`, builds the desktop installer and portable zip, and publishes a
+ * GitHub Release. Nothing is pushed when a step before publishing fails.
  */
 
 export function parseVersion(text) {
@@ -28,6 +31,19 @@ export function checkNextVersion(current, requested) {
     throw new Error(`requested version ${requested} is lower than current ${current}`);
   }
   return "bump";
+}
+
+/** Everything that would make a release start from the wrong place. */
+export function preflightErrors({ branch, dirty, mainIsAncestor }) {
+  const errors = [];
+  if (branch !== "develop") errors.push(`current branch is ${branch}, expected develop`);
+  if (dirty.length > 0) {
+    errors.push(`the working tree is not clean: ${dirty.join(", ")}`);
+  }
+  if (!mainIsAncestor) {
+    errors.push("main is not an ancestor of develop; refusing to move main");
+  }
+  return errors;
 }
 
 export function releaseSteps({ version, kind, notesPath, root }) {
@@ -67,4 +83,87 @@ export function releaseSteps({ version, kind, notesPath, root }) {
     },
   );
   return steps;
+}
+
+function git(root, ...args) {
+  return execFileSync("git", args, { cwd: root, encoding: "utf8" });
+}
+
+function run(command, args, root) {
+  const executable = process.platform === "win32" && command === "npm" ? "npm.cmd" : command;
+  const result = spawnSync(executable, args, { cwd: root, stdio: "inherit" });
+  return result.status === 0;
+}
+
+function fail(message) {
+  console.error(`release: ${message}`);
+  process.exit(1);
+}
+
+function main() {
+  const argv = process.argv.slice(2);
+  const version = argv.find((arg, index) => !arg.startsWith("--") && argv[index - 1] !== "--notes");
+  const notesIndex = argv.indexOf("--notes");
+  const notesArg = notesIndex >= 0 ? argv[notesIndex + 1] : undefined;
+  if (!version || !notesArg) {
+    fail("usage: npm run release -- <version> --notes <file>");
+  }
+
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const notesPath = resolve(notesArg);
+  if (!existsSync(notesPath)) fail(`notes file not found: ${notesPath}`);
+
+  const pkgPath = join(root, "package.json");
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+  let kind;
+  try {
+    kind = checkNextVersion(pkg.version, version);
+  } catch (error) {
+    fail(error.message);
+  }
+
+  const dirty = git(root, "status", "--porcelain")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const branch = git(root, "rev-parse", "--abbrev-ref", "HEAD").trim();
+  let mainIsAncestor = true;
+  try {
+    git(root, "merge-base", "--is-ancestor", "main", "HEAD");
+  } catch {
+    mainIsAncestor = false;
+  }
+  const errors = preflightErrors({ branch, dirty, mainIsAncestor });
+  if (errors.length > 0) fail(errors.join("; "));
+  if (kind === "bump" && git(root, "tag", "--list", `v${version}`).trim() !== "") {
+    fail(`tag v${version} already exists`);
+  }
+
+  const steps = releaseSteps({ version, kind, notesPath, root });
+  for (const step of steps) {
+    if (step.name === "bump") {
+      pkg.version = version;
+      writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+      const lockPath = join(root, "package-lock.json");
+      if (existsSync(lockPath)) {
+        const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+        lock.version = version;
+        if (lock.packages && lock.packages[""]) lock.packages[""].version = version;
+        writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+      }
+    }
+    console.log(`release: ${step.name} — ${step.command} ${step.args.join(" ")}`);
+    if (!run(step.command, step.args, root)) {
+      fail(`stopped at ${step.name}; nothing was pushed${kind === "bump" ? " and main may already point at the local release commit" : ""}`);
+    }
+  }
+
+  if (!run("git", ["push", "origin", "develop", "main", `v${version}`], root)) {
+    fail(`release v${version} is published on GitHub, but the push failed; run: git push origin develop main v${version}`);
+  }
+  console.log(`release: v${version} published`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
 }

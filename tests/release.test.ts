@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkNextVersion,
   parseVersion,
+  preflightErrors,
   releaseSteps,
 } from "../scripts/release.mjs";
 
@@ -33,6 +34,20 @@ describe("checkNextVersion", () => {
     expect(() => checkNextVersion("0.2.0", "0.1.9")).toThrow(/lower/);
     expect(() => checkNextVersion("0.1.0", "1.0.0")).toThrow(/0\.X\.Y/);
     expect(() => checkNextVersion("0.1.0", "garbage")).toThrow(/major\.minor\.patch/);
+  });
+});
+
+describe("preflightErrors", () => {
+  it("passes a clean develop whose main is an ancestor", () => {
+    expect(preflightErrors({ branch: "develop", dirty: [], mainIsAncestor: true })).toEqual([]);
+  });
+
+  it("names every problem before any change", () => {
+    const errors = preflightErrors({ branch: "main", dirty: [" M package.json"], mainIsAncestor: false });
+    expect(errors).toHaveLength(3);
+    expect(errors[0]).toMatch(/develop/);
+    expect(errors[1]).toMatch(/clean/);
+    expect(errors[2]).toMatch(/main/);
   });
 });
 

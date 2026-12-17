@@ -11,7 +11,8 @@
     "test": "vitest run",
     "sync": "tsx scripts/sync.ts",
     "desktop:dev": "node scripts/desktop/dev.mjs",
-    "desktop:build": "node scripts/desktop/build.mjs"
+    "desktop:build": "node scripts/desktop/build.mjs",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
