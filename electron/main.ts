@@ -15,6 +15,7 @@ import { startupDetail } from "./diagnostics";
 import { pickFreePort } from "./port";
 import { crawlRunning } from "./quit";
 import { startServer, stopServer, waitForServer, type ServerHandle } from "./server";
+import { splashUrl } from "./splash";
 import { isSameOrigin } from "./url";
 import {
   loadWindowState,
@@ -96,7 +97,7 @@ function saveWindowPlace(window_: BrowserWindow): void {
   });
 }
 
-function createWindow(url: string): void {
+function createWindow(initialUrl: string): void {
   // A saved place from a monitor that is gone (or a damaged file) falls back to
   // a centred default window instead of one lost behind the screen edge.
   const saved = windowStateFile === null ? null : loadWindowState(windowStateFile);
@@ -111,7 +112,7 @@ function createWindow(url: string): void {
     minHeight: MIN_HEIGHT,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: "#ffffff",
+    backgroundColor: "#fbf8f2",
     title: "Вакансии Бобруйска",
     webPreferences: {
       nodeIntegration: false,
@@ -142,44 +143,63 @@ function createWindow(url: string): void {
     if (isWebLink(target)) void shell.openExternal(target);
   });
 
-  void window_.loadURL(url);
+  void window_.loadURL(initialUrl);
+}
+
+function liveWindow(): BrowserWindow | null {
+  return window !== null && !window.isDestroyed() ? window : null;
+}
+
+/** Loads a URL into the window when it still exists; the user may have closed it. */
+function loadInWindow(url: string): void {
+  const win = liveWindow();
+  if (win === null) return;
+  void win.loadURL(url);
 }
 
 async function start(): Promise<void> {
-  if (DEV_URL === undefined || DEV_URL === "") {
-    const exeDir = dirname(app.getPath("exe"));
-    const dataDir = resolveAppDataDir({
-      appData: app.getPath("appData"),
-      exeDir,
-      hasPortableMarker: existsSync(join(exeDir, "portable.marker")),
-    });
-    // Beside the database, so a portable folder carries its window place too.
-    windowStateFile = join(dataDir, "window.json");
-    const port = await pickFreePort();
-
-    baseUrl = `http://127.0.0.1:${port}`;
-    server = startServer({
-      appDir: join(process.resourcesPath, "next"),
-      dataDir,
-      port,
-      syncEntry: join(process.resourcesPath, "sync", "sync.cjs"),
-      // The packager's app filter strips every `node_modules` path, including
-      // extraResources, so both dependency trees are named `deps` and found
-      // through NODE_PATH. The server passes this environment on to the crawl.
-      env: {
-        NODE_PATH: [
-          join(process.resourcesPath, "next", "deps"),
-          join(process.resourcesPath, "sync", "deps"),
-        ].join(delimiter),
-      },
-    });
-    await waitForServer(port, 30_000, 200, server.stderrTail);
-  } else {
+  if (DEV_URL !== undefined && DEV_URL !== "") {
     // Development has no packaged data folder: Electron's own profile keeps it.
     windowStateFile = join(app.getPath("userData"), "window.json");
+    createWindow(DEV_URL);
+    return;
   }
 
-  createWindow(baseUrl);
+  const exeDir = dirname(app.getPath("exe"));
+  const dataDir = resolveAppDataDir({
+    appData: app.getPath("appData"),
+    exeDir,
+    hasPortableMarker: existsSync(join(exeDir, "portable.marker")),
+  });
+  // Beside the database, so a portable folder carries its window place too.
+  windowStateFile = join(dataDir, "window.json");
+
+  // The window appears before the server starts so the user sees the splash at
+  // once; the same window swaps to the app when the server answers. A retry
+  // after a failed start reloads the splash instead of opening a second window.
+  if (liveWindow() === null) createWindow(splashUrl());
+  else loadInWindow(splashUrl());
+
+  const port = await pickFreePort();
+
+  baseUrl = `http://127.0.0.1:${port}`;
+  server = startServer({
+    appDir: join(process.resourcesPath, "next"),
+    dataDir,
+    port,
+    syncEntry: join(process.resourcesPath, "sync", "sync.cjs"),
+    // The packager's app filter strips every `node_modules` path, including
+    // extraResources, so both dependency trees are named `deps` and found
+    // through NODE_PATH. The server passes this environment on to the crawl.
+    env: {
+      NODE_PATH: [
+        join(process.resourcesPath, "next", "deps"),
+        join(process.resourcesPath, "sync", "deps"),
+      ].join(delimiter),
+    },
+  });
+  await waitForServer(port, 30_000, 200, server.stderrTail);
+  loadInWindow(baseUrl);
 }
 
 /** Brings the window back, recreating it when the user closed it. */
@@ -233,6 +253,14 @@ async function confirmQuit(): Promise<void> {
 }
 
 async function startupFailed(error: unknown): Promise<void> {
+  // The user closed the splash (or the app is already quitting): there is no
+  // window to hang a dialog on, and the failed start must not keep the app alive.
+  if (quitting || liveWindow() === null) {
+    quitting = true;
+    app.quit();
+    return;
+  }
+
   const message = error instanceof Error ? error.message : String(error);
   const answer = await dialog.showMessageBox({
     type: "error",
