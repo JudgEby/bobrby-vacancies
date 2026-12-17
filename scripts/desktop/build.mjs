@@ -123,8 +123,28 @@ function findDatabaseFiles(dir) {
 }
 
 console.log("desktop: cleaning");
-rmSync(out, { recursive: true, force: true });
-mkdirSync(out, { recursive: true });
+// Empty `build/desktop` instead of removing the folder itself: antivirus or a
+// shell may briefly hold `release/` (EBUSY on rmdir). Clearing its contents is
+// enough — electron-builder writes into the existing folder.
+function cleanDir(dir) {
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { recursive: true });
+    return;
+  }
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    try {
+      rmSync(full, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (error) {
+      if (error.code === "EBUSY" && entry.isDirectory() && readdirSync(full).length === 0) {
+        console.warn(`desktop: keeping empty locked folder ${full}`);
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+cleanDir(out);
 
 console.log("desktop: next build");
 run("npm run build");
