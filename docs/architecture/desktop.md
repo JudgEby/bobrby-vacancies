@@ -216,8 +216,19 @@ publishing prints the manual `git push origin develop main v<version>`
 command. macOS and Linux builds and GitHub Actions are out of scope; the build
 runs only on the owner's Windows PC.
 
+Release notes are written in Russian and always end with two practical
+sections: **Установка** (installer and portable archive, SmartScreen warning)
+and **Как обновлять программу** matching `docs/desktop/install-ru.md`
+(§Обновление программы): close the program and either run the new installer
+over the old version (data stays in `%APPDATA%\BobrbyVacancies`) or extract the
+new portable zip over the same folder keeping `data` beside the program. The
+same instructions go into `docs/desktop/install-ru.md` when the update process
+changes.
+
 ## Updating
 
-There is no in-app updater and no download link: a new version is a new file
-from the owner. Installing over the old version keeps the database, because it
-lives outside the program folder.
+There is no in-app updater or version check: a new version is a new release
+file from the owner, installed or unpacked as described in `install-ru.md`
+(§Обновление программы). Installing over the old version keeps the database,
+because it lives outside the program folder; the portable copy keeps its
+`data` folder inside the program folder.

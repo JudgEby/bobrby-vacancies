@@ -20,8 +20,9 @@ Owner decisions (2026-12-09):
 - **No pull requests.** Commit straight to `develop`; `main` takes only
   releases. Push `develop` after each task (tests, typecheck, review); never
   force-push.
-- **Releases** only on request: propose SemVer version and Russian notes
-  (`desktop.md` §Releases). Never bump version while working.
+- **Releases** only on request: propose version and notes with
+  install/update steps (`desktop.md` §Releases). Never bump version while
+  working.
 - Commit messages in English, Conventional Commits
   (`feat:`, `fix:`, `docs:`, `chore:`); no ticket keys.
 - Replies in Russian; code, comments, docs in English.
