@@ -86,6 +86,8 @@ export function releaseSteps({ version, kind, notesPath, root }) {
     { name: "rewind-main", command: "git", args: ["branch", "-f", "main", "HEAD"] },
     { name: "tag", command: "git", args: ["tag", `v${version}`] },
     { name: "build", command: "npm", args: ["run", "desktop:build"] },
+    // `gh release create` refuses a tag that exists only locally.
+    { name: "push-tag", command: "git", args: ["push", "origin", `v${version}`] },
     {
       name: "gh-release",
       command: "gh",

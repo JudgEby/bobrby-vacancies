@@ -206,10 +206,10 @@ a failed build resumes instead of failing on the tag); `parseVersion`,
 for a new version writes it into `package.json` (and `package-lock.json` when
 present) and commits `chore: release <version>` on `develop`. Next it moves
 `main` to that commit, tags `v<version>`, runs `npm run desktop:build` on this
-PC, checks both artifacts exist, and creates a GitHub Release
-`Bobrby Vacancies <version>` with the release notes and the installer and
-portable zip from `build/desktop/release`. Only after the release is created
-does it push `develop`, `main` and the tag to `origin`. Any failure before
+PC, checks both artifacts exist, pushes the tag `v<version>`, and creates a
+GitHub Release `Bobrby Vacancies <version>` with the release notes and the
+installer and portable zip from `build/desktop/release`. Only after the release
+is created does it push `develop` and `main` to `origin`. Any failure before
 publishing prints the step it stopped at and leaves the remote untouched (any
 local version commit, `main` move and tag stay local); a failed push after
 publishing prints the manual `git push origin develop main v<version>`

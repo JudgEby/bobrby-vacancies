@@ -98,6 +98,7 @@ describe("releaseSteps", () => {
       "rewind-main",
       "tag",
       "build",
+      "push-tag",
       "gh-release",
     ]);
 
@@ -124,6 +125,10 @@ describe("releaseSteps", () => {
     expect(steps.find((step) => step.name === "build")).toMatchObject({
       command: "npm",
       args: ["run", "desktop:build"],
+    });
+    expect(steps.find((step) => step.name === "push-tag")).toMatchObject({
+      command: "git",
+      args: ["push", "origin", "v0.2.0"],
     });
     expect(steps.find((step) => step.name === "gh-release")).toMatchObject({
       command: "gh",
