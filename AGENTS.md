@@ -18,10 +18,10 @@ Owner decisions (2026-12-09):
 - **The build order is `docs/ROADMAP.md`.** Take the first unchecked phase, plan
   it, get approval, execute, tick it; the next phase is a new session.
 - **No pull requests.** Commit straight to `develop`; `main` takes only
-  releases. Push `develop` after each task (tests, typecheck, review green);
-  never force-push.
-- **Releases** only on request: propose `0.X.Y` version and Russian notes
-  (`desktop.md` §Releases). Never bump the version while working.
+  releases. Push `develop` after each task (tests, typecheck, review); never
+  force-push.
+- **Releases** only on request: propose SemVer version and Russian notes
+  (`desktop.md` §Releases). Never bump version while working.
 - Commit messages in English, Conventional Commits
   (`feat:`, `fix:`, `docs:`, `chore:`); no ticket keys.
 - Replies in Russian; code, comments, docs in English.

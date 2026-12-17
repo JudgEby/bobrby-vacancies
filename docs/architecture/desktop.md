@@ -189,12 +189,12 @@ The Russian one-pager for the people who receive the program is
 
 Development lands on `develop`, which is pushed to GitHub after every finished
 task; `main` carries only releases. A release starts on the owner's request: the
-agent proposes the next `0.X.Y` version and the Russian release notes, and after
-the owner confirms both runs `npm run release -- <version> --notes <file>`
-(`scripts/release.mjs`). The version scheme is `0.X.Y`: new features raise the
-middle number, fixes raise the last; the first release is `0.1.0`, moving the
-existing version from `package.json` into the first tag without a separate
-bump commit.
+agent proposes the next SemVer version (`major.minor.patch`: new features bump
+minor, fixes bump patch, a ready milestone may jump to `1.0.0`) and the Russian
+release notes, and after the owner confirms both runs
+`npm run release -- <version> --notes <file>` (`scripts/release.mjs`). A first
+release may keep the version already in `package.json` without a separate bump
+commit.
 
 `scripts/release.mjs` fetches `origin` and checks the branch is `develop`, the
 tree is clean, `main` and `origin/main` are ancestors of `develop` (so moving

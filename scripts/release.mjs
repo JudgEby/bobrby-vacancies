@@ -23,13 +23,15 @@ export function checkNextVersion(current, requested) {
   if (!cur) throw new Error(`current version is not major.minor.patch: ${current}`);
   const next = parseVersion(requested);
   if (!next) throw new Error(`requested version is not major.minor.patch: ${requested}`);
-  if (next.major !== 0) {
-    throw new Error(`the version scheme is 0.X.Y; requested ${requested}`);
-  }
   if (next.major === cur.major && next.minor === cur.minor && next.patch === cur.patch) {
     return "same";
   }
-  if (next.major < cur.major || next.minor < cur.minor || (next.minor === cur.minor && next.patch < cur.patch)) {
+  const lower =
+    next.major < cur.major ||
+    (next.major === cur.major &&
+      (next.minor < cur.minor ||
+        (next.minor === cur.minor && next.patch < cur.patch)));
+  if (lower) {
     throw new Error(`requested version ${requested} is lower than current ${current}`);
   }
   return "bump";

@@ -22,9 +22,10 @@ describe("parseVersion", () => {
 });
 
 describe("checkNextVersion", () => {
-  it("accepts a higher 0.X.Y version", () => {
+  it("accepts a higher version, including a major bump", () => {
     expect(checkNextVersion("0.1.0", "0.2.0")).toBe("bump");
     expect(checkNextVersion("0.1.0", "0.1.1")).toBe("bump");
+    expect(checkNextVersion("0.1.0", "1.0.0")).toBe("bump");
   });
 
   it("accepts the same version as the first release", () => {
@@ -34,7 +35,6 @@ describe("checkNextVersion", () => {
   it("rejects a lower or invalid version", () => {
     expect(() => checkNextVersion("0.2.0", "0.1.9")).toThrow(/lower/);
     expect(() => checkNextVersion("1.2.3", "0.2.3")).toThrow(/lower/);
-    expect(() => checkNextVersion("0.1.0", "1.0.0")).toThrow(/0\.X\.Y/);
     expect(() => checkNextVersion("0.1.0", "garbage")).toThrow(/major\.minor\.patch/);
   });
 });
