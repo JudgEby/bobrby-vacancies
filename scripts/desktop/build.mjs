@@ -1,5 +1,6 @@
 import { execSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -69,7 +70,7 @@ function checkUnpacked(unpacked) {
     "resources/sync/deps/@tesseract.js-data/eng/4.0.0",
     "resources/sync/deps/@img/sharp-wasm32",
     "resources/next/deps/@img/sharp-wasm32",
-    "resources/sync/deps/tesseract.js-core/tesseract-core.wasm",
+    "resources/sync/deps/tesseract.js-core/tesseract-core-lstm.wasm",
     "resources/sync/deps/better-sqlite3/prebuilds/linux-x64.node",
   ];
   for (const relativePath of mustBeGone) {
@@ -233,9 +234,13 @@ await build({
 });
 
 console.log("desktop: bundling the OCR smoke test");
+// Staged outside the repository: a script under `build/` would resolve sharp
+// from the project's own node_modules instead of the packaged tree, and so
+// could pass while the shipped crawl cannot load its native module.
+const smokeDir = mkdtempSync(join(tmpdir(), "bobrby-smoke-"));
 await build({
   entryPoints: [join(root, "scripts", "desktop", "smoke-ocr.ts")],
-  outfile: join(out, "smoke-ocr.cjs"),
+  outfile: join(smokeDir, "smoke-ocr.cjs"),
   bundle: true,
   platform: "node",
   format: "cjs",
@@ -247,7 +252,7 @@ await build({
   },
   logLevel: "info",
 });
-if (readFileSync(join(out, "smoke-ocr.cjs"), "utf8").includes("import_meta")) {
+if (readFileSync(join(smokeDir, "smoke-ocr.cjs"), "utf8").includes("import_meta")) {
   throw new Error("smoke-ocr.cjs still contains import.meta; a CommonJS bundle cannot run it");
 }
 
@@ -271,26 +276,34 @@ const unpacked = join(out, "release", "win-unpacked");
 checkUnpacked(unpacked);
 
 const expectedPhone = "+375296319585";
-const smoke = spawnSync(
-  join(unpacked, "Bobrby Vacancies.exe"),
-  [
-    join(out, "smoke-ocr.cjs"),
-    join(root, "tests", "fixtures", "ocr-samples", "phone-01.png"),
-    expectedPhone,
-  ],
-  {
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: "1",
-      NODE_PATH: [
-        join(unpacked, "resources", "next", "deps"),
-        join(unpacked, "resources", "sync", "deps"),
-      ].join(delimiter),
+let smoke;
+try {
+  smoke = spawnSync(
+    join(unpacked, "Bobrby Vacancies.exe"),
+    [
+      join(smokeDir, "smoke-ocr.cjs"),
+      join(root, "tests", "fixtures", "ocr-samples", "phone-01.png"),
+      expectedPhone,
+    ],
+    {
+      cwd: smokeDir,
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: "1",
+        // Same order `buildSyncSpawn()` gives the real crawl: its own tree
+        // first, then the server's traced tree.
+        NODE_PATH: [
+          join(unpacked, "resources", "sync", "deps"),
+          join(unpacked, "resources", "next", "deps"),
+        ].join(delimiter),
+      },
+      encoding: "utf8",
+      timeout: 120_000,
     },
-    encoding: "utf8",
-    timeout: 120_000,
-  },
-);
+  );
+} finally {
+  rmSync(smokeDir, { recursive: true, force: true });
+}
 const smokeOut = `${smoke.stdout ?? ""}${smoke.stderr ?? ""}`.trim();
 if (smoke.status !== 0 || !smokeOut.includes(`smoke: ok ${expectedPhone}`)) {
   throw new Error(`the packaged OCR smoke test failed (status ${smoke.status}): ${smokeOut}`);

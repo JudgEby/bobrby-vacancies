@@ -43,6 +43,9 @@ function buildSyncTree(dir: string): void {
     "@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz",
     "@img/sharp-wasm32/package.json",
     "@img/sharp-win32-x64/package.json",
+    "@img/sharp-win32-x64/lib/sharp-win32-x64-0.35.6.node",
+    "@img/sharp-win32-x64/lib/libvips-42.dll",
+    "@img/sharp-win32-x64/lib/libvips-cpp-8.18.8.dll",
     "sharp/package.json",
     "better-sqlite3/package.json",
     "better-sqlite3/LICENSE",
@@ -122,7 +125,7 @@ describe("pruneDeps", () => {
     }
   });
 
-  it("keeps only the LSTM tesseract cores and drops browser bundles", () => {
+  it("keeps only the non-LSTM tesseract cores the node worker asks for and drops browser bundles", () => {
     buildSyncTree(dir);
     pruneDeps(dir, { platform: "win32", arch: "x64" });
 
@@ -132,22 +135,24 @@ describe("pruneDeps", () => {
       "index.js",
       "LICENSE",
       "README.md",
-      "tesseract-core-lstm.js",
-      "tesseract-core-lstm.wasm",
-      "tesseract-core-simd-lstm.js",
-      "tesseract-core-simd-lstm.wasm",
-      "tesseract-core-relaxedsimd-lstm.js",
-      "tesseract-core-relaxedsimd-lstm.wasm",
-    ]) {
-      expect(existsSync(join(core, kept))).toBe(true);
-    }
-    for (const gone of [
+      // tesseract.js 7.0.0's node worker passes a boolean where getCore
+      // compares OEM numbers, so it always requires these three.
       "tesseract-core.js",
       "tesseract-core.wasm",
       "tesseract-core-simd.js",
       "tesseract-core-simd.wasm",
       "tesseract-core-relaxedsimd.js",
       "tesseract-core-relaxedsimd.wasm",
+    ]) {
+      expect(existsSync(join(core, kept))).toBe(true);
+    }
+    for (const gone of [
+      "tesseract-core-lstm.js",
+      "tesseract-core-lstm.wasm",
+      "tesseract-core-simd-lstm.js",
+      "tesseract-core-simd-lstm.wasm",
+      "tesseract-core-relaxedsimd-lstm.js",
+      "tesseract-core-relaxedsimd-lstm.wasm",
       "tesseract-core.wasm.js",
       "tesseract-core-lstm.wasm.js",
       "tesseract-core-simd-lstm.wasm.js",
@@ -205,10 +210,31 @@ describe("missingRequired", () => {
   it("names a missing tesseract core file in a sync tree", () => {
     buildSyncTree(dir);
     pruneDeps(dir, { platform: "win32", arch: "x64" });
-    rmSync(join(dir, "tesseract.js-core/tesseract-core-lstm.wasm"));
+    rmSync(join(dir, "tesseract.js-core/tesseract-core-relaxedsimd.wasm"));
 
     expect(missingRequired(dir, "sync", { platform: "win32", arch: "x64" })).toEqual([
-      "tesseract.js-core/tesseract-core-lstm.wasm",
+      "tesseract.js-core/tesseract-core-relaxedsimd.wasm",
+    ]);
+  });
+
+  it("names a sync tree whose sharp lost its native libraries", () => {
+    buildSyncTree(dir);
+    pruneDeps(dir, { platform: "win32", arch: "x64" });
+    rmSync(join(dir, "@img/sharp-win32-x64/lib/libvips-42.dll"));
+    rmSync(join(dir, "@img/sharp-win32-x64/lib/libvips-cpp-8.18.8.dll"));
+
+    expect(missingRequired(dir, "sync", { platform: "win32", arch: "x64" })).toEqual([
+      "@img/sharp-win32-x64/lib/libvips*.dll",
+    ]);
+  });
+
+  it("names a sync tree whose sharp lost its native module", () => {
+    buildSyncTree(dir);
+    pruneDeps(dir, { platform: "win32", arch: "x64" });
+    rmSync(join(dir, "@img/sharp-win32-x64/lib/sharp-win32-x64-0.35.6.node"));
+
+    expect(missingRequired(dir, "sync", { platform: "win32", arch: "x64" })).toEqual([
+      "@img/sharp-win32-x64/lib/sharp-win32-x64-*.node",
     ]);
   });
 

@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { spawn, type SpawnOptions } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 import { resolveDataDir } from "./db";
 import { isAutoSyncEnabled } from "./settings";
@@ -85,6 +85,11 @@ export interface SyncSpawn {
  * no `tsx` and no sources: the build writes a bundle and passes its path in
  * `BOBRBY_SYNC_ENTRY`. `ELECTRON_RUN_AS_NODE` makes `electron.exe` behave as a
  * plain Node process, so the bundle runs on the Node inside the app.
+ *
+ * The bundled crawl gets its own `deps` folder first in `NODE_PATH`. The
+ * server's traced `sharp` comes earlier in the inherited path but Next copied
+ * only its `.node`, without the libvips libraries beside it, so importing
+ * sharp from there kills the child before it can write its run row.
  */
 export function buildSyncSpawn(
   env: Partial<NodeJS.ProcessEnv> = process.env,
@@ -92,10 +97,18 @@ export function buildSyncSpawn(
 ): SyncSpawn {
   const bundled = env.BOBRBY_SYNC_ENTRY;
   if (bundled !== undefined && bundled !== "") {
+    const ownDeps = join(dirname(bundled), "deps");
+    const inherited = (env.NODE_PATH ?? "")
+      .split(delimiter)
+      .filter((entry) => entry !== "" && entry !== ownDeps);
     return {
       command: process.execPath,
       args: [bundled],
-      env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
+      env: {
+        ...env,
+        ELECTRON_RUN_AS_NODE: "1",
+        NODE_PATH: [ownDeps, ...inherited].join(delimiter),
+      },
       cwd,
     };
   }

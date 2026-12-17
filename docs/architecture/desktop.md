@@ -103,6 +103,15 @@ which the Electron main process puts into the server environment
 (`next/deps` for the server itself, `sync/deps` for the crawl); the crawl child
 inherits it.
 
+The crawl needs its own tree to come first: `buildSyncSpawn()` prepends the
+`deps` folder beside the bundle (`resources/sync/deps`) to the inherited
+`NODE_PATH`. Next's traced sharp holds only `sharp-win32-x64-*.node` without
+the libvips libraries beside it, so with `next/deps` first the child died on
+its first `require("sharp")` with `ERR_DLOPEN_FAILED` before it could write
+its run row, and the panel only said «Сбор не запустился: процесс завершился,
+не сообщив о себе». The inherited entries follow the crawl's own folder, with
+duplicates dropped.
+
 The separate tree is deliberate: the Next server trace never has to know about
 Tesseract workers, the language model or sharp's per-platform binaries, and the
 crawl keeps its own `require.resolve` layout for `@tesseract.js-data/eng`
@@ -143,19 +152,26 @@ removes the unused `@tesseract.js-data/eng/4.0.0` model, the wasm fallback
 `@img/sharp-wasm32`, `better-sqlite3`'s `deps/`, `src/`, `binding.gyp` (and the
 same for Next's traced hashed `better-sqlite3-<hash>` copy) plus every prebuild
 except `${platform}-${arch}.node`, and in `tesseract.js-core` every file except
-the three LSTM cores (`.js` and `.wasm` each), its `index.js` entry point and
-package metadata.
-`missingRequired` fails the build before packing if a needed file is gone, and
-both electron-builder configs set `electronLanguages: [ru, en]`, which keeps
-only `ru.pak`, `en-US.pak` and `en-GB.pak`.
+the three non-LSTM cores (`.js` and `.wasm` each), its `index.js` entry point
+and package metadata. Those three are the ones tesseract.js 7.0.0's node
+worker loads: it passes a boolean where `getCore` compares numeric OEM
+constants, so the comparison never matches and the LSTM cores are never asked
+for (see the comment in `prune.mjs` before upgrading either package).
+`missingRequired` fails the build before packing if a needed file is gone —
+including the `.node` binary and the `libvips` library under the crawl's
+`@img/sharp-<platform>-<arch>/lib` — and both electron-builder configs set
+`electronLanguages: [ru, en]`, which keeps only `ru.pak`, `en-US.pak` and
+`en-GB.pak`.
 
 After packaging, `build.mjs` checks `release/win-unpacked` (locales, the pruned
 files are absent, the traced SQLite copy keeps only the target prebuild) and
 runs the OCR smoke test: `scripts/desktop/smoke-ocr.ts` bundled as
-`build/desktop/smoke-ocr.cjs`, executed by `Bobrby Vacancies.exe` with
-`ELECTRON_RUN_AS_NODE=1` and `NODE_PATH` pointing at the packaged `next/deps`
-and `sync/deps`. It opens an in-memory SQLite database, parses HTML with
-cheerio and recognises `tests/fixtures/ocr-samples/phone-01.png` as
+`smoke-ocr.cjs` into a temporary folder outside the repository (so its imports
+cannot fall back to the project's `node_modules`), executed by
+`Bobrby Vacancies.exe` with `ELECTRON_RUN_AS_NODE=1` and `NODE_PATH` pointing at
+the packaged `sync/deps` first, then `next/deps`, as the crawl gets it; the
+folder is removed afterwards. It opens an in-memory SQLite database, parses
+HTML with cheerio and recognises `tests/fixtures/ocr-samples/phone-01.png` as
 `+375296319585`.
 
 The icon is rendered from `app/icon.svg` with sharp at build time. The version
