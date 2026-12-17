@@ -133,15 +133,20 @@ function cleanDir(dir) {
   }
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
-    try {
-      rmSync(full, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    } catch (error) {
-      if (error.code === "EBUSY" && entry.isDirectory() && readdirSync(full).length === 0) {
-        console.warn(`desktop: keeping empty locked folder ${full}`);
-        continue;
+    if (entry.isDirectory() && readdirSync(full).length === 0) {
+      try {
+        rmSync(full, { recursive: false, force: true });
+      } catch (error) {
+        if (error.code === "EBUSY" || error.code === "EPERM") {
+          console.warn(`desktop: keeping empty locked folder ${full}`);
+          continue;
+        }
+        throw error;
       }
-      throw error;
+      continue;
     }
+    // Antivirus can hold fresh artifacts for several seconds after a build.
+    rmSync(full, { recursive: true, force: true, maxRetries: 30, retryDelay: 1000 });
   }
 }
 cleanDir(out);
