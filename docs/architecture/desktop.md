@@ -53,10 +53,13 @@ Bobrby Vacancies.exe (Electron main)
   development uses Electron's `userData`). On the next start
   `electron/window-state.ts` keeps a saved place that still overlaps some
   monitor's work area by at least 120×60 px, clamping the window fully onto the
-  monitor it overlaps most and to the minimum 900×600 or the monitor's size.
-  A missing, damaged or unwritable file — or a place whose monitor is gone —
-  falls back to a centred 1180×820 window on the primary monitor: read and
-  write errors are swallowed, so a read-only folder never blocks closing.
+  monitor it overlaps most and its size to that monitor's work area (never
+  below the minimum 900×600, even on a smaller screen). A saved window whose
+  monitor is gone keeps its saved size and maximized flag but is centred on
+  the primary monitor; with no usable save — a missing, damaged or unwritable
+  file — the window opens centred at the default 1180×820 on the primary
+  monitor. Read and write errors are swallowed, so a read-only folder never
+  blocks closing.
 
 ## Where the data lives
 

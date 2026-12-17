@@ -125,6 +125,7 @@ describe("Sidebar", () => {
         `<a[^>]*href="${SUPPORT_URL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*target="_blank"[^>]*rel="noreferrer"[^>]*>Поблагодарить и связаться</a>`,
       ),
     );
+    expect(html).toContain('title="Откроется в браузере"');
   });
 
   it("points the settings button at the settings view, not a toggle it cannot show", () => {

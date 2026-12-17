@@ -145,19 +145,26 @@ export function resolveWindowPlacement(
     };
   }
 
-  const target = saved === null ? null : monitorFor(saved, monitors);
-  if (saved === null || target === null) {
-    const width = clamp(DEFAULT_WIDTH, MIN_WIDTH, Math.max(MIN_WIDTH, primary.width));
-    const height = clamp(DEFAULT_HEIGHT, MIN_HEIGHT, Math.max(MIN_HEIGHT, primary.height));
-    if (saved !== null) {
-      return centered(
-        primary,
-        clamp(saved.width, MIN_WIDTH, Math.max(MIN_WIDTH, primary.width)),
-        clamp(saved.height, MIN_HEIGHT, Math.max(MIN_HEIGHT, primary.height)),
-        saved.isMaximized,
-      );
-    }
-    return centered(primary, width, height, false);
+  if (saved === null) {
+    return centered(
+      primary,
+      clamp(DEFAULT_WIDTH, MIN_WIDTH, Math.max(MIN_WIDTH, primary.width)),
+      clamp(DEFAULT_HEIGHT, MIN_HEIGHT, Math.max(MIN_HEIGHT, primary.height)),
+      false,
+    );
+  }
+
+  // A saved window whose monitor is gone keeps its size and maximized flag,
+  // centred on the primary monitor; only a missing or damaged save uses the
+  // default 1180×820.
+  const target = monitorFor(saved, monitors);
+  if (target === null) {
+    return centered(
+      primary,
+      clamp(saved.width, MIN_WIDTH, Math.max(MIN_WIDTH, primary.width)),
+      clamp(saved.height, MIN_HEIGHT, Math.max(MIN_HEIGHT, primary.height)),
+      saved.isMaximized,
+    );
   }
 
   const width = clamp(saved.width, MIN_WIDTH, Math.max(MIN_WIDTH, target.width));

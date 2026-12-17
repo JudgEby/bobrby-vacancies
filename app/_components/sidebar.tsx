@@ -83,7 +83,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
         <TagSettings tags={tags} />
         <div className="sidebar-footer">
           <a href="/about">О программе</a>
-          <a href={SUPPORT_URL} target="_blank" rel="noreferrer">
+          <a href={SUPPORT_URL} target="_blank" rel="noreferrer" title="Откроется в браузере">
             Поблагодарить и связаться
           </a>
           <button

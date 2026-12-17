@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import AboutPage from "../app/about/page";
 
@@ -8,6 +8,10 @@ const SUPPORT_URL = "https://judgeby.github.io/info-static/bobrby-vacancies/";
 function render(): string {
   return renderToStaticMarkup(<AboutPage />);
 }
+
+afterEach(() => {
+  delete process.env.NEXT_PUBLIC_APP_VERSION;
+});
 
 describe("AboutPage", () => {
   it("opens with the way back to the vacancies and a heading", () => {
@@ -47,6 +51,7 @@ describe("AboutPage", () => {
       "распозна",
       "картинк",
       "Скрывайте неинтересных работодателей",
+      "и вакансии скрытых вами работодателей",
     ]) {
       expect(html).toContain(phrase);
     }
@@ -81,6 +86,7 @@ describe("AboutPage", () => {
         `<a[^>]*href="${SUPPORT_URL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*target="_blank"[^>]*rel="noreferrer"[^>]*>Поблагодарить и связаться</a>`,
       ),
     );
+    expect(html).toContain('title="Откроется в браузере"');
   });
 
   it("shows the program version as plain text, not a link", () => {
@@ -92,6 +98,5 @@ describe("AboutPage", () => {
     const versionLine = html.slice(start, html.indexOf("</p>", start) + 4);
     expect(versionLine).toContain("Версия 9.9.9");
     expect(versionLine).not.toContain("<a");
-    delete process.env.NEXT_PUBLIC_APP_VERSION;
   });
 });
