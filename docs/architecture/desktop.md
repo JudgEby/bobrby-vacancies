@@ -47,6 +47,16 @@ Bobrby Vacancies.exe (Electron main)
   dead server never blocks the quit — every failure of that check means
   "nothing is running".
 - No tray icon and no work that outlives the window.
+- Window place and size: the `close` event saves `getNormalBounds()` and
+  `isMaximized()` to `window.json` beside the database (`data\window.json` for
+  a portable copy, `%APPDATA%\BobrbyVacancies\window.json` for the installer;
+  development uses Electron's `userData`). On the next start
+  `electron/window-state.ts` keeps a saved place that still overlaps some
+  monitor's work area by at least 120×60 px, clamping the window fully onto the
+  monitor it overlaps most and to the minimum 900×600 or the monitor's size.
+  A missing, damaged or unwritable file — or a place whose monitor is gone —
+  falls back to a centred 1180×820 window on the primary monitor: read and
+  write errors are swallowed, so a read-only folder never blocks closing.
 
 ## Where the data lives
 

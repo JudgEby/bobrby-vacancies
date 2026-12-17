@@ -32,10 +32,13 @@ icon metadata; a colour change is one hex value in that file.
 `RootLayout` in `app/layout.tsx` draws the frame every screen shares: `.frame`
 is a two-column grid, and `Sidebar` (`app/_components/sidebar.tsx`) is the left
 column — the name «Вакансии Бобруйска», «локальный трекер · N вакансий в базе»,
-the sync panel and the «Настройки» button. The name is a link home rather than
-the page's `h1`: the vacancy page already has one. The list screen keeps a
-visually hidden `h1` of the same name (`.sr-only`) so its outline still opens
-with a heading.
+the sync panel and the footer of three rows: «О программе», «Поблагодарить и
+связаться» and «Настройки». The name is a link home rather than the page's
+`h1`, so the vacancy page keeps its own `h1`: on the list (`usePathname` says
+`/`) it is plain text — a link to the page already showing reads as a button
+that does nothing — while on every other screen it is the link home, and only
+that link underlines on hover. The list screen keeps a visually hidden `h1` of
+the same name (`.sr-only`) so its outline still opens with a heading.
 
 `buildSidebar` in `lib/sidebar.ts` reads what the column shows once per request:
 `total` is `countVacancies("all")` (archived and hidden excluded, the number the
@@ -59,9 +62,13 @@ scroll appears only when even that does not fit.
 
 The main view holds the crawl panel and, under it, the tag dictionary
 (`TagSettings`) — the list with «Изменить», «Удалить» and «+ Новый тэг» — and
-then «Настройки», pinned to the bottom. The dictionary is drawn from the props
-the server read, never fetched by the browser: a tag created in a card's menu
-refreshes the page, and the fresh list arrives with that refresh.
+then the footer pinned to the bottom. «О программе» links to `/about`;
+«Поблагодарить и связаться» opens `SUPPORT_URL` (`lib/links.ts`) in a new tab
+(`target="_blank"`, `rel="noreferrer"`; the desktop shell hands external links
+to the system browser); «Настройки» opens the settings view. The dictionary is
+drawn from the props the server read, never fetched by the browser: a tag
+created in a card's menu refreshes the page, and the fresh list arrives with
+that refresh.
 
 «Настройки» swaps the column's main view for the settings view — «← Назад», a
 heading, `TextSizeControl` and the version — without touching the address. Both
@@ -467,6 +474,23 @@ falls back to «Без метки».
   to narrow.
 - The actions are the list's `VacancyActions` island: the three status buttons
   and the employer action, behaving as on a card.
+
+### About — `/about`
+
+`AboutPage` in `app/about/page.tsx` is a server component inside the shared
+frame: `.about` is a sheet of paper with «← К вакансиям» (`href="/"`) at the
+top, the heading «О программе», and a plain-language guide for someone who is
+not a computer person. It says what the program is, that it was made to add
+what the source site lacks, and walks through the jobs in order: the first
+collection, the tabs, the marks and the undo strip, bulk selection (a checkbox
+per card or a held right-button sweep across the list, then the bottom bar's
+batch buttons), notes, tags, search, copied contacts (recognised automatically,
+with the site's picture to check), hiding an employer, and the text size in
+«Настройки». It says the data stays on the owner's computer (`data` beside a
+portable copy), links «Поблагодарить и связаться» to `SUPPORT_URL`, and ends
+with a quiet `about-version` line. When a button or a step in the app changes,
+update this guide with it: the tests in `tests/about-page.test.tsx` guard the
+topic list, not every word.
 
 ### Empty and error states
 

@@ -49,15 +49,15 @@ touches `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, actions, note, tags, tag-menu, tag-form, tag-filter-bar, tag-settings, copy, sync, text-size, undo, bulk-bar, confirm-dialog), `globals.css`, `api/` (list, state, tags, undo, sync, settings) |
-| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `tags.ts`, `tag-filter.ts`, `tag-commands.ts`, `tag-client.ts`, `tag-menu-placement.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
+| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `about/page.tsx` (the guide), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, tags, bulk-bar, undo, sync, …), `globals.css`, `api/` (list, state, tags, undo, sync, settings) |
+| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `tags.ts`, `tag-filter.ts`, `tag-commands.ts`, `tag-client.ts`, `tag-menu-placement.ts`, `links.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
 | `scripts/` | `sync.ts`, the body of `npm run sync`; `desktop/` — the desktop build and dev launchers |
-| `electron/` | the desktop shell: `main.ts` (window, quit, menu), `server.ts` (the local Next server), `port.ts`, `data-dir.ts`, `quit.ts`; packaging configs `electron-builder.yml` and `electron-builder.portable.yml` |
+| `electron/` | the desktop shell: `main.ts` (window, quit, menu), `window-state.ts` (saved place), `server.ts` (Next server), `port.ts`, `data-dir.ts`, `quit.ts`; packaging: `electron-builder.yml`, `electron-builder.portable.yml` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
 | `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
 | `docs/architecture/` | what the code does, one topic per file |
 | `docs/ROADMAP.md` | the build order: one phase per session, with acceptance checks |
-| `docs/desktop/` | the Russian one-pager for the people who receive the desktop program |
+| `docs/desktop/` | the Russian one-pager for desktop program users |
 | `data/` | the SQLite file, its caches and logs; contents git-ignored except `.gitkeep` |
 | `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` | the approved design and its reasoning |
 
@@ -101,14 +101,14 @@ committed; they are not project documentation.
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` | `npm test` (vacancy-tabs tests) |
 | change a tab, the search, a card or the endless scroll | `ui-and-api.md` (List) | `app/page.tsx`, `app/_components/`, `lib/list-*.ts`, `lib/search.ts`, `lib/tab-membership.ts`, `app/api/list/route.ts` | `npm test` (list-page, list-paging, list-route, vacancy-feed), `npm run build`, check in the browser |
-| change the frame, the sidebar or its settings view | `ui-and-api.md` (Frame and sidebar) | `app/layout.tsx`, `app/_components/sidebar.tsx`, `lib/sidebar.ts`, `app/globals.css` | `npm test` (sidebar, sidebar-view, root-layout), `npm run build`, check in the browser |
+| change the frame, the sidebar, its settings view or the about page | `ui-and-api.md` (Frame and sidebar; About) | `app/layout.tsx`, `app/_components/sidebar.tsx`, `lib/sidebar.ts`, `lib/links.ts`, `app/about/page.tsx`, `app/globals.css` | `npm test` (sidebar, sidebar-view, root-layout, about-page), `npm run build`, check in the browser |
 | change the detail page or its contact images | `ui-and-api.md` (Detail), `data-model.md` (`contact_images`) | `app/vacancy/[id]/page.tsx`, `lib/detail-page.ts`, `app/_components/vacancy-detail.tsx` | `npm test` (detail-page, vacancy-detail, contact-images), `npm run build`, `/vacancy/<id>` and a bad id in the browser |
 | change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `lib/state.ts`, `lib/action-log.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-note.tsx`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, note, undo), `npm run build` |
 | change the bulk selection, its bar or a batch mark | `ui-and-api.md` (Bulk selection), `data-model.md` (a batch is one chip) | `lib/selection.ts`, `lib/bulk-mark.ts`, `app/_components/bulk-bar.tsx`, `app/_components/vacancy-feed.tsx` | `npm test` (selection and bulk tests), `npm run build`, check in the browser |
 | add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | `npm test` (state-route), `npm run typecheck` |
 | change a tag, the tag filter, the dictionary or its undo | `data-model.md` (tags), `ui-and-api.md` (Tags) | `lib/tags.ts`, `lib/tag-filter.ts`, `lib/tag-commands.ts`, `lib/tag-client.ts`, `lib/tag-menu-placement.ts`, `app/_components/tag-*.tsx` | `npm test` (the tag tests), `npm run build`, check in the browser |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |
-| change the desktop shell, packaging, or where user data lives | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml`, `next.config.ts` | `npm test` (the electron tests), `npm run desktop:build`, the smoke checklist in the plan |
+| change the desktop shell, packaging, or where data lives | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml`, `next.config.ts` | `npm test` (the electron tests), `npm run desktop:build`, the plan's smoke checklist |
 | Anything not listed above | `overview.md` | — | — |
 
 IMPORTANT: start with the files mapped to your task; read the code they point
