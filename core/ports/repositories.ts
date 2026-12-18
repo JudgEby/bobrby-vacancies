@@ -1,0 +1,136 @@
+import type { ActionChip, ActionLogEntry, NewAction } from "../domain/action-log";
+import type { PreparedVacancy } from "../domain/cards";
+import type { ContactKind } from "../domain/ocr-validate";
+import type { TagFilterState } from "../domain/tag-filter";
+import type { SyncRun, SyncRunPatch } from "../domain/sync";
+import type {
+  ListWindow,
+  TagRef,
+  TagSnapshot,
+  TagSummary,
+  UpsertResult,
+  VacancyDetail,
+  VacancyFacts,
+  VacancyStatus,
+  VacancySummary,
+  VacancyTab,
+} from "../domain/models";
+
+export interface VacancyRepository {
+  upsert(prepared: PreparedVacancy, now: Date): Promise<UpsertResult>;
+  /** Marks as removed every vacancy not seen since `runStartedAt`. */
+  archiveMissing(runStartedAt: Date, now: Date): Promise<number>;
+  list(tab: VacancyTab, now: Date, window?: ListWindow): Promise<VacancySummary[]>;
+  count(
+    tab: VacancyTab,
+    now: Date,
+    search?: string | null,
+    filter?: TagFilterState,
+  ): Promise<number>;
+  get(id: number, now: Date): Promise<VacancyDetail | null>;
+  getFacts(id: number): Promise<VacancyFacts | null>;
+  readContactImages(imageHashes: string[]): Promise<Map<string, string>>;
+  countTagsInTab(tab: VacancyTab, now: Date): Promise<TagSummary[]>;
+  countUntaggedInTab(tab: VacancyTab, now: Date): Promise<number>;
+  resolveTagFilter(
+    rawTags: string | string[] | undefined,
+    rawMode: string | string[] | undefined,
+  ): Promise<TagFilterState>;
+}
+
+export interface StateRepository {
+  setVacancyState(
+    vacancyId: number,
+    patch: { status?: VacancyStatus; note?: string | null },
+    now: Date,
+  ): Promise<void>;
+  hideEmployer(unp: string, company: string | null, now: Date): Promise<void>;
+  unhideEmployer(unp: string): Promise<number>;
+  getHiddenEmployer(unp: string): Promise<{ company: string | null } | null>;
+}
+
+export interface TagRepository {
+  list(): Promise<TagSummary[]>;
+  get(id: number): Promise<TagRef | null>;
+  knownIds(): Promise<number[]>;
+  create(name: string, color: string, now: Date): Promise<TagRef>;
+  update(id: number, name: string, color: string): Promise<TagRef>;
+  delete(id: number): Promise<TagRef>;
+  restore(snapshot: TagSnapshot, now: Date): Promise<TagRef>;
+  vacancyIdsFor(tagId: number): Promise<number[]>;
+  setVacancyTag(vacancyId: number, tagId: number, attached: boolean, now: Date): Promise<void>;
+}
+
+export interface SettingsRepository {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, now: Date): Promise<void>;
+}
+
+export interface ActionLogRepository {
+  record(entry: NewAction, now: Date): Promise<void>;
+  readRecent(limit?: number): Promise<ActionChip[]>;
+  getEntry(id: number): Promise<ActionLogEntry | null>;
+  remove(id: number): Promise<void>;
+}
+
+export interface SyncRunRepository {
+  start(pid: number | null, now: Date): Promise<SyncRun>;
+  update(id: number, patch: SyncRunPatch, now: Date): Promise<void>;
+  finish(
+    id: number,
+    status: Exclude<SyncRun["status"], "running">,
+    patch: SyncRunPatch | undefined,
+    now: Date,
+  ): Promise<void>;
+  getCurrent(): Promise<SyncRun | null>;
+  getLast(): Promise<SyncRun | null>;
+  getLastCompleted(): Promise<SyncRun | null>;
+}
+
+export interface CachedOcrRow {
+  imageHash: string;
+  kind: ContactKind;
+  text: string;
+}
+
+export interface OcrCandidate {
+  imageHash: string;
+  kind: ContactKind;
+}
+
+export interface OcrCacheWrite {
+  imageHash: string;
+  engine: string;
+  kind: ContactKind;
+  text: string;
+  valid: boolean;
+  createdAt: string;
+}
+
+export interface OcrRepository {
+  readCache(engineVersion: string): Promise<CachedOcrRow[]>;
+  findCandidates(engineVersion: string, maxAttempts: number): Promise<OcrCandidate[]>;
+  upsertCache(entry: OcrCacheWrite): Promise<void>;
+  applyContactText(
+    imageHash: string,
+    value: string | null,
+    valueRaw: string,
+    valid: boolean,
+  ): Promise<void>;
+}
+
+export interface Repositories {
+  vacancies: VacancyRepository;
+  state: StateRepository;
+  tags: TagRepository;
+  settings: SettingsRepository;
+  actions: ActionLogRepository;
+  syncRuns: SyncRunRepository;
+  ocr: OcrRepository;
+  /**
+   * Runs several writes as one unit: commits when `work` resolves, rolls back
+   * when it rejects, and queues other calls until it settles. The repositories
+   * passed to `work` write inside that transaction and must not open another.
+   */
+  transaction<T>(work: (tx: Repositories) => Promise<T>): Promise<T>;
+}
