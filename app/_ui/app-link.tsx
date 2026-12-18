@@ -11,7 +11,9 @@ function isInternal(href: string): boolean {
   return href.startsWith("/") && !href.startsWith("//");
 }
 
-export function AppLink({ href, ...rest }: AppLinkProps) {
+export function AppLink(props: AppLinkProps) {
   const runtime = useRuntime();
-  return <a href={isInternal(href) ? runtime.href(href) : href} {...rest} />;
+  const href = isInternal(props.href) ? runtime.href(props.href) : props.href;
+  // Replacing the key in place keeps the attribute order the caller wrote.
+  return <a {...{ ...props, href }} />;
 }

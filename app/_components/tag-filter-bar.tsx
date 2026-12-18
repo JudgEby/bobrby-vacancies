@@ -1,3 +1,5 @@
+import { AppLink } from "@/app/_ui/app-link";
+
 import type { TagSummary } from "@/lib/repository";
 import { tagFilterHref, type ListFilters } from "@/lib/search";
 import {
@@ -46,7 +48,7 @@ export function TagFilterBar({ tags, untaggedCount, filter, filters }: TagFilter
   return (
     <div className="tag-bar" aria-label="Фильтр по тэгам">
       <div className="tag-bar-chips">
-        <a
+        <AppLink
           className={
             untagged ? "tag-bar-chip tag-bar-untagged is-active" : "tag-bar-chip tag-bar-untagged"
           }
@@ -56,11 +58,11 @@ export function TagFilterBar({ tags, untaggedCount, filter, filters }: TagFilter
           без тэгов
           <span className="tag-bar-count">{untaggedCount}</span>
           {untagged ? <span className="sr-only">выбран</span> : null}
-        </a>
+        </AppLink>
         {tags.map((tag) => {
           const selected = filter.ids.includes(tag.id);
           return (
-            <a
+            <AppLink
               key={tag.id}
               className={selected ? "tag-bar-chip is-active" : "tag-bar-chip"}
               data-color={tag.color}
@@ -71,7 +73,7 @@ export function TagFilterBar({ tags, untaggedCount, filter, filters }: TagFilter
               {tag.name}
               <span className="tag-bar-count">{tag.count}</span>
               {selected ? <span className="sr-only">выбран</span> : null}
-            </a>
+            </AppLink>
           );
         })}
       </div>
@@ -93,21 +95,21 @@ export function TagFilterBar({ tags, untaggedCount, filter, filters }: TagFilter
               );
             }
             return (
-              <a
+              <AppLink
                 key={mode}
                 className="tag-mode"
                 href={tagFilterHref(filters, withTagMode(filter, mode))}
               >
                 {MODE_LABEL[mode]}
-              </a>
+              </AppLink>
             );
           })}
         </span>
 
         {active ? (
-          <a className="tag-reset" href={tagFilterHref(filters, EMPTY_TAG_FILTER)}>
+          <AppLink className="tag-reset" href={tagFilterHref(filters, EMPTY_TAG_FILTER)}>
             Сбросить
-          </a>
+          </AppLink>
         ) : (
           <span className="tag-reset" aria-disabled="true">
             Сбросить

@@ -1,7 +1,7 @@
 import type { VacancyTab } from "../core/domain/models";
-import { tagFilterParams, type TagFilterState } from "./tag-filter";
+import { parseTagFilter, tagFilterParams, type TagFilterState } from "./tag-filter";
 import { normaliseSearchText, parseSearchQuery, SEARCH_MAX_LENGTH } from "../core/domain/search";
-import { DEFAULT_TAB } from "../core/domain/tabs";
+import { DEFAULT_TAB, resolveTab } from "../core/domain/tabs";
 
 export { normaliseSearchText, parseSearchQuery, SEARCH_MAX_LENGTH } from "../core/domain/search";
 
@@ -89,6 +89,19 @@ export function listApiParams(
 /** The address of the same list with another tag filter: one chip pressed. */
 export function tagFilterHref(filters: ListFilters, next: TagFilterState): string {
   return searchHref({ ...filters, filter: next });
+}
+
+/**
+ * The address of «← ко всем вакансиям» on a detail page: the tab, word and tag
+ * filter the card was opened from. An unknown tab, like a missing one, falls
+ * back to the default tab; a blank word is no search.
+ */
+export function detailBackHref(raw: Record<string, string | string[] | undefined>): string {
+  return searchHref({
+    tab: resolveTab(raw.from),
+    query: parseSearchQuery(raw.q),
+    filter: parseTagFilter(raw.tags, raw.tagsMode),
+  });
 }
 
 /**

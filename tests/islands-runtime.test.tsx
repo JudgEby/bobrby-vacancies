@@ -45,7 +45,7 @@ describe("shared islands read navigation from the runtime", () => {
       ) as never,
     );
     expect(html).toContain('class="search-bar"');
-    expect(html).toContain('href="/?tab=all"');
+    expect(html).toContain('href="#/?tab=all"');
   });
 
   it("lets the default runtime render the sidebar without a provider", () => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type FormEvent, type MouseEvent } from "react";
 
+import { AppLink } from "@/app/_ui/app-link";
 import { useRuntime } from "@/app/_ui/runtime";
 import type { VacancyTab } from "@/lib/repository";
 import { parseSearchQuery, searchHref, searchTarget, SEARCH_DELAY_MS } from "@/lib/search";
@@ -100,7 +101,7 @@ export function SearchBox({
         />
         {/* Hidden by CSS while the field is empty (`:placeholder-shown`), so no
             script is needed to decide when the cross is worth showing. */}
-        <a
+        <AppLink
           className="search-reset"
           href={searchHref({ tab, query: null, filter })}
           aria-label="Очистить поиск"
@@ -117,7 +118,7 @@ export function SearchBox({
               strokeLinecap="round"
             />
           </svg>
-        </a>
+        </AppLink>
       </div>
       {/* The default tab writes no parameter, so a `null` search is the bare `/`. */}
       {searchHref({ tab, query: null, filter }) === "/" ? null : (

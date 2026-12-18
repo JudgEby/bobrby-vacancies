@@ -1,5 +1,6 @@
 "use client";
 
+import { AppLink } from "@/app/_ui/app-link";
 import { formatDayMonth, formatDaysAgo, formatPublished } from "@/lib/format";
 import type { VacancyContactRow, VacancySummary, VacancyTab } from "@/lib/repository";
 import { EMPTY_TAG_FILTER, tagFilterParams, type TagFilterState } from "@/lib/tag-filter";
@@ -153,7 +154,7 @@ export function VacancyCard({
       ) : null}
 
       <h2 className="card-title">
-        <a href={localHref}>{vacancy.title}</a>
+        <AppLink href={localHref}>{vacancy.title}</AppLink>
         <a
           className="card-source"
           href={vacancy.url}

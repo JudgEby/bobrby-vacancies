@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { errorStatus } from "@/app/_data/app-data";
+import { AppLink } from "@/app/_ui/app-link";
 import { useRuntime } from "@/app/_ui/runtime";
 import { cardsLeaving } from "@/lib/bulk-mark";
 import { addressDepth, lastVisibleIndex, nextPage, PAGE_SIZE } from "@/lib/list-paging";
@@ -472,7 +473,7 @@ export function VacancyFeed({
       {hasMore && last !== undefined ? (
         <noscript>
           <p className="feed-note">
-            <a href={moreHref}>Показать ещё {PAGE_SIZE}</a>
+            <AppLink href={moreHref}>Показать ещё {PAGE_SIZE}</AppLink>
           </p>
         </noscript>
       ) : null}

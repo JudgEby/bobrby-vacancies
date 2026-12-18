@@ -1,3 +1,4 @@
+import { AppLink } from "@/app/_ui/app-link";
 import { formatPublished } from "@/lib/format";
 import type { DetailPageContact } from "@/lib/detail-page";
 import type { VacancyDetail as VacancyDetailRow } from "@/lib/repository";
@@ -76,7 +77,7 @@ export function VacancyDetail({
   return (
     <article className="detail">
       <p className="detail-back">
-        <a href={backHref}>← ко всем вакансиям</a>
+        <AppLink href={backHref}>← ко всем вакансиям</AppLink>
       </p>
 
       {vacancy.removedAt === null ? null : (

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { AppLink } from "@/app/_ui/app-link";
 import { useRuntime } from "@/app/_ui/runtime";
 import { pluralVacancies } from "@/lib/format";
 import { SUPPORT_URL } from "@/lib/links";
@@ -69,9 +70,9 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
           {homeIsHere ? (
             <span className="sidebar-title">Вакансии Бобруйска</span>
           ) : (
-            <a className="sidebar-title" href="/">
+            <AppLink className="sidebar-title" href="/">
               Вакансии Бобруйска
-            </a>
+            </AppLink>
           )}
           <span className="sidebar-sub">
             локальный трекер · {pluralVacancies(total)} в базе
@@ -88,7 +89,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
           />
           <TagSettings tags={tags} />
           <div className="sidebar-footer">
-            <a href="/about">О программе</a>
+            <AppLink href="/about">О программе</AppLink>
             <a href={SUPPORT_URL} target="_blank" rel="noreferrer" title="Откроется в браузере">
               Поблагодарить и связаться
             </a>
