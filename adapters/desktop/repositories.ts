@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type Database from "better-sqlite3";
 
 import { parseBatch, parseTagSnapshot } from "../../core/domain/action-log";
@@ -64,6 +65,9 @@ const CHIP_COLUMNS = `id, action, vacancy_id, unp, title, company, prev_status, 
  */
 export function createDesktopRepositories(db: Database.Database): Repositories {
   let queue: Promise<unknown> = Promise.resolve();
+  // Marks calls made from inside `transaction(work)` so using the outer
+  // repositories there fails loudly instead of queueing behind itself.
+  const insideTransaction = new AsyncLocalStorage<boolean>();
 
   function enqueue<T>(work: () => T | Promise<T>): Promise<T> {
     const run = queue.then(work, work);
@@ -75,8 +79,15 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
   }
 
   function build(txScoped: boolean): Repositories {
-    const run = <T>(work: () => T | Promise<T>): Promise<T> =>
-      txScoped ? Promise.resolve().then(work) : enqueue(work);
+    const run = <T>(work: () => T | Promise<T>): Promise<T> => {
+      if (txScoped) return Promise.resolve().then(work);
+      if (insideTransaction.getStore() === true) {
+        return Promise.reject(
+          new Error("use the tx repositories passed to transaction work, not the outer ones"),
+        );
+      }
+      return enqueue(work);
+    };
 
     const repositories: Repositories = {
       vacancies: {
@@ -306,11 +317,16 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
         return enqueue(async () => {
           db.exec("BEGIN IMMEDIATE");
           try {
-            const result = await work(txRepositories);
+            const result = await insideTransaction.run(true, () => work(txRepositories));
             db.exec("COMMIT");
             return result;
           } catch (error) {
-            db.exec("ROLLBACK");
+            try {
+              db.exec("ROLLBACK");
+            } catch {
+              // A failed rollback (for example after SQLite already rolled
+              // back a failed COMMIT) must not hide the original error.
+            }
             throw error;
           }
         });

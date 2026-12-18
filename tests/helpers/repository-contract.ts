@@ -519,5 +519,21 @@ export function runRepositoryContractTests(label: string, make: ContractFactory)
       await repos.settings.set("after", "ok", now);
       expect(await repos.settings.get("after")).toBe("ok");
     });
+
+    it("refuses outer repositories called inside transaction work instead of deadlocking", async () => {
+      await repos.transaction(async (tx) => {
+        const outcome = await Promise.race([
+          repos.settings.get("x").then(
+            () => "resolved",
+            (error: unknown) => error,
+          ),
+          new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 50)),
+        ]);
+        expect(outcome).toBeInstanceOf(Error);
+        expect((outcome as Error).message).toMatch(/tx repositories/);
+        await tx.settings.set("after", "ok", now);
+      });
+      expect(await repos.settings.get("after")).toBe("ok");
+    });
   });
 }

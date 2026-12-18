@@ -75,3 +75,37 @@ describe("desktop adapter upsert parity", () => {
     expect(adapterDb.prepare(imagesSql).all()).toEqual(legacyDb.prepare(imagesSql).all());
   });
 });
+
+describe("desktop adapter transaction safety", () => {
+  it("keeps the original error when ROLLBACK itself fails", async () => {
+    const test = createTestDatabase();
+    try {
+      const target = test.db;
+      const wrapped = new Proxy(target, {
+        get(object, property) {
+          const value = Reflect.get(object, property, object);
+          if (typeof value !== "function") return value;
+          return (...args: unknown[]): unknown => {
+            if (property === "exec" && args[0] === "ROLLBACK") {
+              target.exec("ROLLBACK");
+              throw new Error("rollback failed");
+            }
+            return (value as (...callArgs: unknown[]) => unknown).apply(target, args);
+          };
+        },
+      }) as Database.Database;
+      const repos = createDesktopRepositories(wrapped);
+      const now = new Date("2026-12-10T12:00:00.000Z");
+
+      await expect(
+        repos.transaction(async (tx) => {
+          await tx.settings.set("a", "1", now);
+          throw new Error("original failure");
+        }),
+      ).rejects.toThrow("original failure");
+      expect(await repos.settings.get("a")).toBeNull();
+    } finally {
+      test.close();
+    }
+  });
+});

@@ -129,8 +129,9 @@ export interface Repositories {
   ocr: OcrRepository;
   /**
    * Runs several writes as one unit: commits when `work` resolves, rolls back
-   * when it rejects, and queues other calls until it settles. The repositories
-   * passed to `work` write inside that transaction and must not open another.
+   * when it rejects, and queues other calls until it settles. Use only the `tx`
+   * repositories passed to `work`: calling the outer repositories from inside
+   * `work` must reject rather than queue behind the open transaction.
    */
   transaction<T>(work: (tx: Repositories) => Promise<T>): Promise<T>;
 }
