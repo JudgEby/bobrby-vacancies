@@ -175,6 +175,81 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ---
 
+## Phase 11 — Android milestone 1: shared core and ports
+
+- [x] **Goal:** one platform-neutral core with async ports, while the desktop app
+  keeps working on `better-sqlite3`.
+- **Build:** `core/domain/` (pure rules, shared types, card preparation and
+  hashes), `core/ports/` (async repository contracts with `transaction`,
+  `HttpPort`, `HashPort`, `OcrEngine`), `core/use-cases/sync.ts` and
+  `core/use-cases/ocr-pass.ts`; `adapters/desktop/` (SQLite, Node hash/HTTP,
+  tesseract engine); `lib/` compatibility facades. Shared repository contract
+  suite in `tests/helpers/repository-contract.ts`; core tests on in-memory fake
+  ports; boundary test that `core/` imports no platform modules.
+- **Done when:** core tests pass without Electron, Next.js or a real database
+  (`npx vitest run tests/core-boundary.test.ts tests/core-prepared-cards.test.ts
+  tests/core-ocr-pass.test.ts tests/core-sync.test.ts`); `npm test`,
+  `npm run typecheck` and `npm run build` pass.
+- **Depends on:** Phase 10, Android design milestone 1.
+
+## Phase 12 — Android milestone 2: application layer on desktop
+
+- [ ] **Goal:** the desktop screens and API routes run through the shared core.
+- **Build:** move screen action commands (marks, notes, tags, undo, bulk marks)
+  and list/detail read models into core use cases; Next API routes become thin
+  adapters over the async repositories; `app/` components call the core through
+  those routes. The desktop adapters remain `better-sqlite3`.
+- **Done when:** the Windows app works through the shared core with no
+  regressions; `npm test` and `npm run typecheck` are green.
+- **Depends on:** Phase 11.
+
+## Phase 13 — Android milestone 3: static UI
+
+- [ ] **Goal:** the same React screens load from static files without the Next
+  server, and the layout works on a phone screen.
+- **Build:** Vite 8 static build with hash-routed React Router; API calls go
+  through a client data layer over the core; phone layout pass for the frame,
+  cards, detail page, tags and undo strip.
+- **Done when:** the UI loads from static files without the Next server; all
+  screens and states work in a browser; phone-width checks pass.
+- **Depends on:** Phase 12.
+
+## Phase 14 — Android milestone 4: Capacitor shell and platform adapters
+
+- [ ] **Goal:** a working Android app with its own SQLite database.
+- **Build:** Android project in the repo; `@capacitor-community/sqlite` adapter
+  implementing the shared repository contracts (contract tests pass on both
+  adapters); Capacitor HTTP for bobr.by; OCR with `tesseract.js` WASM and the
+  bundled `eng` model; storage and pause/resume reconciliation; startup
+  recovery of an interrupted run; signed debug/release APK build on the PC.
+- **Done when:** contract tests pass on both adapters; an APK on the owner's
+  phone runs the full tracker: first crawl, refresh, marks, tags, search, detail
+  page and OCR.
+- **Depends on:** Phase 13.
+
+## Phase 15 — Android milestone 5: desktop switch and releases
+
+- [ ] **Goal:** both platforms ship from one core and one release pipeline.
+- **Build:** if milestone 3 moved the UI off Next, Electron loads the static
+  build behind IPC; `scripts/release.mjs` also builds and attaches the signed APK;
+  Android in-app updater checks `releases/latest`, verifies the digest and opens
+  the system installer; Windows installer and zip still build.
+- **Done when:** a Windows update installs over the previous version keeping
+  its data; an APK update installs over an older APK keeping data; the update
+  dialog works on the phone.
+- **Depends on:** Phase 14.
+
+## Phase 16 — Android milestone 6: stabilisation and docs
+
+- [ ] **Goal:** every acceptance check passes and the documentation matches the
+  Android build.
+- **Build:** run the design's acceptance checklist on phone and PC; update
+  `docs/architecture/`, `README.md` and the Russian owner guides.
+- **Done when:** every acceptance check passes; docs match the code.
+- **Depends on:** Phase 15.
+
+---
+
 ## After the roadmap
 
 Ideas that are explicitly **not** in scope now, kept so they are not invented

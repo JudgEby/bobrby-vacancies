@@ -1,7 +1,9 @@
 # Sync pipeline
 
-Covers: `lib/sync.ts` (the crawl), `scripts/sync.ts` (`npm run sync`),
-`lib/ocr.ts` and `lib/ocr-validate.ts` (contact recognition),
+Covers: `core/use-cases/sync.ts` and `lib/sync.ts` (the crawl),
+`scripts/sync.ts` (`npm run sync`), `core/use-cases/ocr-pass.ts`, `lib/ocr.ts`,
+`core/domain/ocr-validate.ts` and `adapters/desktop/ocr-engine.ts` (contact
+recognition), the desktop HTTP and repository adapters (`adapters/desktop/`),
 `lib/sync-control.ts` (the lock check, the detached spawn, the auto-refresh
 rule), `lib/sync-poll.ts` (what one status answer means), `lib/sync-summary.ts`
 (the last-run report), the routes under `app/api/sync/`, `app/api/settings/` and
@@ -10,8 +12,9 @@ Read when: changing the crawl, the retrying, the archiving rule, the run lock,
 the OCR pass, the «Обновить» button, the progress bar or the auto-refresh
 timers.
 
-Status: the crawl, the command and the OCR pass are `implemented`; the API
-routes, the progress bar and the automatic refresh are `implemented` (Phase 8).
+Status: the crawl, the command and the OCR pass are `implemented` in the shared
+core (Phase 11) behind the desktop facades; the API routes, the progress bar and
+the automatic refresh are `implemented` (Phase 8).
 
 ## Why a separate process
 
@@ -25,8 +28,11 @@ table.
 
 ## One run, step by step
 
-`runSync(db, deps)` in `lib/sync.ts` returns a `SyncResult` whose `status` is
-`ok`, `partial`, `failed` or `locked`.
+`runSync(db, deps)` in `lib/sync.ts` is the desktop facade over
+`runSync(repos, deps)` in `core/use-cases/sync.ts`: it supplies the async
+repository adapter, Node HTTP, SHA-256, and the tesseract.js engine factory. The
+core returns a `SyncResult` whose `status` is `ok`, `partial`, `failed` or
+`locked`.
 
 1. **Take the lock.** `startSyncRun` in `lib/sync-runs.ts` inserts a `sync_runs`
    row with `status='running'`, the current `pid` and `heartbeat_at = now`. Every
@@ -49,9 +55,11 @@ table.
 5. **Decide the run status.** `partial` when a page was lost or when fewer than
    `MIN_COVERAGE_RATIO` (90%) of the counter was collected; `ok` otherwise. The
    10% tolerance exists because the section changes while it is being crawled.
-6. **Write, once.** One transaction: `upsertVacancy` per card by `external_id`;
-   `archiveMissing(db, run.startedAt)` only on `ok`, setting `removed_at` on every
-   row not seen in this run. A `partial` run archives nothing.
+6. **Write, once.** Prepare every card (`prepareVacancy` computes the content
+   hash and contact image hashes through the injected hash port), then one
+   `Repositories.transaction`: upsert each prepared card by `external_id`;
+   `archiveMissing(startedAt)` only on `ok`, setting `removed_at` on every row
+   not seen in this run. A `partial` run archives nothing.
 7. **Close the run.** Write the counters — `pages_total`, `pages_done`, `found`,
    `inserted`, `updated`, `archived`, `error` — and `finished_at`.
 
@@ -151,8 +159,11 @@ row into the owner's line («Последний сбор: сегодня, 12:15 
 
 ## Contact recognition
 
-`runOcrPass` in `lib/ocr.ts`, called by `runSync` after the write transaction and
-before the run is closed. The crawl keeps the PNG bytes of every contact image in
+`runOcrPass` in `core/use-cases/ocr-pass.ts` (called by `runSync` after the
+write transaction and before the run is closed; `lib/ocr.ts` is the desktop
+facade with `runOcrPass(db, options)`). It writes cache and contact text through
+the async repository ports in transactions and leaves engine and image failures
+as counted attempts. The crawl keeps the PNG bytes of every contact image in
 memory (they are already parsed into the card), so the database stores only the
 hash and no new column was needed.
 
@@ -165,7 +176,7 @@ hash and no new column was needed.
 3. **Recognise, once per image.** Up to two workers; each distinct `image_hash` is
    read once and its text is written to `ocr_cache` and to every contact row
    with that hash.
-4. **Validate.** `lib/ocr-validate.ts` turns the engine text into a value: a
+4. **Validate.** `core/domain/ocr-validate.ts` turns the engine text into a value: a
    phone becomes `+375XXXXXXXXX`, an e-mail is lowercased and shape-checked. An
    invalid result keeps its raw text, is stored with `valid = 0` and is retried
    by later syncs until its third attempt. An image that makes the engine throw,
@@ -189,8 +200,8 @@ images the threshold variants scored 5/10 and 0/10 while this one scores 10/10,
 and without the median filter the engine splits a `9` and reads eight digits
 where the image holds seven — that cost twelve phones on the live corpus
 (827/839 valid with the filter missing, 839/839 with it). `OCR_ENGINE` in
-`lib/ocr.ts` is the cache key and names the engine version, the model and the
-recipe, so changing any of them invalidates the whole cache.
+`adapters/desktop/ocr-engine.ts` is the cache key and names the engine version,
+the model and the recipe, so changing any of them invalidates the whole cache.
 
 An OCR failure never changes the run status: the cards are already written. The
 reason lands in the run's `error` column (`ocr: …`), one unreadable image is

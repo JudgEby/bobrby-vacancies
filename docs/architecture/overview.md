@@ -1,12 +1,14 @@
 # Overview
 
-Covers: repository root, `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`, `examples/`.
+Covers: repository root, `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`, `examples/`,
+`core/` and `adapters/desktop/` (the shared core and desktop ports).
 Read when: starting any task, checking what the project is meant to do, or deciding whether a behaviour is agreed or invented.
 
-Status: **Phase 8 done** — the parser, the database layer, the crawl
-(`lib/sync.ts`), the contact recognition (`lib/ocr.ts`), the list and detail
-screens and the sync routes with their progress bar are implemented and covered
-by `npm test`.
+Status: **Phase 11 done** (Android milestone 1) — the parser, the database layer,
+the crawl (`lib/sync.ts` over `core/use-cases/sync.ts`), the contact recognition
+(`lib/ocr.ts` over `core/use-cases/ocr-pass.ts`), the list and detail screens
+and the sync routes with their progress bar are implemented and covered by
+`npm test`.
 
 ## 1. Purpose
 
@@ -112,3 +114,21 @@ Facts verified on 2026-12-09 against the live site and the saved pages in
 | `data-model.md` | the SQLite schema and its invariants |
 | `sync-pipeline.md` | crawling, archiving, the sync lock, OCR |
 | `ui-and-api.md` | screens, tabs, and the routes the UI calls |
+
+## 6. Shared core and ports
+
+Android support starts with one copy of the rules. `core/` is platform-neutral
+and imports no Node, Electron, Next, SQLite, `sharp` or `tesseract.js` modules:
+`core/domain/` holds the pure parser, card preparation and hashes, contact
+validation, tag filter and shared models/errors/sync/action-log types;
+`core/ports/` defines the async repository contracts (`Repositories` and its
+per-area repositories plus `transaction`), `HttpPort`, `HashPort` and
+`OcrEngine`; `core/use-cases/` holds the crawl (`runSync`) and the OCR pass
+(`runOcrPass`), injected with those ports.
+
+`adapters/desktop/` implements the ports with `better-sqlite3`, `node:crypto`,
+Node `fetch`, `sharp` and `tesseract.js`. Repository calls join one promise
+queue, and a transaction holds that queue while its `BEGIN IMMEDIATE` commits or
+rolls back. The desktop `lib/` modules remain compatibility facades for screens
+not yet migrated (Milestone 2). Schema, migrations and the desktop database path
+are unchanged.

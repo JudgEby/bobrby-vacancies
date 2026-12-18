@@ -4,7 +4,9 @@ Covers: `data/app.db`, the SQLite schema and its invariants: the baseline DDL
 lives in `lib/schema.ts`, the versioned migration list, backups and restore in
 `lib/migrations.ts`, the opener in `lib/db.ts`, the queries in
 `lib/repository.ts` and `lib/sync-runs.ts`, the owner's writes in `lib/state.ts`
-and `lib/tag-commands.ts`.
+and `lib/tag-commands.ts`, and the shared repository ports in
+`core/ports/repositories.ts` with the desktop adapter in
+`adapters/desktop/repositories.ts`.
 Read when: adding a field, writing a query, changing how marks, tags or archive
 state are stored, or wondering why owner data lives in a separate table.
 
@@ -16,6 +18,20 @@ it when the server boots, so a missing `data/app.db` is created at startup.
 `data/` is git-ignored except `data/.gitkeep`. The owner's marks, notes and
 employer hides are written by `applyStateCommand` in `lib/state.ts` (Phase 6);
 no column was added for them.
+
+## Repository ports
+
+The queries stay in `lib/repository.ts` on the desktop (`better-sqlite3`). The
+shared `Repositories` contract in `core/ports/repositories.ts` exposes them as
+async per-area repositories (`vacancies`, `state`, `tags`, `settings`,
+`actions`, `syncRuns`, `ocr`) plus `transaction(work)`.
+`adapters/desktop/repositories.ts` implements the contract over the synchronous
+helpers: every call joins one promise queue, `transaction` opens
+`BEGIN IMMEDIATE`, queues other calls until it commits or rolls back, and
+rejects nested transactions. Schema, migrations, table names and the database
+path did not change. `tests/helpers/repository-contract.ts` is the shared
+contract suite (desktop entry: `tests/desktop-repositories.test.ts`), meant to
+run against the Android adapter in Milestone 4.
 
 ## Tables
 
