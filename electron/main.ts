@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   dialog,
+  ipcMain,
   Menu,
   screen,
   shell,
@@ -17,6 +18,7 @@ import { crawlRunning } from "./quit";
 import { startServer, stopServer, waitForServer, type ServerHandle } from "./server";
 import { splashUrl } from "./splash";
 import { startupAborted } from "./startup";
+import { cleanupUpdateFiles, createUpdater, type Updater } from "./updater";
 import { isSameOrigin } from "./url";
 import {
   loadWindowState,
@@ -40,6 +42,8 @@ let baseUrl = DEV_URL ?? "";
 let quitting = false;
 /** Where the window's last place and size are remembered; set once in `start`. */
 let windowStateFile: string | null = null;
+/** The in-app update engine; null in development, where there is nothing to update. */
+let updater: Updater | null = null;
 
 function menuTemplate(): MenuItemConstructorOptions[] {
   return [
@@ -104,6 +108,15 @@ function createWindow(initialUrl: string): void {
   const saved = windowStateFile === null ? null : loadWindowState(windowStateFile);
   const placement = resolveWindowPlacement(saved, monitorWorkAreas());
 
+  const webPreferences: Electron.WebPreferences = {
+    nodeIntegration: false,
+    contextIsolation: true,
+    sandbox: true,
+  };
+  // The updater bridge exists only in the packaged app; development and a
+  // plain browser have no updater to talk to, so the sidebar hides its button.
+  if (updater !== null) webPreferences.preload = join(__dirname, "preload.cjs");
+
   const window_ = new BrowserWindow({
     x: placement.x,
     y: placement.y,
@@ -115,11 +128,7 @@ function createWindow(initialUrl: string): void {
     autoHideMenuBar: true,
     backgroundColor: "#fbf8f2",
     title: "Вакансии Бобруйска",
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-    },
+    webPreferences,
   });
   window = window_;
 
@@ -167,13 +176,30 @@ async function start(): Promise<void> {
   }
 
   const exeDir = dirname(app.getPath("exe"));
+  const exePath = app.getPath("exe");
+  const hasPortableMarker = existsSync(join(exeDir, "portable.marker"));
   const dataDir = resolveAppDataDir({
     appData: app.getPath("appData"),
     exeDir,
-    hasPortableMarker: existsSync(join(exeDir, "portable.marker")),
+    hasPortableMarker,
   });
   // Beside the database, so a portable folder carries its window place too.
   windowStateFile = join(dataDir, "window.json");
+
+  const updateTempRoot = join(app.getPath("temp"), "bobrby-vacancies-update");
+  cleanupUpdateFiles(updateTempRoot, hasPortableMarker ? exeDir : undefined);
+  updater = createUpdater({
+    currentVersion: app.getVersion(),
+    flavor: hasPortableMarker ? "portable" : "installed",
+    tempRoot: updateTempRoot,
+    exePath,
+    crawlRunning: () => crawlRunning(baseUrl),
+    quit: quitForUpdate,
+    onChange: (state) => {
+      const win = liveWindow();
+      if (win !== null) win.webContents.send("updater:state", state);
+    },
+  });
 
   // The window appears before the server starts so the user sees the splash at
   // once; the same window swaps to the app when the server answers. A retry
@@ -204,6 +230,8 @@ async function start(): Promise<void> {
   });
   await waitForServer(port, 30_000, 200, server.stderrTail);
   loadInWindow(baseUrl);
+  // Startup check is silent: offline or GitHub down looks like any other launch.
+  void updater?.check({ silent: true });
 }
 
 /** Brings the window back, recreating it when the user closed it. */
@@ -226,6 +254,36 @@ async function cancelCrawl(): Promise<void> {
   } catch {
     // The crawl may already be gone; the quit must not wait for it.
   }
+}
+
+/**
+ * Closes the program for the update helper. The crawl was already checked
+ * before the download and again before starting the helper, so no confirmation
+ * dialog is needed here; stopping the local server releases the database file.
+ */
+async function quitForUpdate(): Promise<void> {
+  quitting = true;
+  await stopServerIfRunning();
+  app.quit();
+}
+
+/** Wires the preload bridge's calls to this run's updater; only the app window may call them. */
+function registerUpdaterIpc(): void {
+  const forWindow = (event: Electron.IpcMainInvokeEvent): Updater => {
+    if (updater === null || window === null || event.sender !== window.webContents) {
+      throw new Error("update request from an unexpected sender");
+    }
+    return updater;
+  };
+  ipcMain.handle("updater:get-state", (event) => forWindow(event).getState());
+  ipcMain.handle("updater:check", (event) => forWindow(event).check());
+  ipcMain.handle("updater:install", (event) => forWindow(event).downloadAndInstall());
+  ipcMain.handle("updater:cancel", (event) => {
+    const active = forWindow(event);
+    active.cancel();
+    return active.getState();
+  });
+  ipcMain.handle("updater:dismiss", (event) => forWindow(event).dismiss());
 }
 
 async function confirmQuit(): Promise<void> {
@@ -323,6 +381,7 @@ if (!gotLock) {
 
   void app.whenReady().then(async () => {
     Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate()));
+    registerUpdaterIpc();
     try {
       await start();
     } catch (error) {

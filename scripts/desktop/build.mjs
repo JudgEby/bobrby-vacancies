@@ -66,7 +66,17 @@ function checkUnpacked(unpacked) {
     throw new Error(`the packaged locales still hold other languages: ${extra.join(", ")}`);
   }
 
-  const mustBeGone = [
+  const mustExist = [
+  "resources/app/build/desktop/main.cjs",
+  "resources/app/build/desktop/preload.cjs",
+];
+for (const relativePath of mustExist) {
+  if (!existsSync(join(unpacked, ...relativePath.split("/")))) {
+    throw new Error(`the package is missing ${relativePath}`);
+  }
+}
+
+const mustBeGone = [
     "resources/sync/deps/@tesseract.js-data/eng/4.0.0",
     "resources/sync/deps/@img/sharp-wasm32",
     "resources/next/deps/@img/sharp-wasm32",
@@ -250,6 +260,18 @@ console.log("desktop: bundling the Electron main process");
 await build({
   entryPoints: [join(root, "electron", "main.ts")],
   outfile: join(out, "main.cjs"),
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node22",
+  external: ["electron"],
+  logLevel: "info",
+});
+
+console.log("desktop: bundling the Electron preload bridge");
+await build({
+  entryPoints: [join(root, "electron", "preload.ts")],
+  outfile: join(out, "preload.cjs"),
   bundle: true,
   platform: "node",
   format: "cjs",

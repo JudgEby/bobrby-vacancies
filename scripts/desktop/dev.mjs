@@ -30,6 +30,17 @@ await build({
 });
 
 try {
+  await build({
+    entryPoints: [join(root, "electron", "preload.ts")],
+    outfile: join(root, "build", "desktop", "preload.cjs"),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    external: ["electron"],
+    logLevel: "info",
+  });
+
   const response = await fetch(devUrl, { signal: AbortSignal.timeout(2_000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
 } catch {
