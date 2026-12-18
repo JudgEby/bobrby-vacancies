@@ -254,7 +254,7 @@ exist, so the button is not rendered.
   as an error, never as "up to date". A check failure during the startup check
   is silent (the previous state stays); a manual check shows the explanation.
 - **State and bridge.** The main process owns `UpdateState` (`lib/update-types.ts`):
-  `idle | checking | upToDate | available | downloading | installing | error`,
+  `idle | checking | upToDate | available | downloading | preparing | installing | error`,
   plus versions, notes, bytes and a coded error. `electron/preload.ts` exposes
   `getState`, `check`, `downloadAndInstall`, `cancel`, `dismiss` and
   `onState` as six IPC calls over `ipcMain.handle("updater:*")` and one
@@ -268,7 +268,9 @@ exist, so the button is not rendered.
   streams the asset into `<temp>/bobrby-vacancies-update/<attempt>/`, hashes the
   bytes as they arrive, reports throttled progress and deletes the partial file
   on cancel or any failure; it returns only when the SHA-256 equals the digest.
-  `Cancel` aborts the request and returns the dialog to the offer.
+  An inactivity timeout (60 s without a byte) aborts a stalled body with a
+  download error. `Cancel` aborts the request (or the unpacking below) and
+  returns the dialog to the offer.
 - **Crawl protection.** Before a download and again before starting the helper
   the updater asks `crawlRunning(baseUrl)` (`electron/quit.ts`); while a crawl
   holds the lock it reports `crawl-running` and neither starts a download nor
@@ -277,8 +279,11 @@ exist, so the button is not rendered.
   (`electron/update-stage.ts`) into a sibling folder
   `bobrby-vacancies-update-<id>` next to the portable app folder;
   `validatePortableTree` requires `Bobrby Vacancies.exe`, `portable.marker` and
-  `resources/app/package.json` with the new version. The zip is deleted once
-  the tree is validated.
+  `resources/app/package.json` with the new version. The state moves to
+  `preparing` for this step: the dialog shows «Подготовка обновления» with
+  «Отменить подготовку», and `cancel()` aborts the signal that kills the
+  PowerShell child. Unpacking has a 120 s timeout and fails with `extract`.
+  The zip is deleted once the tree is validated.
 - **Helper.** `writeHelperScript` writes `apply.ps1` (`electron/update-helper.ts`)
   into the attempt folder; `runHelperDetached` starts it with PowerShell hidden
   and detached, and only after that does the updater call `quitForUpdate`
@@ -289,14 +294,28 @@ exist, so the button is not rendered.
   - portable: renames the app folder to a sibling `.old-<stamp>` backup, moves
     the staged folder into place, moves `backup\data` to the new folder's
     `data` (the database is never copied through or rewritten), starts the new
-    exe and watches it for 10 s (`WatchSeconds` in tests). If it exited early,
-    `Undo-Portable` moves the data back into the backup, removes the failed
-    folder, restores the backup and starts the old exe; on success the backup
-    is deleted. Everything is logged to `apply.log` in the attempt folder.
-- **Cleanup.** `cleanupUpdateFiles` runs at startup: it removes entries in
-  `<temp>/bobrby-vacancies-update/` and, for the portable build, stale sibling
-  folders starting with `bobrby-vacancies-update-`. Failures are ignored (a
-  helper may still hold a file) and the next launch retries.
+    exe (same leaf name as the old exe) and watches it for 10 s (`WatchSeconds`
+    in tests). If it exited early, `Undo-Portable`:
+    - when `data\backups` shows the new copy migrated the database, copies the
+      newest pre-migration backup to the old folder as `data\app.db`, moves the
+      new folder (with its migrated data and backups) aside to `.failed-<stamp>`
+      so the newer exe stays available, restores the old folder and starts it
+      (the old build could not open a newer schema);
+    - otherwise moves the data back into the backup, removes the failed folder,
+      restores the backup and starts the old exe.
+
+    On success the backup is deleted. Everything is logged to `apply.log` in
+    the attempt folder. Two minutes after starting the helper, if the app is
+    still running (the helper gave up waiting, or quitting failed), the
+    updater turns the `installing` state into a `launch` error so the dialog
+    gets its close button back.
+- **Cleanup.** `cleanupUpdateFiles` runs at startup with the data folder: it
+  first copies the newest `apply.log` from the temp attempts to
+  `<data>/update-apply.log` (so a rollback's log survives the relaunch), then
+  removes entries in `<temp>/bobrby-vacancies-update/` and, for the portable
+  build, stale sibling folders starting with `bobrby-vacancies-update-` or
+  `<app folder name>.old-`. Failures are ignored (a helper may still hold a
+  file) and the next launch retries.
 
 The build stays unsigned, so Windows SmartScreen can still show its warning
 when the program itself is first run; the updater downloads with Node's fetch,

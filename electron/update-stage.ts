@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { UpdateStepError } from "./update-download";
+import { UpdateCancelledError, UpdateStepError } from "./update-download";
 
 /** Prefix of the sibling folder where a portable update is unpacked before the swap. */
 export const STAGING_PREFIX = "bobrby-vacancies-update-";
@@ -59,7 +59,13 @@ export function validatePortableTree(folder: string, version: string): void {
  * third-party unzip ships with the program; Windows 10 and 11 always have it.
  * Paths travel through the environment so spaces and quotes need no escaping.
  */
-export function extractZip(zipPath: string, destination: string): Promise<void> {
+export function extractZip(
+  zipPath: string,
+  destination: string,
+  signal?: AbortSignal,
+  timeoutMs = 120_000,
+): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new UpdateCancelledError());
   mkdirSync(destination, { recursive: true });
   const script =
     "$ErrorActionPreference = 'Stop'; " +
@@ -79,19 +85,57 @@ export function extractZip(zipPath: string, destination: string): Promise<void> 
         windowsHide: true,
       },
     );
+    let settled = false;
     let stderr = "";
+    let timer: NodeJS.Timeout | null = null;
+    let onAbort: () => void = () => {};
+
+    const finish = (error: unknown | null): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      if (error === null) resolve();
+      else reject(error);
+    };
+
+    const killChild = (): void => {
+      try {
+        if (child.exitCode === null && child.signalCode === null) child.kill();
+      } catch {
+        // The process may already be gone.
+      }
+    };
+
+    onAbort = (): void => {
+      killChild();
+      finish(new UpdateCancelledError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    // Unpacking a 160 MB archive takes tens of seconds at most; a helper that
+    // hangs must not leave the dialog spinning with no way out.
+    timer = setTimeout(() => {
+      killChild();
+      finish(new UpdateStepError("extract", `unpacking the update timed out after ${timeoutMs} ms`));
+    }, timeoutMs);
+
     child.stderr?.on("data", (chunk: Buffer) => {
       stderr = (stderr + chunk.toString()).slice(-2_000);
     });
     child.once("error", (error) => {
-      reject(new UpdateStepError("extract", `could not start PowerShell: ${error.message}`, { cause: error }));
+      finish(
+        new UpdateStepError("extract", `could not start PowerShell: ${error.message}`, {
+          cause: error,
+        }),
+      );
     });
     child.once("exit", (code) => {
       if (code === 0) {
-        resolve();
+        finish(null);
         return;
       }
-      reject(
+      finish(
         new UpdateStepError(
           "extract",
           `Expand-Archive exited with ${String(code)}${stderr.trim() === "" ? "" : `: ${stderr.trim()}`}`,

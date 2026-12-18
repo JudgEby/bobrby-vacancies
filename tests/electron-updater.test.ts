@@ -6,12 +6,14 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { UpdateCancelledError } from "../electron/update-download";
 import { STAGING_PREFIX } from "../electron/update-stage";
 import {
   cleanupUpdateFiles,
@@ -128,8 +130,10 @@ function makeHarness(options: {
   flavor?: "installed" | "portable";
   crawlRunning?: () => boolean | Promise<boolean>;
   launchHelper?: (args: string[]) => Promise<void>;
-  extractZip?: (zip: string, destination: string) => Promise<void>;
+  extractZip?: (zip: string, destination: string, signal?: AbortSignal) => Promise<void>;
   onChange?: (state: UpdateState) => void;
+  quit?: () => void | Promise<void>;
+  watchdogMs?: number;
 } = {}): Harness {
   const route = options.route ?? { release: releasePayload("1.2.0") };
   const { impl, calls } = fakeFetch(route);
@@ -143,9 +147,12 @@ function makeHarness(options: {
     flavor,
     tempRoot: join(dir, "tmp"),
     exePath,
-    quit: () => {
-      counters.quits += 1;
-    },
+    quit:
+      options.quit ??
+      (() => {
+        counters.quits += 1;
+      }),
+    watchdogMs: options.watchdogMs,
     crawlRunning: async () => {
       counters.crawlChecks += 1;
       return options.crawlRunning === undefined ? false : options.crawlRunning();
@@ -367,6 +374,69 @@ describe("createUpdater", () => {
     expect(existsSync(h.tempRoot)).toBe(false);
   });
 
+  it("cancels preparing the portable update and returns to available", async () => {
+    let reachedPreparing!: () => void;
+    const preparing = new Promise<void>((resolve) => {
+      reachedPreparing = resolve;
+    });
+    const h = makeHarness({
+      flavor: "portable",
+      extractZip: async (_zip, _destination, signal) => {
+        if (signal?.aborted) throw new UpdateCancelledError();
+        await new Promise<void>((resolve) => {
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        throw new UpdateCancelledError();
+      },
+      onChange: (state) => {
+        if (state.phase === "preparing") reachedPreparing();
+      },
+    });
+    await h.updater.check();
+    const pending = h.updater.downloadAndInstall();
+    await preparing;
+    expect(h.updater.getState().phase).toBe("preparing");
+    h.updater.cancel();
+    const state = await pending;
+    expect(state.phase).toBe("available");
+    expect(state.latestVersion).toBe("1.2.0");
+    expect(state.error).toBeNull();
+    expect(h.counters.quits).toBe(0);
+    expect(h.launched).toHaveLength(0);
+    expect(existsSync(h.tempRoot)).toBe(false);
+    const progs = join(dir, "Progs");
+    expect(
+      existsSync(progs) ? readdirSync(progs).filter((name) => name.startsWith(STAGING_PREFIX)) : [],
+    ).toEqual([]);
+  });
+
+  it("turns an app that stays open after the helper started into a closable error", async () => {
+    let finishQuit!: () => void;
+    let resolveError!: (state: UpdateState) => void;
+    const errorSeen = new Promise<UpdateState>((resolve) => {
+      resolveError = resolve;
+    });
+    const h = makeHarness({
+      watchdogMs: 30,
+      quit: () =>
+        new Promise<void>((resolve) => {
+          finishQuit = resolve;
+        }),
+      onChange: (state) => {
+        if (state.phase === "error") resolveError(state);
+      },
+    });
+    await h.updater.check();
+    const pending = h.updater.downloadAndInstall();
+    const errored = await errorSeen;
+    expect(errored.phase).toBe("error");
+    expect(errored.error).toMatchObject({ code: "launch", retry: "install" });
+    expect(h.launched).toHaveLength(1);
+    finishQuit();
+    const settled = await pending;
+    expect(settled.phase).toBe("error");
+  });
+
   it("ignores a manual check while a download is running", async () => {
     let resolveFirstProgress!: () => void;
     const firstProgress = new Promise<void>((resolve) => {
@@ -505,25 +575,49 @@ describe("createUpdater", () => {
 });
 
 describe("cleanupUpdateFiles", () => {
-  it("removes the temp folder's entries and stale portable staging folders only", () => {
+  it("removes the temp folder's entries and stale portable staging and backup folders only", () => {
     const tempRoot = join(dir, "tmp");
     mkdirSync(join(tempRoot, "attempt"), { recursive: true });
     writeFileSync(join(tempRoot, "attempt", "partial.exe"), "x");
     const progs = join(dir, "Progs");
     const app = join(progs, "Bobrby Vacancies");
     const stale = join(progs, `${STAGING_PREFIX}old`);
+    const staleBackup = join(progs, "Bobrby Vacancies.old-20261218-100000");
     const other = join(progs, "My Notes");
     mkdirSync(app, { recursive: true });
     mkdirSync(stale, { recursive: true });
+    mkdirSync(staleBackup, { recursive: true });
     mkdirSync(other, { recursive: true });
     writeFileSync(join(stale, "Bobrby Vacancies.exe"), "x");
+    writeFileSync(join(staleBackup, "Bobrby Vacancies.exe"), "x");
     writeFileSync(join(other, "keep.txt"), "keep");
 
     cleanupUpdateFiles(tempRoot, app);
 
     expect(existsSync(tempRoot)).toBe(false);
     expect(existsSync(stale)).toBe(false);
+    expect(existsSync(staleBackup)).toBe(false);
     expect(existsSync(app)).toBe(true);
     expect(existsSync(join(other, "keep.txt"))).toBe(true);
+  });
+
+  it("keeps the newest helper log in the data folder before deleting temp attempts", () => {
+    const tempRoot = join(dir, "tmp-logs");
+    const older = join(tempRoot, "older");
+    const newer = join(tempRoot, "newer");
+    const dataDir = join(dir, "data");
+    mkdirSync(older, { recursive: true });
+    mkdirSync(newer, { recursive: true });
+    writeFileSync(join(older, "apply.log"), "older log");
+    writeFileSync(join(newer, "apply.log"), "newer log");
+    const oldTime = new Date("2026-12-18T09:00:00.000Z");
+    const newTime = new Date("2026-12-18T10:00:00.000Z");
+    utimesSync(join(older, "apply.log"), oldTime, oldTime);
+    utimesSync(join(newer, "apply.log"), newTime, newTime);
+
+    cleanupUpdateFiles(tempRoot, undefined, dataDir);
+
+    expect(existsSync(tempRoot)).toBe(false);
+    expect(readFileSync(join(dataDir, "update-apply.log"), "utf8")).toBe("newer log");
   });
 });

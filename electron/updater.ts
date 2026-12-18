@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 import { RELEASES_LATEST_URL, pickUpdate, type UpdateOffer } from "../lib/update-release";
 import {
@@ -39,10 +47,12 @@ export interface UpdaterDeps {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   makeId?: () => string;
-  extractZip?: (zipPath: string, destination: string) => Promise<void>;
+  extractZip?: (zipPath: string, destination: string, signal?: AbortSignal) => Promise<void>;
   launchHelper?: (args: string[]) => Promise<void>;
   /** How long the portable helper watches the new process before deleting the backup. */
   watchSeconds?: number;
+  /** How long the app may stay open after the helper started before an error restores a close button. */
+  watchdogMs?: number;
 }
 
 export interface Updater {
@@ -291,6 +301,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
         });
       } catch (error) {
         cleanupAttempt();
+        downloadAbort = null;
         if (error instanceof UpdateCancelledError) {
           emit({
             phase: "available",
@@ -308,13 +319,26 @@ export function createUpdater(deps: UpdaterDeps): Updater {
         });
         return state;
       }
+      downloadAbort = null;
 
       try {
         if (deps.flavor === "portable") {
           const appDir = dirname(deps.exePath);
           stagingDir = join(dirname(appDir), STAGING_PREFIX + makeId());
-          await extract(destination, stagingDir);
+          // Unpacking can take half a minute; the dialog shows its own step and
+          // Cancel aborts the PowerShell child instead of the finished download.
+          const prepare = new AbortController();
+          downloadAbort = prepare;
+          emit({
+            phase: "preparing",
+            receivedBytes: state.totalBytes,
+            totalBytes: currentOffer.asset.size,
+            error: null,
+          });
+          await extract(destination, stagingDir, prepare.signal);
           validatePortableTree(stagingDir, currentOffer.version);
+          if (prepare.signal.aborted) throw new UpdateCancelledError();
+          downloadAbort = null;
           // The extracted tree is all the helper needs; drop the archive early.
           rmSync(destination, { force: true });
         }
@@ -360,6 +384,16 @@ export function createUpdater(deps: UpdaterDeps): Updater {
         await launchHelper(args);
       } catch (error) {
         cleanupAttempt();
+        downloadAbort = null;
+        if (error instanceof UpdateCancelledError) {
+          emit({
+            phase: "available",
+            receivedBytes: 0,
+            totalBytes: currentOffer.asset.size,
+            error: null,
+          });
+          return state;
+        }
         const code = error instanceof UpdateStepError ? error.code : "launch";
         emit({
           phase: "error",
@@ -369,7 +403,34 @@ export function createUpdater(deps: UpdaterDeps): Updater {
         return state;
       }
 
-      await deps.quit();
+      // The helper waits for this process to disappear. If the app still sits
+      // open (the helper gave up waiting, or quitting failed), the installing
+      // window must not stay unclosable forever.
+      const watchdog = setTimeout(() => {
+        if (state.phase !== "installing") return;
+        emit({
+          phase: "error",
+          receivedBytes: 0,
+          error: {
+            code: "launch",
+            retry: "install",
+            detail: "the program did not close after the update helper started",
+          },
+        });
+      }, deps.watchdogMs ?? 120_000);
+      watchdog.unref?.();
+      try {
+        await deps.quit();
+      } catch (error) {
+        clearTimeout(watchdog);
+        emit({
+          phase: "error",
+          receivedBytes: 0,
+          error: { code: "launch", retry: "install", detail: describe(error) },
+        });
+        return state;
+      }
+      clearTimeout(watchdog);
       return state;
     })();
 
@@ -400,7 +461,39 @@ export function createUpdater(deps: UpdaterDeps): Updater {
  * Called once on startup before a new updater runs; a folder that Windows
  * still holds is left for the next launch.
  */
-export function cleanupUpdateFiles(tempRoot: string, portableAppDir?: string): void {
+export function cleanupUpdateFiles(
+  tempRoot: string,
+  portableAppDir?: string,
+  dataDir?: string,
+): void {
+  // The helper's log explains a failed swap or rollback; the relaunched app
+  // would otherwise delete it before anyone could read it. Keep the newest one
+  // as `<data>/update-apply.log` before clearing the temp folder.
+  if (dataDir !== undefined) {
+    try {
+      let newest: { path: string; mtime: number } | null = null;
+      if (existsSync(tempRoot)) {
+        for (const entry of readdirSync(tempRoot)) {
+          const logPath = join(tempRoot, entry, "apply.log");
+          try {
+            const info = statSync(logPath);
+            if (info.isFile() && (newest === null || info.mtimeMs > newest.mtime)) {
+              newest = { path: logPath, mtime: info.mtimeMs };
+            }
+          } catch {
+            // This attempt has no log (or is still being written); skip it.
+          }
+        }
+      }
+      if (newest !== null) {
+        mkdirSync(dataDir, { recursive: true });
+        copyFileSync(newest.path, join(dataDir, "update-apply.log"));
+      }
+    } catch {
+      // Keeping the log must never block startup or cleanup.
+    }
+  }
+
   try {
     if (existsSync(tempRoot)) {
       for (const entry of readdirSync(tempRoot)) {
@@ -422,6 +515,7 @@ export function cleanupUpdateFiles(tempRoot: string, portableAppDir?: string): v
 
   if (portableAppDir === undefined) return;
   const parent = dirname(portableAppDir);
+  const backupPrefix = `${basename(portableAppDir)}.old-`;
   let entries: string[] = [];
   try {
     entries = readdirSync(parent);
@@ -429,7 +523,7 @@ export function cleanupUpdateFiles(tempRoot: string, portableAppDir?: string): v
     return;
   }
   for (const entry of entries) {
-    if (!entry.startsWith(STAGING_PREFIX)) continue;
+    if (!entry.startsWith(STAGING_PREFIX) && !entry.startsWith(backupPrefix)) continue;
     const path = join(parent, entry);
     try {
       if (statSync(path).isDirectory()) rmSync(path, { recursive: true, force: true });

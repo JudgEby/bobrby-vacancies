@@ -13,7 +13,7 @@ export interface UpdateAction {
 }
 
 export interface UpdateClose {
-  action: "close" | "cancel-download";
+  action: "close" | "cancel";
   label: string;
 }
 
@@ -156,10 +156,24 @@ export function updateView(state: UpdateState): UpdateView {
         progress: fraction,
         progressText,
         confirm: null,
-        close: { action: "cancel-download", label: "Отменить загрузку" },
+        close: { action: "cancel", label: "Отменить загрузку" },
         busy: true,
       };
     }
+    case "preparing":
+      return {
+        title: "Подготовка обновления",
+        message:
+          "Распаковываем и проверяем скачанный файл. Это может занять полминуты. " +
+          "После проверки программа закроется, установит новую версию и откроется снова.",
+        versions,
+        notes: null,
+        progress: null,
+        progressText: null,
+        confirm: null,
+        close: { action: "cancel", label: "Отменить подготовку" },
+        busy: true,
+      };
     case "installing":
       return {
         title: "Установка обновления",

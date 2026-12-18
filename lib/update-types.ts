@@ -13,6 +13,7 @@ export type UpdatePhase =
   | "upToDate"
   | "available"
   | "downloading"
+  | "preparing"
   | "installing"
   | "error";
 

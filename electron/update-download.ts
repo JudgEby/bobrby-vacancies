@@ -36,6 +36,8 @@ export interface DownloadOptions {
   onProgress?: (received: number, total: number) => void;
   /** How long the server may take to answer with headers before the attempt fails. */
   headersTimeoutMs?: number;
+  /** How long the body may go without sending a byte before the attempt fails. */
+  idleTimeoutMs?: number;
 }
 
 function describe(error: unknown): string {
@@ -89,6 +91,22 @@ export async function downloadUpdateAsset(options: DownloadOptions): Promise<{ b
   }
   clearTimeout(timer);
 
+  let idleTimedOut = false;
+  let idleTimer: NodeJS.Timeout | null = null;
+  const clearIdle = (): void => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  };
+  const armIdle = (): void => {
+    clearIdle();
+    idleTimer = setTimeout(() => {
+      idleTimedOut = true;
+      controller.abort();
+    }, options.idleTimeoutMs ?? 60_000);
+  };
+
   try {
     if (!response.ok) {
       try {
@@ -116,6 +134,7 @@ export async function downloadUpdateAsset(options: DownloadOptions): Promise<{ b
     let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     try {
       reader = response.body.getReader();
+      armIdle();
       for (;;) {
         if (options.signal?.aborted) throw new UpdateCancelledError();
         const { done, value } = await reader.read();
@@ -129,11 +148,14 @@ export async function downloadUpdateAsset(options: DownloadOptions): Promise<{ b
         }
         hash.update(chunk);
         received += chunk.byteLength;
+        armIdle();
         options.onProgress?.(received, total);
       }
+      clearIdle();
       closeSync(fd);
       fd = null;
     } catch (error) {
+      clearIdle();
       if (reader !== null) {
         try {
           await reader.cancel();
@@ -145,9 +167,15 @@ export async function downloadUpdateAsset(options: DownloadOptions): Promise<{ b
       if (error instanceof UpdateCancelledError || options.signal?.aborted) {
         throw new UpdateCancelledError();
       }
+      if (idleTimedOut) {
+        throw new UpdateStepError("download", "the download stopped sending data", {
+          cause: error,
+        });
+      }
       if (error instanceof UpdateStepError) throw error;
       throw new UpdateStepError("download", describe(error), { cause: error });
     } finally {
+      clearIdle();
       if (fd !== null) {
         try {
           closeSync(fd);
@@ -167,6 +195,7 @@ export async function downloadUpdateAsset(options: DownloadOptions): Promise<{ b
     }
     return { bytes: received };
   } finally {
+    clearIdle();
     options.signal?.removeEventListener("abort", abortByCaller);
   }
 }

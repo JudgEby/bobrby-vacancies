@@ -52,6 +52,20 @@ describe("UpdateDialog", () => {
     expect(html).not.toContain("Обновить сейчас");
   });
 
+  it("shows the preparing step with only the cancel button", () => {
+    const html = render(true, {
+      phase: "preparing",
+      latestVersion: "1.2.0",
+      receivedBytes: 4096,
+      totalBytes: 4096,
+    });
+    expect(html).toContain("Подготовка обновления");
+    expect(html).toContain("Распаковываем");
+    expect(html).toContain("Отменить подготовку");
+    expect(html).not.toContain("Обновить сейчас");
+    expect(html).not.toContain("<progress");
+  });
+
   it("shows no buttons while the update is installing", () => {
     const html = render(true, { phase: "installing", latestVersion: "1.2.0" });
     expect(html).toContain("Установка обновления");

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { UpdateStepError } from "../electron/update-download";
+import { UpdateCancelledError, UpdateStepError } from "../electron/update-download";
 import { extractZip, validatePortableTree } from "../electron/update-stage";
 
 let dir: string;
@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 /** Lays out a folder shaped like the portable zip's root. */
@@ -112,5 +112,30 @@ describe("extractZip", () => {
     const error = await extractZip(broken, join(dir, "out")).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(UpdateStepError);
     expect((error as UpdateStepError).code).toBe("extract");
+  });
+
+  it("stops when the caller aborts unpacking", async () => {
+    const source = join(dir, "source-abort");
+    fakePortable(source, "1.2.0");
+    const zip = join(dir, "portable-abort.zip");
+    zipFolder(source, zip);
+    const controller = new AbortController();
+    const promise = extractZip(zip, join(dir, "out-abort"), controller.signal);
+    controller.abort();
+    const error = await promise.catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(UpdateCancelledError);
+  });
+
+  it("gives up on unpacking that takes too long", async () => {
+    const source = join(dir, "source-slow");
+    fakePortable(source, "1.2.0");
+    const zip = join(dir, "portable-slow.zip");
+    zipFolder(source, zip);
+    const error = await extractZip(zip, join(dir, "out-slow"), undefined, 1).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(UpdateStepError);
+    expect((error as UpdateStepError).code).toBe("extract");
+    expect((error as Error).message).toMatch(/timed out/i);
   });
 });

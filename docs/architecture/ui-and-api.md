@@ -79,7 +79,8 @@ a newer version, the button shows its number in a badge. The button and the
 dialog `UpdateDialog` — a native `<dialog class="undo-dialog update-dialog">`
 with wording from `updateView` in `lib/update-view.ts` — show the offer with
 the current and new versions, plain-text release notes, and «Обновить сейчас» /
-«Позже»; download progress with «Отменить загрузку»; «Установка обновления»
+«Позже»; download progress with «Отменить загрузку»; «Подготовка обновления»
+(unpacking the portable archive) with «Отменить подготовку»; «Установка обновления»
 with no buttons while the app closes; or a plain explanation for each error
 code with «Проверить снова» / «Повторить» / «Закрыть». The updater in Electron
 opens the dialog by itself when its startup check finds a newer release and

@@ -69,9 +69,26 @@ describe("updateView", () => {
     expect(view.progress).toBeCloseTo(0.25);
     expect(view.progressText).toBe("1,0 из 4,0 МБ");
     expect(view.confirm).toBeNull();
-    expect(view.close).toEqual({ action: "cancel-download", label: "Отменить загрузку" });
+    expect(view.close).toEqual({ action: "cancel", label: "Отменить загрузку" });
     expect(view.busy).toBe(true);
     expect(view.notes).toBeNull();
+  });
+
+  it("describes preparing the update and offers to cancel it", () => {
+    const view = updateView(
+      state({
+        phase: "preparing",
+        latestVersion: "1.2.0",
+        receivedBytes: 4096,
+        totalBytes: 4096,
+      }),
+    );
+    expect(view.title).toBe("Подготовка обновления");
+    expect(view.message).toContain("Распаковываем");
+    expect(view.confirm).toBeNull();
+    expect(view.close).toEqual({ action: "cancel", label: "Отменить подготовку" });
+    expect(view.busy).toBe(true);
+    expect(view.progress).toBeNull();
   });
 
   it("handles an unknown total size without a fraction", () => {

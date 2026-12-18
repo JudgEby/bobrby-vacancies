@@ -187,7 +187,7 @@ async function start(): Promise<void> {
   windowStateFile = join(dataDir, "window.json");
 
   const updateTempRoot = join(app.getPath("temp"), "bobrby-vacancies-update");
-  cleanupUpdateFiles(updateTempRoot, hasPortableMarker ? exeDir : undefined);
+  cleanupUpdateFiles(updateTempRoot, hasPortableMarker ? exeDir : undefined, dataDir);
   updater = createUpdater({
     currentVersion: app.getVersion(),
     flavor: hasPortableMarker ? "portable" : "installed",

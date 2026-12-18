@@ -45,7 +45,7 @@ export function UpdateDialog({
   }, [open]);
 
   const cannotClose = view.close === null;
-  const cancelAction = view.close?.action === "cancel-download";
+  const cancelAction = view.close?.action === "cancel";
 
   return (
     <dialog
@@ -115,7 +115,7 @@ export function UpdateDialog({
               type="button"
               className="update-dialog-close"
               onClick={() => {
-                if (view.close?.action === "cancel-download") onCancelDownload();
+                if (view.close?.action === "cancel") onCancelDownload();
                 else onClose();
               }}
             >

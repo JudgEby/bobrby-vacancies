@@ -112,6 +112,38 @@ describe("downloadUpdateAsset", () => {
     expect((error as UpdateStepError).code).toBe("download");
   });
 
+  it("fails with download when the body stops sending data and removes the partial file", async () => {
+    const first = Buffer.from("first part");
+    const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(first));
+          init?.signal?.addEventListener("abort", () => {
+            try {
+              controller.error(Object.assign(new Error("aborted"), { name: "AbortError" }));
+            } catch {
+              // The stream may already be closed.
+            }
+          });
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }) as typeof fetch;
+
+    const error = await downloadUpdateAsset({
+      url: "https://example.test/update.exe",
+      destination,
+      sha256: sha256(first),
+      fetchImpl: fakeFetch,
+      idleTimeoutMs: 40,
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(UpdateStepError);
+    expect((error as UpdateStepError).code).toBe("download");
+    expect((error as Error).message).toMatch(/stopped sending|timed out/i);
+    expect(existsSync(destination)).toBe(false);
+  });
+
   it("stops when the caller aborts mid-download and removes the partial file", async () => {
     const controller = new AbortController();
     const first = Buffer.from("part one");

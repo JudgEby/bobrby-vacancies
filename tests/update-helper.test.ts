@@ -33,6 +33,15 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });
 
+async function waitFor(predicate: () => boolean, timeoutMs = 4_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error("timed out waiting for condition");
+}
+
 describe("helperArguments", () => {
   it("passes the installed copy's installer and exe path", () => {
     const spec: HelperSpec = {
@@ -177,5 +186,69 @@ describe.skipIf(process.platform !== "win32")("portable helper (real PowerShell)
     expect(existsSync(staging)).toBe(false);
     // Only the restored app folder stays beside the removed staging folder.
     expect(readdirSync(dir).filter((name) => name.includes(".old-") || name.includes(".failed-"))).toEqual([]);
+  });
+
+  it("keeps the migrated new folder and restores the old database after a migration rollback", async () => {
+    const oldApp = join(dir, "Bobrby Vacancies");
+    mkdirSync(join(oldApp, "data"), { recursive: true });
+    writeFileSync(join(oldApp, "data", "app.db"), "old schema data");
+    writeFileSync(
+      join(oldApp, "fake.cmd"),
+      '@echo off\r\necho old> "%~dp0old-launched.txt"\r\nexit /b 0\r\n',
+    );
+
+    const staging = join(dir, "bobrby-vacancies-update-migrated");
+    mkdirSync(join(staging, "resources", "app"), { recursive: true });
+    // The "new exe" is a batch file: it imitates the new build migrating the
+    // database (new schema + a pre-migration backup) and then exiting early.
+    writeFileSync(
+      join(staging, "fake.cmd"),
+      '@echo off\r\n' +
+        'echo migrated> "%~dp0data\\app.db"\r\n' +
+        'mkdir "%~dp0data\\backups" 2>nul\r\n' +
+        'echo backup-db> "%~dp0data\\backups\\app-v1-to-v2-2026-12-18T10-00-00-000Z.db"\r\n' +
+        "exit /b 0\r\n",
+    );
+    writeFileSync(join(staging, "portable.marker"), "");
+    writeFileSync(
+      join(staging, "resources", "app", "package.json"),
+      JSON.stringify({ version: "9.9.9" }),
+    );
+
+    const dead = spawn(process.execPath, ["-e", "process.exit(0)"]);
+    const oldPid = dead.pid as number;
+    await once(dead, "exit");
+
+    const scriptPath = writeHelperScript(dir);
+    const logPath = join(dir, "apply.log");
+    const result = spawnSync(
+      "powershell.exe",
+      helperArguments(scriptPath, {
+        mode: "portable",
+        oldPid,
+        exePath: join(oldApp, "fake.cmd"),
+        appDir: oldApp,
+        stagingDir: staging,
+        logPath,
+        watchSeconds: 1,
+      }),
+      { encoding: "utf8", timeout: 60_000, windowsHide: true },
+    );
+    expect(result.status, result.stderr).toBe(1);
+    const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+    expect(log).toContain("keeping it");
+
+    // The old copy runs again with the pre-migration database from the backup.
+    await waitFor(() => existsSync(join(oldApp, "old-launched.txt")));
+    expect(readdirSync(oldApp).sort()).toEqual(["data", "fake.cmd", "old-launched.txt"]);
+    expect(readFileSync(join(oldApp, "data", "app.db"), "utf8").trim()).toBe("backup-db");
+    // The new copy and its migrated data stay beside it for recovery.
+    const failed = readdirSync(dir).filter((name) => name.includes(".failed-"));
+    expect(failed).toHaveLength(1);
+    const failedDir = join(dir, failed[0]);
+    expect(readFileSync(join(failedDir, "data", "app.db"), "utf8").trim()).toBe("migrated");
+    expect(existsSync(join(failedDir, "data", "backups"))).toBe(true);
+    expect(existsSync(join(failedDir, "fake.cmd"))).toBe(true);
+    expect(readdirSync(dir).filter((name) => name.includes(".old-"))).toEqual([]);
   });
 });

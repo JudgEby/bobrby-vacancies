@@ -16,7 +16,11 @@ import { join } from "node:path";
  * - portable: renames the app folder to a sibling backup, moves the staged
  *   folder into its place, moves `data` from the backup into the new folder,
  *   and starts the new exe. If the new exe exits during the watch window the
- *   backup is restored and the old exe is started again.
+ *   backup is restored and the old exe is started again. When the new copy
+ *   already migrated the database (a pre-migration copy sits in
+ *   `data\backups`), the old exe gets that copy as its database and the new
+ *   folder with its migrated data is kept as `<app folder>.failed-*` instead
+ *   of being deleted, so the newer exe stays available.
  *
  * Every wait is bounded; each step writes to `apply.log` in the attempt's
  * temp folder.
@@ -161,15 +165,51 @@ function Undo-Portable([string]$Folder, [string]$Backup, [string]$OldExe, [bool]
   Log 'rolling back'
   $newData = Join-Path $Folder 'data'
   $backupData = Join-Path $Backup 'data'
+  $keepNewFolder = $false
   if ($DataMoved -and (Test-Path -LiteralPath $newData) -and (-not (Test-Path -LiteralPath $backupData))) {
+    # If the new copy migrated the database, its backups folder holds a copy
+    # in the old schema. The old exe cannot open the newer schema, so keep the
+    # new folder (with its data) as *.failed-* for the user and give the old
+    # copy its pre-migration database from that backup.
+    $migrationBackups = @()
+    $backupDir = Join-Path $newData 'backups'
     try {
-      Move-Item -LiteralPath $newData -Destination $backupData -ErrorAction Stop
-      Log 'moved data back into the backup'
+      if (Test-Path -LiteralPath $backupDir) {
+        $migrationBackups = @(Get-ChildItem -LiteralPath $backupDir -Filter '*.db' -File | Sort-Object LastWriteTimeUtc -Descending)
+      }
     } catch {
-      Log ('could not move data back: ' + $_.Exception.Message)
+      $migrationBackups = @()
+    }
+    if ($migrationBackups.Count -gt 0) {
+      try {
+        if (-not (Test-Path -LiteralPath $backupData)) {
+          New-Item -ItemType Directory -Path $backupData -Force | Out-Null
+        }
+        Copy-Item -LiteralPath $migrationBackups[0].FullName -Destination (Join-Path $backupData 'app.db') -Force
+        $keepNewFolder = $true
+        Log ('the new copy migrated the database; keeping it and restoring the old database from ' + $migrationBackups[0].FullName)
+      } catch {
+        Log ('could not restore the old database from backups (' + $_.Exception.Message + '); leaving the new folder in place')
+        return
+      }
+    } else {
+      try {
+        Move-Item -LiteralPath $newData -Destination $backupData -ErrorAction Stop
+        Log 'moved data back into the backup'
+      } catch {
+        Log ('could not move data back: ' + $_.Exception.Message)
+      }
     }
   }
-  if (Test-Path -LiteralPath $Folder) {
+  if ($keepNewFolder) {
+    $failed = $Folder + '.failed-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+    try {
+      Move-Item -LiteralPath $Folder -Destination $failed -ErrorAction Stop
+      Log ('kept the new folder at ' + $failed)
+    } catch {
+      Log ('could not move the new folder aside: ' + $_.Exception.Message)
+    }
+  } elseif (Test-Path -LiteralPath $Folder) {
     $removed = $false
     for ($i = 0; $i -lt 10; $i++) {
       try {
@@ -270,7 +310,7 @@ function Apply-Portable {
       return 1
     }
   }
-  $newExe = Join-Path $AppDir 'Bobrby Vacancies.exe'
+  $newExe = Join-Path $AppDir (Split-Path -Leaf $ExePath)
   Log ('starting ' + $newExe)
   $child = $null
   try {
