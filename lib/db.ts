@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { migrateSchema, SCHEMA_SQL } from "./schema";
+import { migrateDatabase, type MigrationOptions } from "./migrations";
 
 /**
  * Where the app keeps its data: the database, the crawl log and anything else
@@ -26,16 +26,32 @@ export function resolveDatabasePath(env: Partial<NodeJS.ProcessEnv> = process.en
 
 /**
  * Opens (and creates if needed) a database file: WAL for concurrent readers,
- * foreign keys so a contact row cannot outlive its vacancy, and the idempotent
- * DDL applied on every open.
+ * foreign keys so a contact row cannot outlive its vacancy, and the versioned
+ * migrations that bring the file up to the schema of this build. A failed
+ * migration closes the handle and throws `MigrationError`; a database newer
+ * than this build throws `SchemaTooNewError` untouched.
  */
-export function openDatabase(filePath: string): Database.Database {
+export function openDatabase(
+  filePath: string,
+  options: MigrationOptions = {},
+): Database.Database {
   mkdirSync(dirname(filePath), { recursive: true });
   const db = new Database(filePath);
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
-  db.exec(SCHEMA_SQL);
-  migrateSchema(db);
+  // Two processes (the server and the crawl) open the same file: wait for the
+  // other writer instead of failing on a busy lock.
+  db.pragma("busy_timeout = 5000");
+  try {
+    migrateDatabase(db, filePath, options);
+  } catch (error) {
+    try {
+      if (db.open) db.close();
+    } catch {
+      // The handle is being discarded with the failure.
+    }
+    throw error;
+  }
   return db;
 }
 

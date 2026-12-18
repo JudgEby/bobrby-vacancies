@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { openDatabase } from "../lib/db";
@@ -49,9 +50,13 @@ describe("settings", () => {
   it("adds the table to a database created before settings existed", () => {
     const dir = mkdtempSync(join(tmpdir(), "bobrby-old-"));
     const file = join(dir, "app.db");
-    // A database from the build before this phase: every table except settings.
-    const old = openDatabase(file);
-    old.exec("DROP TABLE settings");
+    // A pre-versioning database (user_version 0) from the build before this
+    // phase: an old action_log and no settings table at all.
+    const old = new Database(file);
+    old.exec(`CREATE TABLE action_log (
+      id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, action TEXT NOT NULL,
+      vacancy_id INTEGER, unp TEXT, title TEXT NOT NULL, company TEXT,
+      prev_status TEXT, next_status TEXT)`);
     old.close();
 
     const reopened = openDatabase(file);
