@@ -1,10 +1,5 @@
-import { getDatabase } from "@/lib/db";
-import {
-  TagNameTakenError,
-  TagNotFoundError,
-  UnknownVacancyError,
-  listTags,
-} from "@/lib/repository";
+import { TagNameTakenError, TagNotFoundError, UnknownVacancyError } from "@/core/domain/errors";
+import { getRepositories } from "@/lib/repositories";
 import { applyTagCommand, parseTagCommand } from "@/lib/tag-commands";
 import { TAG_NAME_TAKEN_MESSAGE } from "@/lib/tags";
 
@@ -15,8 +10,9 @@ export const dynamic = "force-dynamic";
  * card's menu and by the settings, so both show the same words and colours.
  */
 export async function GET(): Promise<Response> {
+  const repos = getRepositories();
   return Response.json(
-    { tags: listTags(getDatabase()) },
+    { tags: await repos.tags.list() },
     { headers: { "cache-control": "no-store" } },
   );
 }
@@ -41,7 +37,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!parsed.ok) return fail(parsed.error, 400);
 
   try {
-    const tag = applyTagCommand(getDatabase(), parsed.command);
+    const tag = await applyTagCommand(getRepositories(), parsed.command);
     if (parsed.command.action === "delete") return Response.json({ ok: true });
     return Response.json({ tag }, { status: parsed.command.action === "create" ? 201 : 200 });
   } catch (error) {

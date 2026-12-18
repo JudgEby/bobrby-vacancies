@@ -9,6 +9,7 @@ import { closeDatabase, getDatabase } from "../lib/db";
 import { readRecentActions } from "../lib/action-log";
 import { createTag, listTags, upsertVacancy } from "../lib/repository";
 import { applyTagCommand } from "../lib/tag-commands";
+import { getRepositories } from "../lib/repositories";
 import { makeCard } from "./helpers/card";
 
 let dir: string;
@@ -89,7 +90,7 @@ describe("POST /api/undo", () => {
 describe("POST /api/undo with a deleted tag", () => {
   it("answers 409 when the tag's name came back", async () => {
     const tag = createTag(getDatabase(), "Доставка", "green");
-    applyTagCommand(getDatabase(), { action: "delete", id: tag.id });
+    await applyTagCommand(getRepositories(), { action: "delete", id: tag.id });
     createTag(getDatabase(), "доставка", "blue");
 
     const chips = readRecentActions(getDatabase());
@@ -102,7 +103,7 @@ describe("POST /api/undo with a deleted tag", () => {
 
   it("brings the tag back and reports success", async () => {
     const tag = createTag(getDatabase(), "Доставка", "green");
-    applyTagCommand(getDatabase(), { action: "delete", id: tag.id });
+    await applyTagCommand(getRepositories(), { action: "delete", id: tag.id });
 
     const response = await post({ id: readRecentActions(getDatabase())[0].id });
     expect(response.status).toBe(200);

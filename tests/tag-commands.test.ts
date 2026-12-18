@@ -5,6 +5,8 @@ import {
   applyTagCommand,
   parseTagCommand,
 } from "../lib/tag-commands";
+import { createDesktopRepositories } from "../adapters/desktop/repositories";
+import type { Repositories } from "../core/ports/repositories";
 import { readRecentActions } from "../lib/action-log";
 import {
   TagNameTakenError,
@@ -20,10 +22,12 @@ import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
 let test: TestDatabase;
 let db: Database.Database;
+let repos: Repositories;
 
 beforeEach(() => {
   test = createTestDatabase();
   db = test.db;
+  repos = createDesktopRepositories(db);
 });
 
 afterEach(() => test.close());
@@ -78,13 +82,13 @@ describe("parseTagCommand", () => {
 });
 
 describe("applyTagCommand", () => {
-  it("creates, renames and recolours through the repository", () => {
-    expect(applyTagCommand(db, { action: "create", name: " Склад ", color: "ochre" })).toMatchObject({
+  it("creates, renames and recolours through the repository", async () => {
+    expect(await applyTagCommand(repos, { action: "create", name: " Склад ", color: "ochre" })).toMatchObject({
       name: "Склад",
       color: "ochre",
     });
-    const tag = applyTagCommand(db, { action: "create", name: "Доставка", color: "green" });
-    expect(applyTagCommand(db, { action: "update", id: tag.id, name: "Доставка", color: "rose" })).toMatchObject(
+    const tag = await applyTagCommand(repos, { action: "create", name: "Доставка", color: "green" });
+    expect(await applyTagCommand(repos, { action: "update", id: tag.id, name: "Доставка", color: "rose" })).toMatchObject(
       { color: "rose" },
     );
     expect(listTags(db).map((row) => [row.name, row.color])).toEqual([
@@ -93,9 +97,9 @@ describe("applyTagCommand", () => {
     ]);
   });
 
-  it("attaches a tag created with a vacancy id", () => {
+  it("attaches a tag created with a vacancy id", async () => {
     const vacancy = upsertVacancy(db, makeCard(), new Date()).id;
-    const tag = applyTagCommand(db, {
+    const tag = await applyTagCommand(repos, {
       action: "create",
       name: "Срочно",
       color: "rose",
@@ -104,32 +108,32 @@ describe("applyTagCommand", () => {
     expect(tagsForVacancies(db, [vacancy]).get(vacancy)).toEqual([tag]);
   });
 
-  it("passes the repository's refusals through", () => {
+  it("passes the repository's refusals through", async () => {
     createTag(db, "Доставка", "green");
-    expect(() => applyTagCommand(db, { action: "create", name: "доставка", color: "blue" })).toThrow(
+    await expect(applyTagCommand(repos, { action: "create", name: "доставка", color: "blue" })).rejects.toThrow(
       TagNameTakenError,
     );
-    expect(() =>
-      applyTagCommand(db, { action: "update", id: 999, name: "Склад", color: "blue" }),
-    ).toThrow(TagNotFoundError);
+    await expect(
+      applyTagCommand(repos, { action: "update", id: 999, name: "Склад", color: "blue" }),
+    ).rejects.toThrow(TagNotFoundError);
   });
 });
 
 describe("deleting a tag", () => {
-  it("removes the tag, its links and leaves one chip", () => {
+  it("removes the tag, its links and leaves one chip", async () => {
     const vacancyId = upsertVacancy(db, makeCard(), new Date()).id;
     const tag = createTag(db, "Доставка", "green");
     setVacancyTag(db, vacancyId, tag.id, true);
 
-    applyTagCommand(db, { action: "delete", id: tag.id });
+    await applyTagCommand(repos, { action: "delete", id: tag.id });
 
     expect(listTags(db)).toEqual([]);
     expect(tagsForVacancies(db, [vacancyId]).get(vacancyId) ?? []).toEqual([]);
     expect(readRecentActions(db)[0]).toMatchObject({ action: "tag-delete", title: "Доставка" });
   });
 
-  it("refuses an unknown tag", () => {
-    expect(() => applyTagCommand(db, { action: "delete", id: 999 })).toThrow(TagNotFoundError);
+  it("refuses an unknown tag", async () => {
+    await expect(applyTagCommand(repos, { action: "delete", id: 999 })).rejects.toThrow(TagNotFoundError);
     expect(readRecentActions(db)).toEqual([]);
   });
 });

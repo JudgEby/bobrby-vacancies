@@ -367,12 +367,12 @@ describe("a deleted tag", () => {
     ).toBe("Удалил тэг · Доставка");
   });
 
-  it("records one chip for the tag itself, not for a vacancy", () => {
+  it("records one chip for the tag itself, not for a vacancy", async () => {
     const first = vacancy("15_1");
     const tag = createTag(db, "Доставка", "green");
     setVacancyTag(db, first, tag.id, true);
 
-    applyTagCommand(db, { action: "delete", id: tag.id });
+    await applyTagCommand(repos, { action: "delete", id: tag.id });
 
     const chips = readRecentActions(db);
     expect(chips).toHaveLength(1);
@@ -381,13 +381,13 @@ describe("a deleted tag", () => {
     expect(tagsForVacancies(db, [first]).get(first) ?? []).toEqual([]);
   });
 
-  it("restores the tag with its colour and every vacancy that still exists", () => {
+  it("restores the tag with its colour and every vacancy that still exists", async () => {
     const first = vacancy("15_1");
     const second = vacancy("15_2");
     const tag = createTag(db, "Доставка", "green");
     setVacancyTag(db, first, tag.id, true);
     setVacancyTag(db, second, tag.id, true);
-    applyTagCommand(db, { action: "delete", id: tag.id });
+    await applyTagCommand(repos, { action: "delete", id: tag.id });
 
     db.prepare("DELETE FROM vacancies WHERE id = ?").run(second);
     undoAction(db, readRecentActions(db)[0].id);
@@ -399,9 +399,9 @@ describe("a deleted tag", () => {
     expect(readRecentActions(db)).toEqual([]);
   });
 
-  it("refuses to restore when the name was taken again, and keeps the chip", () => {
+  it("refuses to restore when the name was taken again, and keeps the chip", async () => {
     const tag = createTag(db, "Доставка", "green");
-    applyTagCommand(db, { action: "delete", id: tag.id });
+    await applyTagCommand(repos, { action: "delete", id: tag.id });
     createTag(db, "доставка", "blue");
 
     expect(() => undoAction(db, readRecentActions(db)[0].id)).toThrow(TagNameTakenError);
