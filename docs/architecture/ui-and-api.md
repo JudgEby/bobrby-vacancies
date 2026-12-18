@@ -1,8 +1,8 @@
 # UI and API
 
 Covers: `app/` (layouts, pages, components, route handlers), `lib/sidebar.ts` (the
-frame's column data), `lib/state.ts` (the state commands behind `/api/state`),
-`lib/search.ts` (the search word and the list addresses), `lib/tag-filter.ts`
+frame's column data), `lib/update-view.ts`, `lib/update-types.ts` and
+`lib/update-bridge.ts` (the sidebar update button and its dialog), `lib/state.ts` (the state commands behind `/api/state`), `lib/search.ts` (the search word and the list addresses), `lib/tag-filter.ts`
 (which tags narrow the list and how), `lib/tag-client.ts` (the browser's way to
 the dictionary), `lib/tag-menu-placement.ts` (which way the tag menu opens and
 how tall it may be) and the routes the browser calls.
@@ -32,8 +32,8 @@ icon metadata; a colour change is one hex value in that file.
 `RootLayout` in `app/layout.tsx` draws the frame every screen shares: `.frame`
 is a two-column grid, and `Sidebar` (`app/_components/sidebar.tsx`) is the left
 column — the name «Вакансии Бобруйска», «локальный трекер · N вакансий в базе»,
-the sync panel and the footer of three rows: «О программе», «Поблагодарить и
-связаться» and «Настройки». The name is a link home rather than the page's
+the sync panel and the footer of rows: «О программе», «Поблагодарить и
+связаться», in the desktop app «Обновить программу» and «Настройки». The name is a link home rather than the page's
 `h1`, so the vacancy page keeps its own `h1`: on the list (`usePathname` says
 `/`) it is plain text — a link to the page already showing reads as a button
 that does nothing — while on every other screen it is the link home, and only
@@ -69,6 +69,24 @@ to the system browser); «Настройки» opens the settings view. The dict
 drawn from the props the server read, never fetched by the browser: a tag
 created in a card's menu refreshes the page, and the fresh list arrives with
 that refresh.
+
+Between the contact link and «Настройки» sits `UpdateControl`, an accented
+pill button «Обновить программу» that appears only in the packaged desktop app
+(`window.bobrbyUpdater` exists); a plain browser and `npm run dev` render
+nothing, keeping the server HTML and the first client render identical
+(`useSyncExternalStore` with a `false` server snapshot). When the updater knows
+a newer version, the button shows its number in a badge. The button and the
+dialog `UpdateDialog` — a native `<dialog class="undo-dialog update-dialog">`
+with wording from `updateView` in `lib/update-view.ts` — show the offer with
+the current and new versions, plain-text release notes, and «Обновить сейчас» /
+«Позже»; download progress with «Отменить загрузку»; «Установка обновления»
+with no buttons while the app closes; or a plain explanation for each error
+code with «Проверить снова» / «Повторить» / «Закрыть». The updater in Electron
+opens the dialog by itself when its startup check finds a newer release and
+remembers «Позже» for that version; pressing the button opens the same dialog
+and asks GitHub again when nothing newer is known. While installing the dialog
+cannot be dismissed and Escape is ignored. The dialog never renders release
+notes as HTML.
 
 «Настройки» swaps the column's main view for the settings view — «← Назад», a
 heading, `TextSizeControl` and the version — without touching the address. Both

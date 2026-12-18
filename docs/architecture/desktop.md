@@ -1,14 +1,16 @@
 # Desktop application
 
 Covers: `electron/` (`main.ts`, `server.ts`, `splash.ts`, `port.ts`,
-`data-dir.ts`, `quit.ts`), `scripts/desktop/` (the build, dev, prune and OCR
+`data-dir.ts`, `quit.ts`, `updater.ts`, `update-download.ts`, `update-stage.ts`,
+`update-helper.ts`, `preload.ts`), `scripts/desktop/` (the build, dev, prune and OCR
 smoke scripts), `scripts/release.mjs`,
 `electron-builder.yml`, `electron-builder.portable.yml`, the `output:
 "standalone"` and `NEXT_PUBLIC_APP_VERSION` entries in `next.config.ts`, the
-first-run branch in `app/page.tsx`, the version line in
-`app/_components/sidebar.tsx`.
+first-run branch in `app/page.tsx`, the version line and update control in
+`app/_components/sidebar.tsx`, and `lib/update-*.ts`.
 Read when: changing the window, the startup sequence, where user data lives,
-the installer, the portable build, the release command, or the crawl's packaging.
+the installer, the portable build, the release command, the in-app updater,
+or the crawl's packaging.
 Design: `docs/superpowers/specs/2026-12-11-electron-desktop-design.md`
 (working file, not committed).
 
@@ -53,7 +55,10 @@ Bobrby Vacancies.exe (Electron main)
   «Отмена» the window comes back, even if the user had already closed it. A
   dead server never blocks the quit — every failure of that check means
   "nothing is running".
-- No tray icon and no work that outlives the window.
+- No tray icon and no work that outlives the window, except the detached update
+  helper (see `## Updating`). In the packaged app the window loads
+  `preload.cjs` beside `main.cjs`, which exposes only the six updater methods
+  as `window.bobrbyUpdater`; development has no preload.
 - Window place and size: the `close` event saves `getNormalBounds()` and
   `isMaximized()` to `window.json` beside the database (`data\window.json` for
   a portable copy, `%APPDATA%\BobrbyVacancies\window.json` for the installer;
@@ -176,7 +181,11 @@ HTML with cheerio and recognises `tests/fixtures/ocr-samples/phone-01.png` as
 
 The icon is rendered from `app/icon.svg` with sharp at build time. The version
 comes from `package.json` and reaches the UI through
-`NEXT_PUBLIC_APP_VERSION` (see `lib/version.ts`).
+`NEXT_PUBLIC_APP_VERSION` (see `lib/version.ts`). `build.mjs` also bundles
+`electron/preload.ts` into `build/desktop/preload.cjs`; both electron-builder
+configs list it in `files`, and `checkUnpacked` fails if either `main.cjs` or
+`preload.cjs` is missing from `resources/app/build/desktop/`. `desktop:dev`
+bundles the preload too, but development creates the window without it.
 
 ## Unsigned builds
 
@@ -219,16 +228,77 @@ runs only on the owner's Windows PC.
 Release notes are written in Russian and always end with two practical
 sections: **Установка** (installer and portable archive, SmartScreen warning)
 and **Как обновлять программу** matching `docs/desktop/install-ru.md`
-(§Обновление программы): close the program and either run the new installer
-over the old version (data stays in `%APPDATA%\BobrbyVacancies`) or extract the
-new portable zip over the same folder keeping `data` beside the program. The
-same instructions go into `docs/desktop/install-ru.md` when the update process
-changes.
+(§Обновление программы): in builds with the in-app updater both copies update
+through «Обновить программу» in the program itself (the installed copy takes
+the setup exe, the portable copy the zip, from this release); updating by hand
+by closing the program and installing the new setup over the old version or
+extracting the new zip over the same folder keeping `data` stays the fallback
+and the only way from the first 1.0.0 release. The same instructions go into
+`docs/desktop/install-ru.md` when the update process changes.
 
 ## Updating
 
-There is no in-app updater or version check: a new version is a new release
-file from the owner, installed or unpacked as described in `install-ru.md`
-(§Обновление программы). Installing over the old version keeps the database,
-because it lives outside the program folder; the portable copy keeps its
-`data` folder inside the program folder.
+The packaged app checks GitHub's latest release in the background on startup
+and offers a newer version in a modal dialog; «Обновить программу» in the
+sidebar footer opens the same dialog and checks again when nothing newer is
+known. In a plain browser and in development `window.bobrbyUpdater` does not
+exist, so the button is not rendered.
+
+- **Release lookup.** `createUpdater` in `electron/updater.ts` fetches
+  `RELEASES_LATEST_URL` (`lib/update-release.ts`) with a 15 s timeout.
+  `pickUpdate` reads `tag_name` (`v<major>.<minor>.<patch>`), the release body
+  (plain-text notes) and the asset named for this build: installed copies need
+  `Bobrby-Vacancies-Setup-<version>.exe`, portable copies
+  `Bobrby-Vacancies-<version>-win-x64.zip`. The asset's GitHub `digest` must be
+  `sha256:<64 hex>`; a release without the matching asset or digest is reported
+  as an error, never as "up to date". A check failure during the startup check
+  is silent (the previous state stays); a manual check shows the explanation.
+- **State and bridge.** The main process owns `UpdateState` (`lib/update-types.ts`):
+  `idle | checking | upToDate | available | downloading | installing | error`,
+  plus versions, notes, bytes and a coded error. `electron/preload.ts` exposes
+  `getState`, `check`, `downloadAndInstall`, `cancel`, `dismiss` and
+  `onState` as six IPC calls over `ipcMain.handle("updater:*")` and one
+  `updater:state` broadcast to the app window; requests from any other sender
+  are refused. The modal (`app/_components/update-dialog.tsx`) and the button
+  (`app/_components/update-control.tsx`) render the wording chosen by
+  `updateView` in `lib/update-view.ts`. On startup the dialog opens by itself
+  once per newer version; «Позже» calls `dismiss`, which the updater remembers
+  for that version in this run.
+- **Download and verify.** `downloadUpdateAsset` (`electron/update-download.ts`)
+  streams the asset into `<temp>/bobrby-vacancies-update/<attempt>/`, hashes the
+  bytes as they arrive, reports throttled progress and deletes the partial file
+  on cancel or any failure; it returns only when the SHA-256 equals the digest.
+  `Cancel` aborts the request and returns the dialog to the offer.
+- **Crawl protection.** Before a download and again before starting the helper
+  the updater asks `crawlRunning(baseUrl)` (`electron/quit.ts`); while a crawl
+  holds the lock it reports `crawl-running` and neither starts a download nor
+  closes the app.
+- **Portable staging.** The zip is unpacked with PowerShell `Expand-Archive`
+  (`electron/update-stage.ts`) into a sibling folder
+  `bobrby-vacancies-update-<id>` next to the portable app folder;
+  `validatePortableTree` requires `Bobrby Vacancies.exe`, `portable.marker` and
+  `resources/app/package.json` with the new version. The zip is deleted once
+  the tree is validated.
+- **Helper.** `writeHelperScript` writes `apply.ps1` (`electron/update-helper.ts`)
+  into the attempt folder; `runHelperDetached` starts it with PowerShell hidden
+  and detached, and only after that does the updater call `quitForUpdate`
+  (sets `quitting`, stops the local server, calls `app.quit()` without the
+  crawl question). The helper waits up to 60 s for the old PID, then:
+  - installed: runs the downloaded setup with `/S` (per-user, no elevation),
+    removes the installer, checks the exe exists and starts it again;
+  - portable: renames the app folder to a sibling `.old-<stamp>` backup, moves
+    the staged folder into place, moves `backup\data` to the new folder's
+    `data` (the database is never copied through or rewritten), starts the new
+    exe and watches it for 10 s (`WatchSeconds` in tests). If it exited early,
+    `Undo-Portable` moves the data back into the backup, removes the failed
+    folder, restores the backup and starts the old exe; on success the backup
+    is deleted. Everything is logged to `apply.log` in the attempt folder.
+- **Cleanup.** `cleanupUpdateFiles` runs at startup: it removes entries in
+  `<temp>/bobrby-vacancies-update/` and, for the portable build, stale sibling
+  folders starting with `bobrby-vacancies-update-`. Failures are ignored (a
+  helper may still hold a file) and the next launch retries.
+
+The build stays unsigned, so Windows SmartScreen can still show its warning
+when the program itself is first run; the updater downloads with Node's fetch,
+so files it fetches carry no Mark-of-the-Web. The first update from 1.0.0 has
+no updater and stays manual (see `docs/desktop/install-ru.md`).

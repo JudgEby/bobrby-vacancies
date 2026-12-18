@@ -44,23 +44,23 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run desktop:dev` | the Electron window against `npm run dev` (needs the dev server running) |
 | `npm run desktop:build` | the Windows installer and the portable zip |
 
-Every test builds its own SQLite file in a temp directory: `npm test` never
-touches `data/app.db`.
+Each test builds its own SQLite file in a temp folder: `npm test` never touches
+`data/app.db`.
 
 ## Structure
 
 | Path | Contents |
 |---|---|
-| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `about/page.tsx` (the guide), `not-found.tsx`, `_components/` (sidebar, search-box, card, feed, detail, tags, bulk-bar, undo, sync, …), `globals.css`, `api/` (list, state, tags, undo, sync, settings) |
-| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `tags.ts`, `tag-filter.ts`, `tag-commands.ts`, `tag-client.ts`, `tag-menu-placement.ts`, `links.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts` |
+| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `about/page.tsx` (the guide), `not-found.tsx`, `_components/` (sidebar, card, tags, …), `globals.css`, `api/` (list, state, tags, undo, sync, settings) |
+| `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `migrations.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `tags.ts`, `tag-filter.ts`, `tag-commands.ts`, `tag-client.ts`, `tag-menu-placement.ts`, `links.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts`, `update-*.ts` |
 | `scripts/` | `sync.ts` (`npm run sync`), `release.mjs`; `desktop/` — build and dev launchers |
-| `electron/` | the desktop shell: `main.ts` (window, quit, menu), `window-state.ts` (saved place), `server.ts` (Next server), `port.ts`, `data-dir.ts`, `quit.ts`; packaging: `electron-builder.yml`, `electron-builder.portable.yml` |
+| `electron/` | desktop shell: `main.ts`, `window-state.ts`, `server.ts`, `port.ts`, `data-dir.ts`, `quit.ts`, `preload.ts`, `updater.ts`, `update-*.ts`; packaging: `electron-builder.yml`, `electron-builder.portable.yml` |
 | `instrumentation.ts` | opens the database when the Next.js server boots |
-| `tests/` | `vitest` tests, their `helpers/`, and the frozen pages in `fixtures/` |
-| `docs/architecture/` | what the code does, one topic per file |
-| `docs/ROADMAP.md` | the build order: one phase per session, with acceptance checks |
-| `docs/desktop/` | Russian desktop one-pager for users |
-| `data/` | the SQLite file, its caches and logs; contents git-ignored except `.gitkeep` |
+| `tests/` | `vitest` tests, `helpers/`, frozen pages in `fixtures/` |
+| `docs/architecture/` | what the code does, per topic |
+| `docs/ROADMAP.md` | build order: one phase per session, with checks |
+| `docs/desktop/` | Russian user guide |
+| `data/` | SQLite file, caches and logs; git-ignored except `.gitkeep` |
 | `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` | approved design and reasoning |
 
 ## Skills
@@ -70,7 +70,7 @@ one at that step.
 
 | Step in this project | Skill | Limits here |
 |---|---|---|
-| a feature or a behaviour change is described | `brainstorming` | the outcome is an agreed design, not code; do not start building until the owner approves |
+| a feature or a behaviour change is described | `brainstorming` | an agreed design, not code; do not start building until approved |
 | a bug or an unexpected result appears | `systematic-debugging` | find the cause first; no fix before the cause is confirmed |
 | a multi-step task is agreed | `writing-plans`, then `executing-plans` | the plan is a working file under `docs/superpowers/plans/`, git-ignored |
 | code is written or fixed | `test-driven-development` | a failing test first, once a test runner exists |
@@ -100,7 +100,8 @@ committed; they are not project documentation.
 | change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `lib/sync.ts` (`runSync`), `lib/sync-runs.ts`, `lib/repository.ts` (`archiveMissing`), `scripts/sync.ts` | `npm test` (`tests/sync.test.ts`, sync-runs and archival tests) |
 | change the sync button, the progress bar or the auto-refresh rule | `sync-pipeline.md` (§Automatic refresh) | `lib/sync-control.ts`, `lib/sync-poll.ts`, `lib/sync-summary.ts`, `app/api/sync/` | `npm test` (the sync tests), `npm run build` |
 | change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `lib/ocr.ts` (`runOcrPass`, `createEngine`), `lib/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (the OCR tests), `npm run typecheck` |
-| change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/db.ts` | `npm test` (db and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
+| change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/migrations.ts`, `lib/db.ts` | `npm test` (db, migrations and repository tests), `npm run build`, a fresh database is created and an old one keeps its data |
+| change the in-app updater or the update button | `desktop.md` §Updating, `ui-and-api.md` | `electron/updater.ts`, `preload.ts`, `lib/update-*.ts`, `app/_components/update-*.tsx` | `npm test` (update tests), `npm run typecheck`, `npm run build`, `npm run desktop:build` |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` | `npm test` (vacancy-tabs tests) |
 | change a tab, the search, a card or the endless scroll | `ui-and-api.md` (List) | `app/page.tsx`, `app/_components/`, `lib/list-*.ts`, `lib/search.ts`, `lib/tab-membership.ts`, `app/api/list/route.ts` | `npm test` (list-page, list-paging, list-route, vacancy-feed), `npm run build`, check in the browser |
 | change the frame, sidebar, settings or about page | `ui-and-api.md` (Frame and sidebar; About) | `app/layout.tsx`, `app/_components/sidebar.tsx`, `lib/sidebar.ts`, `lib/links.ts`, `app/about/page.tsx`, `app/globals.css` | `npm test` (sidebar, sidebar-view, root-layout, about-page), `npm run build`, check in the browser |
@@ -113,30 +114,29 @@ committed; they are not project documentation.
 | change the desktop shell, packaging or data location | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml`, `next.config.ts` | `npm test` (the electron tests), `npm run desktop:build`, the plan's smoke checklist |
 | Anything not listed above | `overview.md` | — | — |
 
-IMPORTANT: start with the files mapped to your task; read the code they point
-to, never the whole `docs/architecture/` at once.
+IMPORTANT: start with the mapped files; read the code they point to, not all of
+`docs/architecture/`.
 
 ## Docs Hygiene
 
 - **`AGENTS.md` is a map, not a journal.** A change belongs in the
   `docs/architecture/` file whose `Covers:` line names the code; add `Read when:`
-  instead of growing this file. Limit: 12 000 characters without `\r`, checked
-  after every edit with
+  instead of growing this file. Limit: 12 000 characters without `\r`; after
+  every edit check
   `python -c "print(len(open('AGENTS.md', encoding='utf-8').read()))"`. Crossing
-  it moves details into their topic file in the same work.
+  it moves details into their topic file.
 - Code is the source of truth. When documentation and implemented code disagree,
   fix the documentation.
-- A file added to or removed from `docs/architecture/` updates the Read Map
+- Adding or removing a `docs/architecture/` file updates the Read Map
   immediately; never delete a stale file silently — propose removal.
-- Do not document plans as facts: a feature that does not exist is marked
+- Do not document plans as facts: an absent feature is marked
   `Planned (not implemented)`, or left out.
-- Definition of done: compare the changed code with the `Covers:` lines of the
-  files that mention it, and update the description — or confirm it still holds.
+- Definition of done: compare changed code with the `Covers:` lines of files
+  mentioning it; update the description or confirm it holds.
 - Code references in `AGENTS.md` and `docs/architecture/` are a name plus its
-  file — `HomePage` in `app/page.tsx`; a spot without its own name is the
-  enclosing symbol plus a few words on what to look for. Line numbers shift with
-  every edit above them; names survive and are found by search. The `path:line`
-  format is for chat replies, not for files in the repo.
+  file — `HomePage` in `app/page.tsx`; an unnamed spot is the enclosing symbol
+  plus what to look for. Line numbers shift; names survive. `path:line` is for
+  chat replies, not repo files.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

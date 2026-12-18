@@ -1,18 +1,21 @@
 # Data model
 
-Covers: `data/app.db`, the SQLite schema and its invariants: the DDL lives in
-`lib/schema.ts`, the opener in `lib/db.ts`, the queries in `lib/repository.ts`
-and `lib/sync-runs.ts`, the owner's writes in `lib/state.ts` and
-`lib/tag-commands.ts`.
+Covers: `data/app.db`, the SQLite schema and its invariants: the baseline DDL
+lives in `lib/schema.ts`, the versioned migration list, backups and restore in
+`lib/migrations.ts`, the opener in `lib/db.ts`, the queries in
+`lib/repository.ts` and `lib/sync-runs.ts`, the owner's writes in `lib/state.ts`
+and `lib/tag-commands.ts`.
 Read when: adding a field, writing a query, changing how marks, tags or archive
 state are stored, or wondering why owner data lives in a separate table.
 
-Status: implemented (Phase 2). `lib/db.ts` opens the file, sets WAL and foreign
-keys and applies the DDL on every open; `instrumentation.ts` (project root — the
-only place Next.js picks it up) opens it when the server boots, so a missing
-`data/app.db` is recreated at startup. `data/` is git-ignored except
-`data/.gitkeep`. The owner's marks, notes and employer hides are written by
-`applyStateCommand` in `lib/state.ts` (Phase 6); no column was added for them.
+Status: implemented (Phase 2). `lib/db.ts` opens the file, sets WAL, foreign
+keys and a 5 s busy timeout, and runs the versioned migrations
+(`migrateDatabase`) that bring it to the schema of this build;
+`instrumentation.ts` (project root — the only place Next.js picks it up) opens
+it when the server boots, so a missing `data/app.db` is created at startup.
+`data/` is git-ignored except `data/.gitkeep`. The owner's marks, notes and
+employer hides are written by `applyStateCommand` in `lib/state.ts` (Phase 6);
+no column was added for them.
 
 ## Tables
 
@@ -146,7 +149,37 @@ CREATE INDEX idx_vacancy_tags_tag ON vacancy_tags(tag_id);
 CREATE UNIQUE INDEX idx_action_tag ON action_log(tag_id) WHERE tag_id IS NOT NULL;
 ```
 
-Database settings: WAL mode, foreign keys on.
+Database settings: WAL mode, foreign keys on, `busy_timeout = 5000`.
+
+## Schema versions and migrations
+
+Every database carries its schema version in `PRAGMA user_version`, and
+`MIGRATIONS` in `lib/migrations.ts` is the ordered list of steps. Version 1 is
+the baseline: `SCHEMA_SQL` plus `migrateSchema` in `lib/schema.ts`, which adds
+the columns older files lacked (`action_log.batch`, `tag_id`, `tag_json`). A
+fresh file and any pre-versioning file (`user_version` 0) take that same path;
+an already current file is opened with no work and no backup.
+
+Each future schema change appends a new step `{version, name, up}` with the
+next number and never edits a shipped step, so a database left years behind
+walks all pending steps in order on one open. Each step runs in its own
+`BEGIN IMMEDIATE` transaction that also bumps `user_version`; a second process
+opening the same file waits for the lock and then sees the newer version.
+`openDatabase` keeps its signature, and tests may pass their own `migrations`
+list to exercise long chains.
+
+Before a file that already has user tables is changed, `migrateDatabase` writes
+a consistent copy with `VACUUM INTO` to
+`<database folder>/backups/<name>-v<from>-to-v<to>-<stamp>.db` (e.g.
+`app-v0-to-v1-2026-12-18T10-00-00-000Z.db`). Fresh empty files get no copy. If
+the copy cannot be written, no migration runs. After every step
+`PRAGMA integrity_check` must return `ok`; if a step or the check fails, the
+backup is copied back over the database file (its `-wal`/`-shm` sidecars are
+removed) and `MigrationError` names the backup and says the data was kept as it
+was. Backups are never deleted automatically. A file whose `user_version` is
+higher than this build knows (an older build started after an update) is
+refused with `SchemaTooNewError` and left untouched. The crawl (`npm run sync`)
+uses the same `openDatabase` call, so migrations run there too.
 
 `settings` holds preferences that must be seen by more than one process:
 `auto-sync-enabled` (`"1"`/`"0"`) is written by `setAutoSyncEnabled` in
@@ -200,9 +233,8 @@ falls back to 100 % instead of stretching the page to the stored number.
   undo the batch. `undoAction` puts each card back only while it still carries
   the status the batch wrote — a mark made after the batch is the owner's newer
   word and stays — and skips an id whose vacancy the crawl removed. The column
-  is added to an older file by `migrateSchema` in `lib/schema.ts`, which
-  `openDatabase` runs on every open and which does nothing once the column is
-  there.
+  came with the version 1 baseline migration in `lib/migrations.ts` (which
+  calls `migrateSchema` in `lib/schema.ts` on pre-versioning files).
 - **Tags are a second axis of owner data, many per vacancy.** `tags` is the
   dictionary (word, palette key) and `vacancy_tags` one row per link, so «all of
   these tags» is a `GROUP BY … HAVING COUNT(DISTINCT tag_id)` over an index rather
