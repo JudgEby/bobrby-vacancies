@@ -55,10 +55,10 @@ recognition needs no network after this step.
   is shown; pressing it during a run answers «Сбор уже идёт — дождитесь, пока
   он закончится.» instead of starting a second one. After a failed run it reads
   «Повторить».
-- **«Обновлять автоматически»** — the checkbox in the header. On (the default),
-  a page load starts a crawl when the newest successful run is older than 12
-  hours. Off, only the button starts one. The choice is stored in the database
-  and survives a restart.
+- **«Обновлять автоматически»** — the checkbox in the sidebar's sync panel. On
+  (the default), a page load starts a crawl when the newest successful run is
+  older than 12 hours. Off, only the button starts one. The choice is stored in
+  the database and survives a restart.
 - **The last-run line** («Последний сбор: сегодня, 12:15 — успешно · найдено
   938 · страниц 19 из 19…») reports the previous crawl; the `<details>` behind
   it shows found, inserted, updated, archived, recognised contacts and the
@@ -156,6 +156,7 @@ without touching `data\` — stays the fallback and is the only way from release
   notes, tags and the crawl history. The folder is git-ignored.
 - `data/sync.stderr.log` — the last error output of a detached crawl, useful
   when a crawl dies before it writes its run row.
+- `data/tessdata/` — unused; the OCR model lives in `node_modules`.
 - `data/backups/` — copies made before a schema migration (versioned
   migrations back the file up first).
 
