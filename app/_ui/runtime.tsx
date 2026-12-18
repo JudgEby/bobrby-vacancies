@@ -20,6 +20,8 @@ export interface AppRuntime {
   navigate(href: string, options?: { replace?: boolean }): void;
   /** Transforms an internal path for an anchor; external URLs pass through. */
   href(path: string): string;
+  /** Whether internal link clicks are routed by `navigate` instead of the browser. */
+  clientNavigation: boolean;
 }
 
 export const defaultRuntime: AppRuntime = {
@@ -30,6 +32,7 @@ export const defaultRuntime: AppRuntime = {
   searchParams: new URLSearchParams(),
   navigate: () => {},
   href: (path) => path,
+  clientNavigation: false,
 };
 
 const RuntimeContext = createContext<AppRuntime>(defaultRuntime);

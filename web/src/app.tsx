@@ -1,5 +1,5 @@
-import { useEffect, type ReactNode } from "react";
-import { HashRouter, Route, Routes } from "react-router";
+import { useEffect, useRef, type ReactNode } from "react";
+import { HashRouter, Route, Routes, useLocation, useNavigationType } from "react-router";
 
 import { Sidebar } from "@/app/_components/sidebar";
 import { scaleFactor, TEXT_SCALE_PROPERTY } from "@/lib/text-scale";
@@ -10,14 +10,69 @@ import { ListRoute } from "./routes/list-route";
 import { NotFoundRoute } from "./routes/not-found-route";
 import { ViteRuntimeProvider } from "./runtime";
 import { LoadingScreen, ScreenError } from "./screens";
-import { useLoaded } from "./use-loaded";
+import { scrollAddress, shouldResetScroll } from "./scroll";
+import { loadedView, useLoaded } from "./use-loaded";
+
+/** A forward navigation opens the new screen from the top; back/forward keeps its place. */
+function ScrollToTop() {
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const previousKey = useRef<string | null>(null);
+  const currentAddress = useRef(scrollAddress(location.pathname, location.search));
+  const positions = useRef(new Map<string, number>());
+
+  useEffect(() => {
+    const remember = (): void => {
+      positions.current.set(currentAddress.current, window.scrollY);
+    };
+    window.addEventListener("scroll", remember, { passive: true });
+    return () => window.removeEventListener("scroll", remember);
+  }, []);
+
+  useEffect(() => {
+    const previous = previousKey.current;
+    const nextAddress = scrollAddress(location.pathname, location.search);
+    previousKey.current = location.key;
+    currentAddress.current = nextAddress;
+    if (previous === null) return;
+
+    if (shouldResetScroll(previous, location.key, navigationType)) {
+      // The scroll listener has already remembered the old screen's place;
+      // reading window.scrollY here would see it clamped by the new short page.
+      window.scrollTo(0, 0);
+      return;
+    }
+
+    // A back/forward move lands on a fresh route whose data arrives a moment
+    // later; keep asking for the remembered place until the page is tall
+    // enough to hold it, bounded to about two seconds.
+    const saved = positions.current.get(nextAddress) ?? 0;
+    if (saved <= 0) return;
+    let cancelled = false;
+    let frames = 0;
+    const attempt = (): void => {
+      if (cancelled) return;
+      window.scrollTo(0, saved);
+      frames += 1;
+      if (Math.abs(window.scrollY - saved) > 1 && frames < 120) requestAnimationFrame(attempt);
+    };
+    requestAnimationFrame(attempt);
+    return () => {
+      cancelled = true;
+    };
+  }, [location.key, location.pathname, location.search, navigationType]);
+
+  return null;
+}
 
 /**
  * The shared frame: the sidebar loaded once per refresh, the saved text size
  * applied to the root element, and the routed screen beside it.
  */
 function Frame({ children }: { children: ReactNode }) {
-  const { data, failed, reload } = useLoaded((api) => api.sidebar(), []);
+  const loaded = useLoaded((api) => api.sidebar(), []);
+  const view = loadedView(loaded);
+  const data = loaded.data;
 
   useEffect(() => {
     if (data === undefined) return;
@@ -27,22 +82,19 @@ function Frame({ children }: { children: ReactNode }) {
     );
   }, [data]);
 
-  if (data === undefined) {
-    return failed ? (
-      <ScreenError text="Не удалось загрузить данные." onRetry={reload} />
-    ) : (
-      <LoadingScreen />
-    );
+  if (view.kind === "error") {
+    return <ScreenError text="Не удалось загрузить данные." onRetry={view.retry} />;
   }
+  if (view.kind === "loading") return <LoadingScreen />;
 
   return (
     <div className="frame">
       <Sidebar
-        total={data.model.total}
-        sync={data.model.sync}
-        textScalePercent={data.model.textScalePercent}
-        serverNow={data.now.toISOString()}
-        tags={data.model.tags}
+        total={view.data.model.total}
+        sync={view.data.model.sync}
+        textScalePercent={view.data.model.textScalePercent}
+        serverNow={view.data.now.toISOString()}
+        tags={view.data.model.tags}
       />
       <div className="frame-main">{children}</div>
     </div>
@@ -52,6 +104,7 @@ function Frame({ children }: { children: ReactNode }) {
 export function App() {
   return (
     <HashRouter>
+      <ScrollToTop />
       <ViteRuntimeProvider>
         <Frame>
           <Routes>

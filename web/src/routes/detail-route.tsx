@@ -6,29 +6,27 @@ import { useRuntime } from "@/app/_ui/runtime";
 import { detailBackHref } from "@/lib/search";
 
 import { ScreenError, LoadingScreen } from "../screens";
-import { useLoaded } from "../use-loaded";
+import { loadedView, useLoaded } from "../use-loaded";
 
 export function DetailRoute() {
   const { id } = useParams();
   const { searchParams } = useRuntime();
   const vacancyId = id ?? "";
-  const { data, failed, reload } = useLoaded((api) => api.detailPage(vacancyId), [vacancyId]);
+  const loaded = useLoaded((api) => api.detailPage(vacancyId), [vacancyId]);
+  const view = loadedView(loaded);
 
-  if (data === undefined) {
-    return failed ? (
-      <ScreenError text="Не удалось загрузить вакансию." onRetry={reload} />
-    ) : (
-      <LoadingScreen />
-    );
+  if (view.kind === "error") {
+    return <ScreenError text="Не удалось загрузить вакансию." onRetry={view.retry} />;
   }
-  if (data === null) return <NotFoundScreen />;
+  if (view.kind === "loading") return <LoadingScreen />;
+  if (view.data === null) return <NotFoundScreen />;
 
   const raw = Object.fromEntries(searchParams.entries());
   return (
     <DetailScreen
-      page={data.model}
-      contacts={data.model.contacts}
-      now={data.now}
+      page={view.data.model}
+      contacts={view.data.model.contacts}
+      now={view.data.now}
       backHref={detailBackHref(raw)}
     />
   );

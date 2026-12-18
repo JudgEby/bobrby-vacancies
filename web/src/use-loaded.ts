@@ -11,6 +11,22 @@ export interface Loaded<T> {
   reload(): void;
 }
 
+export type LoadedView<T> =
+  | { kind: "error"; retry: () => void }
+  | { kind: "loading" }
+  | { kind: "ready"; data: T };
+
+/**
+ * What a screen renders for a load result. A failed reload wins over stale
+ * data: the owner sees the Russian error and «Повторить» instead of a screen
+ * that silently stopped following the database.
+ */
+export function loadedView<T>(loaded: Loaded<T>): LoadedView<T> {
+  if (loaded.failed) return { kind: "error", retry: loaded.reload };
+  if (loaded.data !== undefined) return { kind: "ready", data: loaded.data };
+  return { kind: "loading" };
+}
+
 /**
  * Loads a screen model and re-reads it when the route's own inputs, the
  * runtime's refresh version or the retry button changes. Only the newest

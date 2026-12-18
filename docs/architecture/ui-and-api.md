@@ -3,7 +3,7 @@
 Covers: `app/` (layouts, pages, components, route handlers), `app/_data/`
 (the typed client data layer and its HTTP implementation), `app/_ui/`
 (the shared runtime context and `AppLink`), `app/next-runtime.tsx`, `web/`
-(the static Vite app: shell, hash routes, loaders) and `vite.config.ts`,
+(the static Vite app: shell, hash routes, loaders) and `vite.config.mts`,
 `core/use-cases/` (the read models and commands behind the screens:
 `buildSidebar`, `buildSyncStatus`, `buildListPage`, `listWindow`,
 `buildDetailPage`, `applyStateCommand`, `applyTagCommand`, `undoAction`),
@@ -553,7 +553,7 @@ topic list, not every word.
 screens from `app/_components/` into static files under `build/web` with
 relative asset paths (`base: "./"`) and hash routes (`#/`, `#/vacancy/<id>`,
 `#/about`, `#/*` renders `NotFoundScreen`). It needs no Next server to load;
-`vite.config.ts` aliases `@` to the repository root and inlines the
+`vite.config.mts` aliases `@` to the repository root and inlines the
 `package.json` version into `process.env.NEXT_PUBLIC_APP_VERSION`. The `web:dev`
 (port 5173) and `web:preview` (port 4173) commands proxy `/api` to the local
 server on port 3000, which stays the data source during the migration until
@@ -586,14 +586,25 @@ The Next pages (`app/page.tsx`, `app/vacancy/[id]/page.tsx`, `app/about/page.tsx
 `app/not-found.tsx`) are thin server wrappers over `ListScreen`,
 `DetailScreen`, `AboutScreen` and `NotFoundScreen` in `app/_components/`.
 
-The Vite routes in `web/src/routes/` load their models through `useLoaded` in
-`web/src/use-loaded.ts`: the previous data stays on screen while a refresh is in
-flight, only the newest request applies its answer, and `reload()` retries after
-a Russian error screen. `Frame` in `web/src/app.tsx` loads the sidebar and
-applies the saved text scale to `<html>` (`--text-scale`); `AboutRoute` sets
-the document title. `Page` fetches from `GET /api/screen/list`, `/sidebar` and
-`/detail`; after a mutation `refresh()` bumps the version so both the sidebar
-and the current screen re-read in place without losing scroll or `?shown=`.
+The Vite routes in `web/src/routes/` load their models through `useLoaded` and
+`loadedView` in `web/src/use-loaded.ts`: the previous data stays on screen while
+a refresh is in flight, only the newest request applies its answer, and a failed
+reload replaces the screen with the Russian error and «Повторить» even when
+older data exists. `ListRoute` reads its list parameters from the live hash
+(`hashSearch` in `web/src/runtime.tsx`), because the feed writes `?shown=` with
+native `replaceState`, which the hash router does not hear; a refresh after a
+mark therefore re-reads the same depth. `Frame` in `web/src/app.tsx` loads the
+sidebar and applies the saved text scale to `<html>` (`--text-scale`);
+`AboutRoute` sets the document title. `ScrollToTop` in the same file scrolls to
+the top on a forward navigation (`shouldResetScroll` in `web/src/scroll.ts`),
+remembers each screen's place by its address without `shown` (`scrollAddress`)
+and on back/forward keeps asking for that place until the freshly loaded screen
+is tall enough; the first mount does nothing. `AppLink` routes an unmodified
+internal left click through `navigate` in the SPA (`clientNavigation` on the
+runtime; modified clicks, new tabs and external URLs stay with the browser), so
+hash navigations are pushes with their own keys. After a mutation `refresh()`
+bumps the version so both the sidebar and the current screen re-read in place
+without losing scroll or `?shown=`.
 
 ### Phone layout
 
@@ -601,7 +612,9 @@ At `max-width: 48rem` the sidebar becomes a compact sticky top bar
 (`.sidebar-mobile-bar`): the brand, the count and a «Меню» button
 (`aria-controls="sidebar-panel"`, `aria-expanded`) that opens the same panel as
 a fixed left drawer (`.sidebar-panel`, backdrop, «Закрыть», Escape, focus back
-to «Меню», body scroll locked; a pathname change closes it). The desktop
+to «Меню», body scroll locked; a pathname change closes it; Escape closes it
+only when no modal `<dialog>` owns the key — `closesDrawerOnEscape` in
+`app/_ui/escape.ts`). The desktop
 breakpoint at `60rem` still stacks the full column for tablet widths. Phone
 rules also shrink the frame padding, wrap tabs and chips, enlarge touch targets
 (card checkbox, tag remove/add, action buttons, dialog buttons), cap the undo

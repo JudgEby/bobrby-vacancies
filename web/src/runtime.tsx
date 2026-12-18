@@ -14,6 +14,12 @@ export function hashHref(href: string): string {
   return isInternalPath(href) ? `#${href}` : href;
 }
 
+/** The query string carried in a hash address, or "" when there is none. */
+export function hashSearch(hash: string): string {
+  const at = hash.indexOf("?");
+  return at === -1 ? "" : hash.slice(at + 1);
+}
+
 /** The list route's query string as the raw screen parameters the client sends. */
 export function parseListParams(params: URLSearchParams): ListScreenParams {
   return {
@@ -47,6 +53,7 @@ export function ViteRuntimeProvider({ children }: { children: ReactNode }) {
         void navigate(href, { replace: options?.replace === true });
       },
       href: hashHref,
+      clientNavigation: true,
     }),
     [location.pathname, location.search, refresh, version, navigate],
   );

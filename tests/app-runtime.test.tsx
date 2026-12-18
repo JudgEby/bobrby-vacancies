@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { AppLink } from "../app/_ui/app-link";
+import { AppLink, shouldHandleClientClick } from "../app/_ui/app-link";
+import { closesDrawerOnEscape } from "../app/_ui/escape";
 import {
   AppRuntimeProvider,
   defaultRuntime,
@@ -48,6 +49,41 @@ function Probe(): string {
   const value = useRuntime();
   return `${value.pathname}|${value.searchParams.get("q") ?? ""}|${value.version}`;
 }
+
+describe("closesDrawerOnEscape", () => {
+  it("lets Escape close the drawer only when no modal dialog owns the key", () => {
+    expect(closesDrawerOnEscape("Escape", 0)).toBe(true);
+    expect(closesDrawerOnEscape("Escape", 1)).toBe(false);
+    expect(closesDrawerOnEscape("Enter", 0)).toBe(false);
+  });
+});
+
+describe("shouldHandleClientClick", () => {
+  const click = {
+    clientNavigation: true,
+    href: "/?tab=all",
+    button: 0,
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+  };
+
+  it("intercepts an unmodified internal left click only in the client-routed SPA", () => {
+    expect(shouldHandleClientClick(click)).toBe(true);
+    expect(shouldHandleClientClick({ ...click, clientNavigation: false })).toBe(false);
+    expect(shouldHandleClientClick({ ...click, href: "https://bobr.by" })).toBe(false);
+    expect(shouldHandleClientClick({ ...click, href: "//cdn.example/x" })).toBe(false);
+    expect(shouldHandleClientClick({ ...click, ctrlKey: true })).toBe(false);
+    expect(shouldHandleClientClick({ ...click, metaKey: true })).toBe(false);
+    expect(shouldHandleClientClick({ ...click, shiftKey: true })).toBe(false);
+    expect(shouldHandleClientClick({ ...click, altKey: true })).toBe(false);
+    expect(shouldHandleClientClick({ ...click, button: 1 })).toBe(false);
+    expect(shouldHandleClientClick({ ...click, target: "_blank" })).toBe(false);
+    expect(shouldHandleClientClick({ ...click, defaultPrevented: true })).toBe(false);
+  });
+});
 
 describe("useRuntime", () => {
   it("falls back to the default runtime without a provider", () => {

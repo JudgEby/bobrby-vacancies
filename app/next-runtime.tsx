@@ -30,6 +30,7 @@ export function NextRuntimeProvider({ children }: { children: ReactNode }) {
         else router.push(href);
       },
       href: (path) => path,
+      clientNavigation: false,
     }),
     [router, pathname, query],
   );

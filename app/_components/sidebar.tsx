@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { AppLink } from "@/app/_ui/app-link";
+import { closesDrawerOnEscape } from "@/app/_ui/escape";
 import { useRuntime } from "@/app/_ui/runtime";
 import { pluralVacancies } from "@/lib/format";
 import { SUPPORT_URL } from "@/lib/links";
@@ -82,7 +83,8 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
   useEffect(() => {
     if (!drawerOpen) return;
     function onKey(event: KeyboardEvent): void {
-      if (event.key === "Escape") setDrawerOpen(false);
+      const openDialogs = document.querySelectorAll("dialog[open]").length;
+      if (closesDrawerOnEscape(event.key, openDialogs)) setDrawerOpen(false);
     }
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
