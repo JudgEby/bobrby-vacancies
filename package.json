@@ -5,10 +5,13 @@
   "main": "build/desktop/main.cjs",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && npm run web:build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "web:dev": "vite --config vite.config.ts",
+    "web:build": "vite build --config vite.config.ts",
+    "web:preview": "vite preview --config vite.config.ts",
     "sync": "tsx scripts/sync.ts",
     "desktop:dev": "node scripts/desktop/dev.mjs",
     "desktop:build": "node scripts/desktop/build.mjs",
@@ -21,6 +24,7 @@
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-router": "^7.18.8",
     "sharp": "^0.35.6",
     "tesseract.js": "^7.0.0"
   },
@@ -29,12 +33,14 @@
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.3.1",
     "domhandler": "^6.0.1",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^5",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   }
 }
