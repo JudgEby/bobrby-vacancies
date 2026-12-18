@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildListPage, resolveTab, TAB_LABEL, TAB_ORDER, tabHref } from "../lib/list-page";
+import { createDesktopRepositories } from "../adapters/desktop/repositories";
 import {
   createTag,
   hideEmployer,
@@ -246,10 +247,11 @@ describe("buildListPage", () => {
 });
 
 describe("buildListPage and the undo strip", () => {
-  it("carries the chips the strip shows, newest first", () => {
-    applyStateCommand(db, { action: "status", id: ids.favorite, status: "hidden" }, NOW);
-    applyStateCommand(
-      db,
+  it("carries the chips the strip shows, newest first", async () => {
+    const repos = createDesktopRepositories(db);
+    await applyStateCommand(repos, { action: "status", id: ids.favorite, status: "hidden" }, NOW);
+    await applyStateCommand(
+      repos,
       { action: "status", id: ids.responded, status: "favorite" },
       new Date(NOW.getTime() + 1000),
     );

@@ -8,6 +8,8 @@ import {
   UndoNotFoundError,
 } from "../lib/action-log";
 import { chipLabel, undoErrorMessage } from "../lib/action-label";
+import { createDesktopRepositories } from "../adapters/desktop/repositories";
+import type { Repositories } from "../core/ports/repositories";
 import { applyStateCommand } from "../lib/state";
 import {
   TagNameTakenError,
@@ -26,10 +28,12 @@ const NOW = new Date("2026-12-10T12:00:00.000Z");
 
 let test: TestDatabase;
 let db: Database.Database;
+let repos: Repositories;
 
 beforeEach(() => {
   test = createTestDatabase();
   db = test.db;
+  repos = createDesktopRepositories(db);
 });
 
 afterEach(() => test.close());
@@ -160,9 +164,9 @@ describe("recordAction", () => {
 });
 
 describe("undoAction", () => {
-  it("puts the previous status back and drops the chip", () => {
+  it("puts the previous status back and drops the chip", async () => {
     const id = vacancy("1");
-    applyStateCommand(db, { action: "status", id, status: "hidden" }, NOW);
+    await applyStateCommand(repos, { action: "status", id, status: "hidden" }, NOW);
 
     const chip = readRecentActions(db)[0];
     undoAction(db, chip.id, NOW);
@@ -174,9 +178,9 @@ describe("undoAction", () => {
     expect(readRecentActions(db)).toHaveLength(0);
   });
 
-  it("restores the employer and does not log the undo itself", () => {
+  it("restores the employer and does not log the undo itself", async () => {
     const id = vacancy("1", { unp: "300000000" });
-    applyStateCommand(db, { action: "hide-employer", id }, NOW);
+    await applyStateCommand(repos, { action: "hide-employer", id }, NOW);
     expect(db.prepare("SELECT COUNT(*) AS n FROM employer_hidden").get()).toEqual({ n: 1 });
 
     undoAction(db, readRecentActions(db)[0].id, NOW);
@@ -185,21 +189,21 @@ describe("undoAction", () => {
     expect(readRecentActions(db)).toHaveLength(0);
   });
 
-  it("hides the employer again when the undone action was restoring it", () => {
+  it("hides the employer again when the undone action was restoring it", async () => {
     const id = vacancy("1", { unp: "300000000" });
-    applyStateCommand(db, { action: "hide-employer", id }, NOW);
-    applyStateCommand(db, { action: "unhide-employer", unp: "300000000" }, NOW);
+    await applyStateCommand(repos, { action: "hide-employer", id }, NOW);
+    await applyStateCommand(repos, { action: "unhide-employer", unp: "300000000" }, NOW);
 
     undoAction(db, readRecentActions(db)[0].id, NOW);
 
     expect(db.prepare("SELECT COUNT(*) AS n FROM employer_hidden").get()).toEqual({ n: 1 });
   });
 
-  it("keeps the first chip when an employer is hidden twice", () => {
+  it("keeps the first chip when an employer is hidden twice", async () => {
     const first = vacancy("1", { unp: "400000000" });
     const second = vacancy("2", { unp: "400000000" });
-    applyStateCommand(db, { action: "hide-employer", id: first }, NOW);
-    applyStateCommand(db, { action: "hide-employer", id: second }, new Date(NOW.getTime() + 1000));
+    await applyStateCommand(repos, { action: "hide-employer", id: first }, NOW);
+    await applyStateCommand(repos, { action: "hide-employer", id: second }, new Date(NOW.getTime() + 1000));
 
     const chips = readRecentActions(db);
     expect(chips).toHaveLength(1);
@@ -210,8 +214,8 @@ describe("undoAction", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM employer_hidden").get()).toEqual({ n: 0 });
   });
 
-  it("writes no chip when there was nothing to unhide", () => {
-    applyStateCommand(db, { action: "unhide-employer", unp: "500000000" }, NOW);
+  it("writes no chip when there was nothing to unhide", async () => {
+    await applyStateCommand(repos, { action: "unhide-employer", unp: "500000000" }, NOW);
     expect(readRecentActions(db)).toHaveLength(0);
   });
 
@@ -219,10 +223,10 @@ describe("undoAction", () => {
     expect(() => undoAction(db, 999, NOW)).toThrow(UndoNotFoundError);
   });
 
-  it("keeps the note written after the mark when the mark is undone", () => {
+  it("keeps the note written after the mark when the mark is undone", async () => {
     const id = vacancy("1");
-    applyStateCommand(db, { action: "status", id, status: "favorite" }, NOW);
-    applyStateCommand(db, { action: "note", id, note: "перезвонить" }, NOW);
+    await applyStateCommand(repos, { action: "status", id, status: "favorite" }, NOW);
+    await applyStateCommand(repos, { action: "note", id, note: "перезвонить" }, NOW);
 
     undoAction(db, readRecentActions(db)[0].id, NOW);
 
@@ -232,9 +236,9 @@ describe("undoAction", () => {
     expect(state).toEqual({ status: "none", note: "перезвонить" });
   });
 
-  it("only logs what a command changes, never a note", () => {
+  it("only logs what a command changes, never a note", async () => {
     const id = vacancy("1");
-    applyStateCommand(db, { action: "note", id, note: "перезвонить" }, NOW);
+    await applyStateCommand(repos, { action: "note", id, note: "перезвонить" }, NOW);
     expect(readRecentActions(db)).toHaveLength(0);
   });
 });

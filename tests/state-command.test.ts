@@ -1,6 +1,8 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { createDesktopRepositories } from "../adapters/desktop/repositories";
+import type { Repositories } from "../core/ports/repositories";
 import {
   TagNotFoundError,
   UnknownVacancyError,
@@ -139,11 +141,13 @@ describe("parseStateCommand", () => {
 describe("applyStateCommand", () => {
   let test: TestDatabase;
   let db: Database.Database;
+  let repos: Repositories;
   let id: number;
 
   beforeEach(() => {
     test = createTestDatabase();
     db = test.db;
+    repos = createDesktopRepositories(db);
     id = upsertVacancy(db, makeCard()).id;
   });
   afterEach(() => test.close());
@@ -156,47 +160,47 @@ describe("applyStateCommand", () => {
     return db.prepare("SELECT COUNT(*) AS c FROM employer_hidden").get();
   }
 
-  it("sets and clears a status", () => {
-    applyStateCommand(db, { action: "status", id, status: "favorite" });
+  it("sets and clears a status", async () => {
+    await applyStateCommand(repos, { action: "status", id, status: "favorite" });
     expect(readState()).toEqual({ status: "favorite", note: null });
-    applyStateCommand(db, { action: "status", id, status: "none" });
+    await applyStateCommand(repos, { action: "status", id, status: "none" });
     expect(readState()).toEqual({ status: "none", note: null });
   });
 
-  it("saves and clears a note without touching the status", () => {
-    applyStateCommand(db, { action: "status", id, status: "responded" });
-    applyStateCommand(db, { action: "note", id, note: "обещали перезвонить" });
+  it("saves and clears a note without touching the status", async () => {
+    await applyStateCommand(repos, { action: "status", id, status: "responded" });
+    await applyStateCommand(repos, { action: "note", id, note: "обещали перезвонить" });
     expect(readState()).toEqual({ status: "responded", note: "обещали перезвонить" });
-    applyStateCommand(db, { action: "note", id, note: null });
+    await applyStateCommand(repos, { action: "note", id, note: null });
     expect(readState()).toEqual({ status: "responded", note: null });
   });
 
-  it("hides the employer of the vacancy", () => {
-    applyStateCommand(db, { action: "hide-employer", id });
+  it("hides the employer of the vacancy", async () => {
+    await applyStateCommand(repos, { action: "hide-employer", id });
     expect(db.prepare("SELECT unp, company FROM employer_hidden").all()).toEqual([
       { unp: "100000000", company: "ООО Тест" },
     ]);
   });
 
-  it("refuses to hide an employer when the vacancy has no UNP", () => {
+  it("refuses to hide an employer when the vacancy has no UNP", async () => {
     const bare = upsertVacancy(db, makeCard({ externalId: "15_2", unp: null })).id;
-    expect(() => applyStateCommand(db, { action: "hide-employer", id: bare })).toThrow(
-      MissingEmployerError,
-    );
+    await expect(
+      applyStateCommand(repos, { action: "hide-employer", id: bare }),
+    ).rejects.toThrow(MissingEmployerError);
     expect(employerRows()).toEqual({ c: 0 });
   });
 
-  it("refuses a command for an unknown vacancy", () => {
-    expect(() => applyStateCommand(db, { action: "status", id: 999, status: "favorite" })).toThrow(
-      UnknownVacancyError,
-    );
+  it("refuses a command for an unknown vacancy", async () => {
+    await expect(
+      applyStateCommand(repos, { action: "status", id: 999, status: "favorite" }),
+    ).rejects.toThrow(UnknownVacancyError);
   });
 
-  it("unhides an employer idempotently", () => {
-    applyStateCommand(db, { action: "hide-employer", id });
-    applyStateCommand(db, { action: "unhide-employer", unp: "100000000" });
+  it("unhides an employer idempotently", async () => {
+    await applyStateCommand(repos, { action: "hide-employer", id });
+    await applyStateCommand(repos, { action: "unhide-employer", unp: "100000000" });
     expect(employerRows()).toEqual({ c: 0 });
-    applyStateCommand(db, { action: "unhide-employer", unp: "100000000" });
+    await applyStateCommand(repos, { action: "unhide-employer", unp: "100000000" });
     expect(employerRows()).toEqual({ c: 0 });
   });
 
@@ -207,11 +211,11 @@ describe("applyStateCommand", () => {
     return row?.status ?? "none";
   }
 
-  it("marks every card of a batch and leaves one chip", () => {
+  it("marks every card of a batch and leaves one chip", async () => {
     const second = upsertVacancy(db, makeCard({ externalId: "15_2" })).id;
     const third = upsertVacancy(db, makeCard({ externalId: "15_3" })).id;
 
-    applyStateCommand(db, { action: "status-many", ids: [id, second, third], status: "favorite" });
+    await applyStateCommand(repos, { action: "status-many", ids: [id, second, third], status: "favorite" });
 
     expect(statusOf(id)).toBe("favorite");
     expect(statusOf(second)).toBe("favorite");
@@ -219,23 +223,23 @@ describe("applyStateCommand", () => {
     expect(readRecentActions(db)).toHaveLength(1);
   });
 
-  it("writes nothing when one id of the batch is unknown", () => {
-    expect(() =>
-      applyStateCommand(db, { action: "status-many", ids: [id, 999], status: "favorite" }),
-    ).toThrow(UnknownVacancyError);
+  it("writes nothing when one id of the batch is unknown", async () => {
+    await expect(
+      applyStateCommand(repos, { action: "status-many", ids: [id, 999], status: "favorite" }),
+    ).rejects.toThrow(UnknownVacancyError);
     expect(statusOf(id)).toBe("none");
     expect(readRecentActions(db)).toHaveLength(0);
   });
 
-  it("writes no chip when every card already carries the status", () => {
-    applyStateCommand(db, { action: "status", id, status: "hidden" });
-    applyStateCommand(db, { action: "status-many", ids: [id], status: "hidden" });
+  it("writes no chip when every card already carries the status", async () => {
+    await applyStateCommand(repos, { action: "status", id, status: "hidden" });
+    await applyStateCommand(repos, { action: "status-many", ids: [id], status: "hidden" });
     expect(readRecentActions(db)).toHaveLength(1);
     expect(readRecentActions(db)[0].nextStatus).toBe("hidden");
   });
 
-  it("touches no row when the batch changes nothing", () => {
-    applyStateCommand(db, { action: "status-many", ids: [id], status: "none" }, new Date("2026-01-01T00:00:00Z"));
+  it("touches no row when the batch changes nothing", async () => {
+    await applyStateCommand(repos, { action: "status-many", ids: [id], status: "none" }, new Date("2026-01-01T00:00:00Z"));
     expect(readState()).toBeUndefined();
     expect(
       db.prepare("SELECT COUNT(*) AS c FROM vacancy_state").get(),
@@ -246,12 +250,14 @@ describe("applyStateCommand", () => {
 describe("tag commands", () => {
   let test: TestDatabase;
   let db: Database.Database;
+  let repos: Repositories;
   let vacancyId: number;
   let tagId: number;
 
   beforeEach(() => {
     test = createTestDatabase();
     db = test.db;
+    repos = createDesktopRepositories(db);
     vacancyId = upsertVacancy(db, makeCard()).id;
     tagId = createTag(db, "Доставка", "green").id;
   });
@@ -270,15 +276,15 @@ describe("tag commands", () => {
     expect(parseStateCommand({ action: "tag-add", id: 1, tagId: 2, note: "x" }).ok).toBe(false);
   });
 
-  it("attaches and detaches without leaving a chip", () => {
-    applyStateCommand(db, { action: "tag-add", id: vacancyId, tagId });
+  it("attaches and detaches without leaving a chip", async () => {
+    await applyStateCommand(repos, { action: "tag-add", id: vacancyId, tagId });
     const linked = db
       .prepare("SELECT COUNT(*) AS count FROM vacancy_tags WHERE vacancy_id = ?")
       .get(vacancyId) as { count: number };
     expect(linked.count).toBe(1);
     expect(readRecentActions(db)).toEqual([]);
 
-    applyStateCommand(db, { action: "tag-remove", id: vacancyId, tagId });
+    await applyStateCommand(repos, { action: "tag-remove", id: vacancyId, tagId });
     const empty = db
       .prepare("SELECT COUNT(*) AS count FROM vacancy_tags WHERE vacancy_id = ?")
       .get(vacancyId) as { count: number };
@@ -286,20 +292,22 @@ describe("tag commands", () => {
     expect(readRecentActions(db)).toEqual([]);
   });
 
-  it("refuses an unknown tag and an unknown vacancy", () => {
-    expect(() => applyStateCommand(db, { action: "tag-add", id: vacancyId, tagId: 999 })).toThrow(
-      TagNotFoundError,
-    );
-    expect(() => applyStateCommand(db, { action: "tag-add", id: 999, tagId })).toThrow(
-      UnknownVacancyError,
-    );
-    expect(() => applyStateCommand(db, { action: "tag-remove", id: 999, tagId })).toThrow(
-      UnknownVacancyError,
-    );
+  it("refuses an unknown tag and an unknown vacancy", async () => {
+    await expect(
+      applyStateCommand(repos, { action: "tag-add", id: vacancyId, tagId: 999 }),
+    ).rejects.toThrow(TagNotFoundError);
+    await expect(
+      applyStateCommand(repos, { action: "tag-add", id: 999, tagId }),
+    ).rejects.toThrow(UnknownVacancyError);
+    await expect(
+      applyStateCommand(repos, { action: "tag-remove", id: 999, tagId }),
+    ).rejects.toThrow(UnknownVacancyError);
   });
 
-  it("detaching a tag that was never attached changes nothing", () => {
+  it("detaching a tag that was never attached changes nothing", async () => {
     setVacancyTag(db, vacancyId, tagId, false);
-    expect(() => applyStateCommand(db, { action: "tag-remove", id: vacancyId, tagId })).not.toThrow();
+    await expect(
+      applyStateCommand(repos, { action: "tag-remove", id: vacancyId, tagId }),
+    ).resolves.toBeUndefined();
   });
 });
