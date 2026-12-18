@@ -186,13 +186,8 @@ export function parseUndoId(input: unknown): { ok: true; id: number } | { ok: fa
   return { ok: true, id };
 }
 
-/** A hide was asked for a vacancy whose card printed no UNP. */
-export class MissingEmployerError extends Error {
-  constructor(vacancyId: number) {
-    super(`vacancy ${vacancyId} has no employer UNP`);
-    this.name = "MissingEmployerError";
-  }
-}
+import { MissingEmployerError } from "../core/domain/errors";
+export { MissingEmployerError } from "../core/domain/errors";
 
 /** The few columns a command needs before it can write its chip. */
 function vacancyFacts(

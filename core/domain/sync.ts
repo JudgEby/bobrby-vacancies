@@ -39,6 +39,56 @@ export type SyncRunPatch = Partial<
 /** A run that has not reported progress for this long is considered dead. */
 export const STALE_LOCK_MINUTES = 30;
 
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/** Data older than this makes the list start a crawl by itself. */
+export const AUTO_SYNC_INTERVAL_HOURS = 12;
+
+/** After any finished run the automatic crawl waits this long before the next. */
+export const AUTO_SYNC_RETRY_MINUTES = 15;
+
+/** A crawl whose heartbeat is younger than this still owns the lock. */
+export function holdsLock(run: Pick<SyncRun, "heartbeatAt">, now: Date): boolean {
+  return (now.getTime() - Date.parse(run.heartbeatAt)) / MINUTE_MS < STALE_LOCK_MINUTES;
+}
+
+/** The three run rows and the switch the automatic-refresh rule looks at. */
+export interface AutoSyncInput {
+  enabled: boolean;
+  current: Pick<SyncRun, "heartbeatAt"> | null;
+  newest: Pick<SyncRun, "finishedAt"> | null;
+  lastCompleted: Pick<SyncRun, "finishedAt"> | null;
+}
+
+/**
+ * Whether the list should start a crawl on its own right now.
+ *
+ * Fresh means the newest `ok` or `partial` run: a partial pass still refreshed
+ * every page that answered, and treating it as stale would restart the crawl on
+ * every page load while one page stays broken. A finished failed run buys a
+ * pause, so a site that is down is not asked again every few seconds.
+ */
+export function isAutoSyncDue(input: AutoSyncInput, now: Date): boolean {
+  if (!input.enabled) return false;
+
+  if (input.current !== null && holdsLock(input.current, now)) return false;
+
+  const newest = input.newest;
+  if (newest !== null && newest.finishedAt !== null) {
+    const silent = (now.getTime() - Date.parse(newest.finishedAt)) / MINUTE_MS;
+    if (silent < AUTO_SYNC_RETRY_MINUTES) return false;
+  }
+
+  const completed = input.lastCompleted;
+  if (completed !== null && completed.finishedAt !== null) {
+    const age = (now.getTime() - Date.parse(completed.finishedAt)) / HOUR_MS;
+    return age >= AUTO_SYNC_INTERVAL_HOURS;
+  }
+
+  return true;
+}
+
 /** Another crawl holds the lock and reported progress recently. */
 export class SyncLockedError extends Error {
   constructor(public readonly currentRunId: number) {

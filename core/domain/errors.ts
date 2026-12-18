@@ -29,3 +29,11 @@ export class UndoNotFoundError extends Error {
     this.name = "UndoNotFoundError";
   }
 }
+
+/** A hide was asked for a vacancy whose card printed no UNP. */
+export class MissingEmployerError extends Error {
+  constructor(vacancyId: number) {
+    super(`vacancy ${vacancyId} has no employer UNP`);
+    this.name = "MissingEmployerError";
+  }
+}

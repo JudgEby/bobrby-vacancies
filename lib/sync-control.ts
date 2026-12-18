@@ -10,52 +10,30 @@ import {
   getCurrentSyncRun,
   getLastCompletedSyncRun,
   getLastSyncRun,
-  STALE_LOCK_MINUTES,
   type SyncRun,
 } from "./sync-runs";
 
-/** Data older than this makes the list start a crawl by itself. */
-export const AUTO_SYNC_INTERVAL_HOURS = 12;
+import { holdsLock, isAutoSyncDue } from "../core/domain/sync";
 
-/** After any finished run the automatic crawl waits this long before the next. */
-export const AUTO_SYNC_RETRY_MINUTES = 15;
-
-const MINUTE_MS = 60 * 1000;
-const HOUR_MS = 60 * MINUTE_MS;
-
-/** A crawl whose heartbeat is younger than this still owns the lock. */
-function holdsLock(run: SyncRun, now: Date): boolean {
-  return (now.getTime() - Date.parse(run.heartbeatAt)) / MINUTE_MS < STALE_LOCK_MINUTES;
-}
+export { AUTO_SYNC_INTERVAL_HOURS, AUTO_SYNC_RETRY_MINUTES, holdsLock } from "../core/domain/sync";
 
 /**
  * Whether the list should start a crawl on its own right now.
  *
- * Fresh means the newest `ok` or `partial` run: a partial pass still refreshed
- * every page that answered, and treating it as stale would restart the crawl on
- * every page load while one page stays broken. A finished failed run buys a
- * pause, so a site that is down is not asked again every few seconds.
+ * Reads the three run rows and the switch, then hands them to the shared pure
+ * rule. A finished failed run buys a pause, so a site that is down is not asked
+ * again every few seconds.
  */
 export function shouldAutoSync(db: Database.Database, now: Date = new Date(), enabled?: boolean): boolean {
-  const allowed = enabled ?? isAutoSyncEnabled(db);
-  if (!allowed) return false;
-
-  const current = getCurrentSyncRun(db);
-  if (current !== null && holdsLock(current, now)) return false;
-
-  const newest = getLastSyncRun(db);
-  if (newest !== null && newest.finishedAt !== null) {
-    const silent = (now.getTime() - Date.parse(newest.finishedAt)) / MINUTE_MS;
-    if (silent < AUTO_SYNC_RETRY_MINUTES) return false;
-  }
-
-  const completed = getLastCompletedSyncRun(db);
-  if (completed !== null && completed.finishedAt !== null) {
-    const age = (now.getTime() - Date.parse(completed.finishedAt)) / HOUR_MS;
-    return age >= AUTO_SYNC_INTERVAL_HOURS;
-  }
-
-  return true;
+  return isAutoSyncDue(
+    {
+      enabled: enabled ?? isAutoSyncEnabled(db),
+      current: getCurrentSyncRun(db),
+      newest: getLastSyncRun(db),
+      lastCompleted: getLastCompletedSyncRun(db),
+    },
+    now,
+  );
 }
 
 /** Starts the crawl and returns its process number, or throws. */

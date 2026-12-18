@@ -1,11 +1,9 @@
-import type { VacancyTab } from "./repository";
+import type { VacancyTab } from "../core/domain/models";
 import { tagFilterParams, type TagFilterState } from "./tag-filter";
+import { normaliseSearchText, parseSearchQuery, SEARCH_MAX_LENGTH } from "../core/domain/search";
+import { DEFAULT_TAB } from "../core/domain/tabs";
 
-/**
- * The search field's text, capped so a hand-typed address cannot carry an
- * unbounded string into every query and every link.
- */
-export const SEARCH_MAX_LENGTH = 100;
+export { normaliseSearchText, parseSearchQuery, SEARCH_MAX_LENGTH } from "../core/domain/search";
 
 /**
  * How long typing pauses before the list is searched. The database is local,
@@ -13,35 +11,6 @@ export const SEARCH_MAX_LENGTH = 100;
  * one word.
  */
 export const SEARCH_DELAY_MS = 300;
-
-/**
- * The tab `/` opens. It mirrors `DEFAULT_TAB` in `list-page.ts`, which cannot be
- * imported here: a browser island loads this module, and `list-page.ts` reaches
- * SQLite through `repository.ts`. A test keeps the two in step.
- */
-const DEFAULT_TAB: VacancyTab = "unmarked";
-
-/**
- * What a search compares: lower case, `ё` written as `е`, every run of
- * whitespace as one space. SQLite's own `lower()` folds ASCII only, so the
- * folding happens here, in code both sides of a query can share.
- */
-export function normaliseSearchText(text: string): string {
-  return text.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
-}
-
-/**
- * The search word from the address: trimmed, inner spaces collapsed, capped.
- * A missing value and blank text both mean "no search", so a cleared field and
- * a hand-typed `?q=` behave the same way.
- */
-export function parseSearchQuery(raw: string | string[] | undefined): string | null {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (value === undefined) return null;
-  const trimmed = value.replace(/\s+/g, " ").trim();
-  if (trimmed === "") return null;
-  return trimmed.slice(0, SEARCH_MAX_LENGTH);
-}
 
 /** The fields a search looks at; notes, phones and e-mails are not among them. */
 export interface SearchableVacancy {
