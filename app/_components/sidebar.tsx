@@ -34,12 +34,12 @@ export interface SidebarProps {
 
 /**
  * The frame column: who this app is, what state the base is in, and the way to
- * the settings.
- *
- * Both views stay mounted and only one is visible, so the crawl panel keeps
- * polling while the settings are open and the list is refreshed when a run
- * ends, whichever view the owner is looking at. Focus follows the switch: a
- * press that hides the pressed button would otherwise drop the keyboard user
+ * the settings. On a phone the column is a compact sticky bar with a «Меню»
+ * button; the same panel opens as a drawer over the screen. Both views stay
+ * mounted and only one is visible, so the crawl panel keeps polling while the
+ * settings are open and the list is refreshed when a run ends, whichever view
+ * the owner is looking at. Focus follows the settings switch and the drawer:
+ * a press that hides the pressed button would otherwise drop the keyboard user
  * back to the top of the page.
  */
 export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: SidebarProps) {
@@ -48,13 +48,17 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
   // that changes nothing reads as a broken button, so there it is plain text.
   const homeIsHere = pathname === "/";
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const drawerClose = useRef<HTMLButtonElement>(null);
   /**
    * The previous value, not a "first render" flag: in development React runs
    * mount effects twice, and a flag would make the second run steal focus.
    */
   const previous = useRef(settingsOpen);
+  const previousDrawer = useRef(drawerOpen);
 
   useEffect(() => {
     if (previous.current === settingsOpen) return;
@@ -63,62 +67,132 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
     target?.focus();
   }, [settingsOpen]);
 
+  useEffect(() => {
+    if (previousDrawer.current === drawerOpen) return;
+    previousDrawer.current = drawerOpen;
+    const target = drawerOpen ? drawerClose.current : menuButton.current;
+    target?.focus();
+  }, [drawerOpen]);
+
+  // A press on a drawer link navigates: the drawer closes behind it.
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    function onKey(event: KeyboardEvent): void {
+      if (event.key === "Escape") setDrawerOpen(false);
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [drawerOpen]);
+
   return (
-    <aside className="sidebar" aria-label="Вакансии Бобруйска">
+    <aside
+      className="sidebar"
+      data-drawer-open={drawerOpen ? "true" : "false"}
+      aria-label="Вакансии Бобруйска"
+    >
       <UpdateProvider>
-        <div className="sidebar-brand">
-          {homeIsHere ? (
-            <span className="sidebar-title">Вакансии Бобруйска</span>
-          ) : (
-            <AppLink className="sidebar-title" href="/">
-              Вакансии Бобруйска
-            </AppLink>
-          )}
-          <span className="sidebar-sub">
-            локальный трекер · {pluralVacancies(total)} в базе
-          </span>
-        </div>
-
-        <div className="sidebar-view sidebar-main" hidden={settingsOpen}>
-          <SyncPanel
-            autoSyncEnabled={sync.autoSyncEnabled}
-            autoSyncDue={sync.autoSyncDue}
-            currentRun={sync.current}
-            lastRun={sync.last}
-            serverNow={serverNow}
-          />
-          <TagSettings tags={tags} />
-          <div className="sidebar-footer">
-            <AppLink href="/about">О программе</AppLink>
-            <a href={SUPPORT_URL} target="_blank" rel="noreferrer" title="Откроется в браузере">
-              Поблагодарить и связаться
-            </a>
-            <button
-              ref={settingsButton}
-              type="button"
-              className="sidebar-settings"
-              aria-controls="sidebar-settings-view"
-              onClick={() => setSettingsOpen(true)}
-            >
-              Настройки
-            </button>
-            <UpdateFooterButton />
+        <div className="sidebar-mobile-bar">
+          <div className="sidebar-brand">
+            {homeIsHere ? (
+              <span className="sidebar-title">Вакансии Бобруйска</span>
+            ) : (
+              <AppLink className="sidebar-title" href="/">
+                Вакансии Бобруйска
+              </AppLink>
+            )}
+            <span className="sidebar-sub">
+              локальный трекер · {pluralVacancies(total)} в базе
+            </span>
           </div>
+          <button
+            ref={menuButton}
+            type="button"
+            className="sidebar-menu"
+            aria-controls="sidebar-panel"
+            aria-expanded={drawerOpen}
+            onClick={() => setDrawerOpen(true)}
+          >
+            Меню
+          </button>
         </div>
 
-        <div id="sidebar-settings-view" className="sidebar-view sidebar-settings-view" hidden={!settingsOpen}>
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="Закрыть меню"
+          tabIndex={-1}
+          onClick={() => setDrawerOpen(false)}
+        />
+
+        <div id="sidebar-panel" className="sidebar-panel">
           <button
-            ref={backButton}
+            ref={drawerClose}
             type="button"
-            className="sidebar-back"
-            onClick={() => setSettingsOpen(false)}
+            className="sidebar-drawer-close"
+            onClick={() => setDrawerOpen(false)}
           >
-            ← Назад
+            Закрыть
           </button>
-          <h2 className="sidebar-heading">Настройки</h2>
-          <TextSizeControl initialPercent={textScalePercent} />
-          <p className="sidebar-version">Версия {appVersion()}</p>
-          <UpdateCheckButton />
+
+          <div className="sidebar-view sidebar-main" hidden={settingsOpen}>
+            <SyncPanel
+              autoSyncEnabled={sync.autoSyncEnabled}
+              autoSyncDue={sync.autoSyncDue}
+              currentRun={sync.current}
+              lastRun={sync.last}
+              serverNow={serverNow}
+            />
+            <TagSettings tags={tags} />
+            <div className="sidebar-footer">
+              <AppLink href="/about">О программе</AppLink>
+              <a
+                href={SUPPORT_URL}
+                target="_blank"
+                rel="noreferrer"
+                title="Откроется в браузере"
+              >
+                Поблагодарить и связаться
+              </a>
+              <button
+                ref={settingsButton}
+                type="button"
+                className="sidebar-settings"
+                aria-controls="sidebar-settings-view"
+                onClick={() => setSettingsOpen(true)}
+              >
+                Настройки
+              </button>
+              <UpdateFooterButton />
+            </div>
+          </div>
+
+          <div
+            id="sidebar-settings-view"
+            className="sidebar-view sidebar-settings-view"
+            hidden={!settingsOpen}
+          >
+            <button
+              ref={backButton}
+              type="button"
+              className="sidebar-back"
+              onClick={() => setSettingsOpen(false)}
+            >
+              ← Назад
+            </button>
+            <h2 className="sidebar-heading">Настройки</h2>
+            <TextSizeControl initialPercent={textScalePercent} />
+            <p className="sidebar-version">Версия {appVersion()}</p>
+            <UpdateCheckButton />
+          </div>
         </div>
       </UpdateProvider>
     </aside>

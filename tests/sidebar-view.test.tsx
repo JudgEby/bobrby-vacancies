@@ -133,7 +133,20 @@ describe("Sidebar", () => {
 
     expect(html).toContain('aria-controls="sidebar-settings-view"');
     expect(html).toContain('id="sidebar-settings-view"');
-    expect(html).not.toContain("aria-expanded");
+    expect(html).not.toMatch(/<button[^>]*class="sidebar-settings"[^>]*aria-expanded/);
+  });
+
+  it("draws the phone bar with a drawer button tied to the sidebar panel", () => {
+    const html = render();
+
+    expect(html).toContain('class="sidebar-mobile-bar"');
+    expect(html).toContain('data-drawer-open="false"');
+    expect(html).toMatch(
+      /<button[^>]*class="sidebar-menu"[^>]*aria-controls="sidebar-panel"[^>]*aria-expanded="false"[^>]*>Меню<\/button>/,
+    );
+    expect(html).toContain('id="sidebar-panel"');
+    expect(html).toContain('class="sidebar-backdrop"');
+    expect(html).toMatch(/<button[^>]*class="sidebar-drawer-close"[^>]*>Закрыть<\/button>/);
   });
 
   it("draws the saved text size in the settings view", () => {

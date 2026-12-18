@@ -96,6 +96,25 @@ code {
   display: block;
 }
 
+/* Desktop: the brand row is the whole top block; the drawer controls are hidden. */
+.sidebar-mobile-bar {
+  display: block;
+}
+
+.sidebar-menu,
+.sidebar-backdrop,
+.sidebar-drawer-close {
+  display: none;
+}
+
+.sidebar-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  flex: 1;
+  min-height: 0;
+}
+
 .sidebar-title {
   display: block;
   color: inherit;
@@ -808,7 +827,8 @@ h1 {
 /* The question an undo asks first: a native dialog, so Escape and the backdrop
    behave the way the platform expects. */
 .undo-dialog {
-  max-width: 26rem;
+  width: min(26rem, calc(100vw - 1.5rem));
+  max-width: calc(100vw - 1.5rem);
   padding: 1.1rem 1.2rem;
   background: var(--card);
   border: 1px solid var(--line);
@@ -2011,4 +2031,319 @@ h1 {
 .tag-row-delete:hover {
   color: var(--warn);
   text-decoration: underline;
+}
+
+/*
+ * Phone layout: a compact sticky bar replaces the tall stacked column, and the
+ * old column opens as a drawer. Every row (cards, contacts, tags, undo chips,
+ * the bulk bar, dialogs) stays inside the viewport, with touch-sized controls.
+ */
+@media (max-width: 48rem) {
+  .frame {
+    padding: 0 0.75rem 3rem;
+    gap: 1rem;
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    align-self: stretch;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+    margin: 0 -0.75rem;
+    padding: 0.6rem 0.75rem 0.55rem;
+    border-right: 0;
+    border-bottom: 2px solid var(--ink);
+    background: var(--paper);
+  }
+
+  .sidebar-mobile-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .sidebar-mobile-bar .sidebar-brand {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .sidebar-mobile-bar .sidebar-title {
+    font-size: 1.2rem;
+  }
+
+  .sidebar-mobile-bar .sidebar-sub {
+    margin-top: 0.15rem;
+    font-size: 0.78rem;
+  }
+
+  .sidebar-menu {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-height: 2.5rem;
+    padding: 0.4rem 0.85rem;
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .sidebar-panel {
+    display: none;
+  }
+
+  .sidebar[data-drawer-open="true"] .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: rgb(28 26 23 / 35%);
+    cursor: pointer;
+    touch-action: none;
+  }
+
+  .sidebar[data-drawer-open="true"] .sidebar-panel {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    width: min(20rem, 100vw);
+    max-width: 100vw;
+    overflow-y: auto;
+    padding: 0.9rem 1rem 1.5rem;
+    border-right: 1px solid var(--line);
+    background: var(--paper);
+    box-shadow: 0 0 32px rgb(28 26 23 / 24%);
+  }
+
+  .sidebar[data-drawer-open="true"] .sidebar-drawer-close {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-end;
+    min-height: 2.25rem;
+    padding: 0.35rem 0.7rem;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+
+  .search-field {
+    max-width: none;
+  }
+
+  .search-input {
+    font-size: 1rem;
+    min-height: 2.5rem;
+  }
+
+  .search-reset {
+    width: 2rem;
+    height: 2rem;
+  }
+
+  .tabs {
+    margin-bottom: 1rem;
+    gap: 0.3rem;
+  }
+
+  .tab {
+    min-height: 2.25rem;
+    padding: 0.45rem 0.65rem;
+  }
+
+  .tag-bar {
+    margin-top: -0.3rem;
+  }
+
+  .tag-bar-chip,
+  .tag-chip {
+    min-height: 2rem;
+  }
+
+  .tag-chip-remove {
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    padding: 0;
+  }
+
+  .tag-add {
+    min-height: 2.25rem;
+    padding: 0.15rem 0.55rem;
+  }
+
+  .tag-menu {
+    width: min(18rem, calc(100vw - 2.5rem));
+    max-width: calc(100vw - 2.5rem);
+    max-height: 60vh;
+  }
+
+  .tag-menu-row {
+    min-height: 2.25rem;
+    padding: 0.35rem 0.3rem;
+  }
+
+  .tag-form-submit,
+  .tag-form-cancel,
+  .tag-menu-create,
+  .tag-menu-done,
+  .tag-settings-add,
+  .tag-row-edit,
+  .tag-row-delete {
+    min-height: 2rem;
+  }
+
+  .undo-chip {
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+    min-height: 2rem;
+  }
+
+  .undo-toggle {
+    min-height: 2rem;
+  }
+
+  .cards {
+    gap: 0.75rem;
+  }
+
+  .card {
+    min-width: 0;
+    padding: 0.9rem 0.95rem;
+  }
+
+  .card-select {
+    top: 0.35rem;
+    right: 0.35rem;
+    width: 2.25rem;
+    height: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
+  }
+
+  .card-title {
+    padding-right: 2.3rem;
+  }
+
+  .card-title,
+  .card-title a,
+  .card-meta,
+  .card-salary,
+  .card-contact-name,
+  .card-note-text,
+  .card-text,
+  .notice,
+  .detail-title,
+  .detail-meta,
+  .detail-salary,
+  .detail-description p,
+  .about p,
+  .about li {
+    overflow-wrap: anywhere;
+  }
+
+  .card-actions {
+    gap: 0.4rem;
+  }
+
+  .card-actions button,
+  .bulk-bar button,
+  .undo-dialog-actions button {
+    min-height: 2.25rem;
+  }
+
+  .contact {
+    align-items: flex-start;
+  }
+
+  .copy-button {
+    min-height: 2rem;
+    padding: 0.3rem 0.55rem;
+  }
+
+  .bulk-bar-spacer {
+    height: 9rem;
+  }
+
+  .bulk-bar {
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    transform: none;
+    max-width: none;
+    max-height: 50vh;
+    overflow-y: auto;
+    padding: 0.55rem 0.65rem;
+    gap: 0.45rem 0.6rem;
+  }
+
+  .bulk-bar-actions {
+    width: 100%;
+  }
+
+  .bulk-bar-actions button {
+    flex: 1 1 auto;
+  }
+
+  .undo-dialog {
+    max-height: 85vh;
+    overflow-y: auto;
+    padding: 0.9rem 1rem;
+  }
+
+  .detail {
+    padding: 1rem 0.95rem;
+  }
+
+  .detail-title {
+    font-size: 1.45rem;
+  }
+
+  .detail-image {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .detail-back a,
+  .about-back a {
+    display: inline-block;
+    padding: 0.35rem 0;
+  }
+
+  .about {
+    padding: 1rem 0.95rem;
+  }
+
+  .about h1 {
+    font-size: 1.6rem;
+  }
+
+  .about-steps {
+    padding-left: 1.1rem;
+  }
+
+  .empty {
+    padding: 2rem 1rem;
+  }
 }
