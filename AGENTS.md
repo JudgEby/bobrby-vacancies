@@ -39,6 +39,7 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run sync -- --no-ocr` | crawl without contact recognition (half a minute) |
 | `npm run desktop:dev` | Electron window against `npm run dev` (server must be running) |
 | `npm run desktop:build` | the Windows installer and the portable zip |
+| `npm run web:dev` / `web:preview` / `web:build` | static UI :5173/:4173 (`/api` -> :3000); build `build/web` |
 
 Tests use their own temp SQLite files, never `data/app.db`.
 
@@ -46,11 +47,12 @@ Tests use their own temp SQLite files, never `data/app.db`.
 
 | Path | Contents |
 |---|---|
-| `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `about/page.tsx` (the guide), `not-found.tsx`, `_components/` (sidebar, card, tags, …), `globals.css`, `api/` (list, state, tags, undo, sync, settings) |
+| `app/` | Next App Router: `layout.tsx`, thin pages, `_components/`, `_data/`, `_ui/`, `globals.css`, `api/` |
+| `web/` | static Vite SPA; `vite.config.ts` -> `build/web` |
 | `core/` | shared platform-neutral code: `domain/`, `ports/`, `use-cases/` |
 | `adapters/desktop/` | desktop ports: `repositories.ts`, `hash.ts`, `http.ts`, `ocr-engine.ts` |
-| `lib/` | facades over core (`parser.ts`, `types.ts`, `ocr-*.ts`, `tag-*.ts`, `sync.ts`, `state.ts`, `detail-page.ts`, `list-page.ts`), SQLite/bridge (`schema.ts`, `migrations.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `repositories.ts`), helpers (`list-paging.ts`, `search.ts`, `selection.ts`, `bulk-mark.ts`, `undo-strip.ts`, `scroll-anchor.ts`, `settings.ts`, `sync-*.ts`, `update-*.ts`, `links.ts`, `text-scale.ts`, `action-*.ts`, `tab-*.ts`) |
-| `scripts/` | `sync.ts` (`npm run sync`), `release.mjs`; `desktop/` — build and dev launchers |
+| `lib/` | facades over core, SQLite/bridge (`schema`, `migrations`, `db`, `repository`, `sync-runs`, `repositories`), helpers (`search`, `selection`, `scroll-anchor`, `settings`, `sync-*`, `update-*`, `links`, `text-scale`, `action-*`, `tab-*`) |
+| `scripts/` | `sync.ts`, `release.mjs`, `desktop/` build and dev launchers |
 | `electron/` | desktop shell: `main.ts`, `window-state.ts`, `server.ts`, `port.ts`, `data-dir.ts`, `quit.ts`, `preload.ts`, `updater.ts`, `update-*.ts`; packaging: `electron-builder.yml`, `electron-builder.portable.yml` |
 | `instrumentation.ts` | opens the database on server boot |
 | `tests/` | `vitest` tests, `helpers/`, frozen pages in `fixtures/` |
@@ -106,6 +108,7 @@ project documentation.
 | change the frame, sidebar, settings or about page | `ui-and-api.md` (Frame and sidebar; About) | `core/use-cases/sidebar.ts`, `core/use-cases/sync-status.ts`, `app/layout.tsx`, `app/_components/sidebar.tsx`, `app/about/page.tsx`, `app/globals.css` | `npm test` (sidebar*, root-layout, about-page), `npm run build`, browser check |
 | change the detail page or its contact images | `ui-and-api.md` (Detail), `data-model.md` (`contact_images`) | `core/use-cases/detail-page.ts`, `app/vacancy/[id]/page.tsx`, `app/_components/vacancy-detail.tsx` | `npm test` (detail-page, contact-images), `npm run build`, `/vacancy/<id>`, bad id |
 | change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `core/use-cases/state-commands.ts`, `core/use-cases/tag-commands.ts`, `core/use-cases/undo.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-note.tsx`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, note, undo), `npm run build` |
+| static UI, client data layer or phone layout | `ui-and-api.md` (Static web UI) | `web/`, `vite.config.ts`, `app/_data/`, `app/_ui/`, `app/globals.css` | `npm test`, `npm run web:build`, browser check |
 | change the bulk selection, its bar or a batch mark | `ui-and-api.md` (Bulk selection), `data-model.md` (a batch is one chip) | `lib/selection.ts`, `lib/bulk-mark.ts`, `app/_components/bulk-bar.tsx`, `app/_components/vacancy-feed.tsx` | `npm test` (selection, bulk), `npm run build`, browser check |
 | add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/repositories.ts`, `core/use-cases/` | `npm test` (state-route), `npm run typecheck` |
 | change a tag, the tag filter, the dictionary or its undo | `data-model.md` (tags), `ui-and-api.md` (Tags) | `lib/tags.ts`, `lib/tag-filter.ts`, `lib/tag-commands.ts`, `lib/tag-client.ts`, `lib/tag-menu-placement.ts`, `app/_components/tag-*.tsx` | `npm test` (the tag tests), `npm run build`, browser check |

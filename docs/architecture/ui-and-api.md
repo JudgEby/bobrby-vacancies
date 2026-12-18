@@ -1,6 +1,9 @@
 # UI and API
 
-Covers: `app/` (layouts, pages, components, route handlers),
+Covers: `app/` (layouts, pages, components, route handlers), `app/_data/`
+(the typed client data layer and its HTTP implementation), `app/_ui/`
+(the shared runtime context and `AppLink`), `app/next-runtime.tsx`, `web/`
+(the static Vite app: shell, hash routes, loaders) and `vite.config.ts`,
 `core/use-cases/` (the read models and commands behind the screens:
 `buildSidebar`, `buildSyncStatus`, `buildListPage`, `listWindow`,
 `buildDetailPage`, `applyStateCommand`, `applyTagCommand`, `undoAction`),
@@ -20,7 +23,8 @@ Status: the **list screen is implemented** (Phase 5) with **marks, notes and
 employer hiding** (Phase 6), the **detail page** (Phase 7), the **sync route,
 progress bar and automatic refresh** (Phase 8), the **shared frame with the
 sidebar and its settings view**, the **search**, **tags**, and the
-**application layer on the shared core** (Phase 12).
+**application layer on the shared core** (Phase 12) and the **static Vite
+interface with the phone layout** (Phase 13).
 
 ## Screens
 
@@ -543,6 +547,68 @@ topic list, not every word.
 - A failed sync: the recorded error plus a retry hint.
 - A vacancy with no contacts: no contacts block at all.
 
+## Static web UI
+
+`web/` is the standalone browser interface: Vite 8 builds the same React
+screens from `app/_components/` into static files under `build/web` with
+relative asset paths (`base: "./"`) and hash routes (`#/`, `#/vacancy/<id>`,
+`#/about`, `#/*` renders `NotFoundScreen`). It needs no Next server to load;
+`vite.config.ts` aliases `@` to the repository root and inlines the
+`package.json` version into `process.env.NEXT_PUBLIC_APP_VERSION`. The `web:dev`
+(port 5173) and `web:preview` (port 4173) commands proxy `/api` to the local
+server on port 3000, which stays the data source during the migration until
+Phase 14 adds the Android adapters and Phase 15 switches Electron to IPC.
+`npm run build` runs `next build` followed by `npm run web:build`.
+
+`app/_data/app-data.ts` defines `AppDataClient`: the screens' whole vocabulary
+(`sidebar`, `listPage`, `detailPage`, `listWindow`, `syncStatus`, `startSync`,
+`setAutoSync`, `setTextScale`, `applyState`, `undo`, plus the `tags` client).
+`app/_data/http-client.ts` is its HTTP implementation over `/api/screen/*` and
+the existing action routes; failures throw `AppDataError` with the HTTP status
+(or 0 for a network failure), and `errorStatus` extracts it for the Russian
+error words. `AppDataError` 404 from `detailPage` becomes `null`. No component
+calls `fetch` to `/api/...` directly or imports `next/*`; `tests/ui-boundary.test.ts`
+guards `app/_components`, `app/_ui` and `app/_data`.
+
+`app/_ui/runtime.tsx` is the per-shell `AppRuntime` context:
+`client`, `refresh()`, `version`, `pathname`, `searchParams`, `navigate(href,
+{replace})` and `href(path)` (an anchor adapter: identity in Next, `#` +
+internal path in the hash-routed SPA). `AppLink` in `app/_ui/app-link.tsx`
+passes internal paths through that adapter and leaves external, `mailto:`,
+`tel:` and anchor links unchanged; attribute order is kept. Components read the
+context with `useRuntime()`; without a provider (SSR tests) the default runtime
+uses the HTTP client, no-op refresh/navigation, pathname `/` and an empty query.
+`app/next-runtime.tsx` is the Next provider (Next router for navigate/refresh,
+plain paths, HTTP client) wrapped around the frame in `app/layout.tsx`.
+`web/src/runtime.tsx` is the Vite provider: `HashRouter` context, `refresh()`
+bumping a version, `href(path)` = `#` + path, `parseListParams` and `hashHref`.
+The Next pages (`app/page.tsx`, `app/vacancy/[id]/page.tsx`, `app/about/page.tsx`,
+`app/not-found.tsx`) are thin server wrappers over `ListScreen`,
+`DetailScreen`, `AboutScreen` and `NotFoundScreen` in `app/_components/`.
+
+The Vite routes in `web/src/routes/` load their models through `useLoaded` in
+`web/src/use-loaded.ts`: the previous data stays on screen while a refresh is in
+flight, only the newest request applies its answer, and `reload()` retries after
+a Russian error screen. `Frame` in `web/src/app.tsx` loads the sidebar and
+applies the saved text scale to `<html>` (`--text-scale`); `AboutRoute` sets
+the document title. `Page` fetches from `GET /api/screen/list`, `/sidebar` and
+`/detail`; after a mutation `refresh()` bumps the version so both the sidebar
+and the current screen re-read in place without losing scroll or `?shown=`.
+
+### Phone layout
+
+At `max-width: 48rem` the sidebar becomes a compact sticky top bar
+(`.sidebar-mobile-bar`): the brand, the count and a «Меню» button
+(`aria-controls="sidebar-panel"`, `aria-expanded`) that opens the same panel as
+a fixed left drawer (`.sidebar-panel`, backdrop, «Закрыть», Escape, focus back
+to «Меню», body scroll locked; a pathname change closes it). The desktop
+breakpoint at `60rem` still stacks the full column for tablet widths. Phone
+rules also shrink the frame padding, wrap tabs and chips, enlarge touch targets
+(card checkbox, tag remove/add, action buttons, dialog buttons), cap the undo
+chips to the strip, fix the bulk bar to both edges with wrapping actions, fit
+tag menus/windows to the viewport, keep detail images inside the width and
+allow long words in titles, contacts, descriptions and about text to break.
+
 ## Routes
 
 The handlers and pages are thin adapters: they parse the request, take
@@ -559,6 +625,17 @@ SQLite directly any more.
 | `/api/list` | GET | one page of the list for the endless scroll | Implemented (Phase 10) |
 | `/api/tags` | GET | the tag dictionary with its vacancy counts | Implemented |
 | `/api/tags` | POST | create a tag (optionally on one card), rename, recolour, delete | Implemented |
+| `/api/screen/list` | GET | the whole list screen model plus the server clock, for the static UI | Implemented (Phase 13) |
+| `/api/screen/sidebar` | GET | the sidebar model plus the server clock, for the static UI | Implemented (Phase 13) |
+| `/api/screen/detail` | GET | one vacancy with contacts plus the server clock; 404 for a missing id | Implemented (Phase 13) |
+
+`GET /api/screen/list` takes the page's own `tab`, `shown`, `q`, `tags` and
+`tagsMode` and answers `200 {model: ListPageState, now}`; `GET
+/api/screen/sidebar` answers `200 {model: SidebarState, now}`; `GET
+/api/screen/detail?id=<digits>` answers `200 {model: DetailPageState, now}` or
+`404 {error: "vacancy not found"}`. All three are `force-dynamic` with
+`cache-control: no-store` and call the same `build*` core use cases as the Next
+pages.
 
 `GET /api/list` takes `tab` (unknown values fall back to «Без метки», as on the
 page), `q` (the search word, parsed like the page's own), `tags` and `tagsMode`

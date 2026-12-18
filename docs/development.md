@@ -40,8 +40,11 @@ recognition needs no network after this step.
 | Command | What it does |
 |---|---|
 | `npm run dev` | development server on <http://localhost:3000> |
-| `npm run build` | production build (also type-checks the app) |
+| `npm run build` | production build: Next app plus the static web build (also type-checks) |
 | `npm run start` | serve a finished build |
+| `npm run web:dev` | static Vite UI on <http://localhost:5173> with `/api` proxied to port 3000 |
+| `npm run web:build` | build the static UI into `build/web` (no Next server needed for the assets) |
+| `npm run web:preview` | serve the built static UI on <http://localhost:4173> with `/api` proxied to port 3000 |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | `vitest run`: parser, database, crawl, repositories, OCR, screens |
 | `npm run sync` | the crawl in the terminal (see below) |

@@ -4,12 +4,14 @@ Covers: repository root, `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`, `examples/`,
 `core/` and `adapters/desktop/` (the shared core and desktop ports).
 Read when: starting any task, checking what the project is meant to do, or deciding whether a behaviour is agreed or invented.
 
-Status: **Phase 12 done** (Android milestone 2) — the parser, the database layer,
+Status: **Phase 13 done** (Android milestone 3) — the parser, the database layer,
 the crawl (`lib/sync.ts` over `core/use-cases/sync.ts`), the contact recognition
 (`lib/ocr.ts` over `core/use-cases/ocr-pass.ts`), the list and detail screens
 and the sync routes with their progress bar are implemented and covered by
 `npm test`; the screen commands and read models now run as core use cases over
-the async repositories.
+the async repositories; the same screens also load from static Vite files
+(`web/`) through the typed client data layer in `app/_data/`, and the phone
+layout is part of the shared CSS.
 
 ## 1. Purpose
 
