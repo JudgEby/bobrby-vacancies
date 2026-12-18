@@ -5,6 +5,7 @@ import { getRepositories } from "@/lib/repositories";
 import { scaleFactor, TEXT_SCALE_PROPERTY } from "@/lib/text-scale";
 
 import { Sidebar } from "./_components/sidebar";
+import { NextRuntimeProvider } from "./next-runtime";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -32,16 +33,18 @@ export default async function RootLayout({
   return (
     <html lang="ru" style={style}>
       <body>
-        <div className="frame">
-          <Sidebar
-            total={sidebar.total}
-            sync={sidebar.sync}
-            textScalePercent={sidebar.textScalePercent}
-            serverNow={now.toISOString()}
-            tags={sidebar.tags}
-          />
-          <div className="frame-main">{children}</div>
-        </div>
+        <NextRuntimeProvider>
+          <div className="frame">
+            <Sidebar
+              total={sidebar.total}
+              sync={sidebar.sync}
+              textScalePercent={sidebar.textScalePercent}
+              serverNow={now.toISOString()}
+              tags={sidebar.tags}
+            />
+            <div className="frame-main">{children}</div>
+          </div>
+        </NextRuntimeProvider>
       </body>
     </html>
   );
