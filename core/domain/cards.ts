@@ -9,6 +9,8 @@ export interface PreparedContact {
   operator: string | null;
   imageHash: string;
   bytes: Uint8Array;
+  /** True when the image came as data URI bytes and belongs in `contact_images`. */
+  hasImage: boolean;
 }
 
 /** A card with every hash computed, ready to be written by any adapter. */
@@ -108,6 +110,7 @@ export async function prepareVacancy(
       operator: contact.operator,
       imageHash,
       bytes,
+      hasImage: contact.base64 !== null,
     });
   }
   return {

@@ -81,5 +81,6 @@ describe("core card preparation", () => {
       ["email", 3],
     ]);
     expect(prepared.contacts[1].operator).toBe("velcom");
+    expect(prepared.contacts.map((contact) => contact.hasImage)).toEqual([false, true, true]);
   });
 });
