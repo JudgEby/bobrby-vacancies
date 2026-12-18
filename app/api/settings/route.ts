@@ -1,5 +1,5 @@
-import { getDatabase } from "@/lib/db";
-import { parseTextScale, setAutoSyncEnabled, setTextScalePercent } from "@/lib/settings";
+import { AUTO_SYNC_KEY, parseTextScale, TEXT_SCALE_KEY } from "@/core/domain/settings";
+import { getRepositories } from "@/lib/repositories";
 
 function fail(error: string, status: number): Response {
   return Response.json({ error }, { status });
@@ -32,12 +32,15 @@ export async function POST(request: Request): Promise<Response> {
     return fail(`body must be exactly ${AUTO_SYNC_BODY} or ${TEXT_SCALE_BODY}`, 400);
   }
 
+  const repos = getRepositories();
+  const now = new Date();
+
   if (keys[0] === "autoSync") {
     const autoSync = (body as { autoSync?: unknown }).autoSync;
     if (typeof autoSync !== "boolean") {
       return fail(`body must be exactly ${AUTO_SYNC_BODY}`, 400);
     }
-    setAutoSyncEnabled(getDatabase(), autoSync);
+    await repos.settings.set(AUTO_SYNC_KEY, autoSync ? "1" : "0", now);
     return Response.json({ ok: true, autoSync });
   }
 
@@ -47,7 +50,7 @@ export async function POST(request: Request): Promise<Response> {
     if (percent === null) {
       return fail(`body must be exactly ${TEXT_SCALE_BODY}`, 400);
     }
-    setTextScalePercent(getDatabase(), percent);
+    await repos.settings.set(TEXT_SCALE_KEY, String(percent), now);
     return Response.json({ ok: true, textScale: percent });
   }
 

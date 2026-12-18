@@ -10,7 +10,6 @@ import {
   getCurrentSyncRun,
   getLastCompletedSyncRun,
   getLastSyncRun,
-  type SyncRun,
 } from "./sync-runs";
 
 import { holdsLock, isAutoSyncDue } from "../core/domain/sync";
@@ -237,28 +236,4 @@ export function cancelSync(
     now,
   );
   return { cancelled: true, pid: current.pid };
-}
-
-/** Everything the sync panel and its polling route need, read in one place. */
-export interface SyncStatus {
-  autoSyncEnabled: boolean;
-  /** The switch is on and the data is due: the page starts a crawl on load. */
-  autoSyncDue: boolean;
-  current: SyncRun | null;
-  last: SyncRun | null;
-  lastCompleted: SyncRun | null;
-}
-
-export function buildSyncStatus(db: Database.Database, now: Date = new Date()): SyncStatus {
-  const autoSyncEnabled = isAutoSyncEnabled(db);
-  const running = getCurrentSyncRun(db);
-  return {
-    autoSyncEnabled,
-    autoSyncDue: shouldAutoSync(db, now, autoSyncEnabled),
-    // A run whose heartbeat stopped is dead whatever its row says: showing it
-    // as current would freeze the button and the bar for good.
-    current: running !== null && holdsLock(running, now) ? running : null,
-    last: getLastSyncRun(db),
-    lastCompleted: getLastCompletedSyncRun(db),
-  };
 }

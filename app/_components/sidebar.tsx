@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { pluralVacancies } from "@/lib/format";
 import { SUPPORT_URL } from "@/lib/links";
 import type { TagSummary } from "@/lib/repository";
-import type { SyncStatus } from "@/lib/sync-control";
+import type { SyncStatus } from "@/core/use-cases/sync-status";
 import { appVersion } from "@/lib/version";
 
 import { SyncPanel } from "./sync-panel";

@@ -1,5 +1,6 @@
-import { getDatabase } from "@/lib/db";
-import { buildListPage, tabHref } from "@/lib/list-page";
+import { buildListPage } from "@/core/use-cases/list-page";
+import { tabHref } from "@/lib/list-page";
+import { getRepositories } from "@/lib/repositories";
 import { tagFilterHref, type ListFilters } from "@/lib/search";
 import { EMPTY_TAG_FILTER, isTagFilterActive } from "@/lib/tag-filter";
 
@@ -21,9 +22,8 @@ export default async function HomePage({
 }) {
   const params = await searchParams;
   const now = new Date();
-  const db = getDatabase();
-  const page = buildListPage(
-    db,
+  const page = await buildListPage(
+    getRepositories(),
     params.tab,
     now,
     params.shown,

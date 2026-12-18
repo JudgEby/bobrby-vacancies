@@ -30,27 +30,28 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function renderShell(): string {
-  return renderToStaticMarkup(<RootLayout>page</RootLayout>);
+async function renderShell(): Promise<string> {
+  const tree = await RootLayout({ children: "page" });
+  return renderToStaticMarkup(tree);
 }
 
 describe("RootLayout", () => {
-  it("scales the page from the saved text size", () => {
+  it("scales the page from the saved text size", async () => {
     setTextScalePercent(db, 120);
-    expect(renderShell()).toContain("--text-scale:1.2");
+    expect(await renderShell()).toContain("--text-scale:1.2");
   });
 
-  it("keeps the default size when nothing was ever saved", () => {
-    expect(renderShell()).toContain("--text-scale:1");
+  it("keeps the default size when nothing was ever saved", async () => {
+    expect(await renderShell()).toContain("--text-scale:1");
   });
 
-  it("ignores a stored value the slider could not have written", () => {
+  it("ignores a stored value the slider could not have written", async () => {
     setSetting(db, "text-scale-percent", "107");
-    expect(renderShell()).toContain("--text-scale:1");
+    expect(await renderShell()).toContain("--text-scale:1");
   });
 
-  it("wraps every page in the frame with the sidebar next to it", () => {
-    const html = renderShell();
+  it("wraps every page in the frame with the sidebar next to it", async () => {
+    const html = await renderShell();
 
     expect(html).toContain('class="frame"');
     expect(html).toContain('class="sidebar"');

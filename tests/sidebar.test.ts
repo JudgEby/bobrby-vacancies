@@ -1,7 +1,9 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { buildSidebar } from "../lib/sidebar";
+import { createDesktopRepositories } from "../adapters/desktop/repositories";
+import type { Repositories } from "../core/ports/repositories";
+import { buildSidebar } from "../core/use-cases/sidebar";
 import { setVacancyState, upsertVacancy } from "../lib/repository";
 import { setTextScalePercent } from "../lib/settings";
 import { finishSyncRun, startSyncRun } from "../lib/sync-runs";
@@ -12,17 +14,19 @@ const NOW = new Date("2026-12-10T12:00:00.000Z");
 
 let test: TestDatabase;
 let db: Database.Database;
+let repos: Repositories;
 
 beforeEach(() => {
   test = createTestDatabase();
   db = test.db;
+  repos = createDesktopRepositories(db);
 });
 
 afterEach(() => test.close());
 
 describe("buildSidebar", () => {
-  it("reports an empty base and the automatic switch on", () => {
-    const state = buildSidebar(db, NOW);
+  it("reports an empty base and the automatic switch on", async () => {
+    const state = await buildSidebar(repos, NOW);
 
     expect(state.total).toBe(0);
     expect(state.textScalePercent).toBe(100);
@@ -31,7 +35,7 @@ describe("buildSidebar", () => {
     expect(state.sync.last).toBeNull();
   });
 
-  it("counts the live list, not the archived or the hidden", () => {
+  it("counts the live list, not the archived or the hidden", async () => {
     upsertVacancy(db, makeCard({ externalId: "15_1" }), NOW);
     const favorite = upsertVacancy(db, makeCard({ externalId: "15_2" }), NOW).id;
     const archived = upsertVacancy(db, makeCard({ externalId: "15_3" }), NOW).id;
@@ -43,19 +47,19 @@ describe("buildSidebar", () => {
     setVacancyState(db, hidden, { status: "hidden" });
 
     // The favourite is still live; the archived and the hidden are not.
-    expect(buildSidebar(db, NOW).total).toBe(2);
+    expect((await buildSidebar(repos, NOW)).total).toBe(2);
   });
 
-  it("carries the saved text size", () => {
+  it("carries the saved text size", async () => {
     setTextScalePercent(db, 130);
-    expect(buildSidebar(db, NOW).textScalePercent).toBe(130);
+    expect((await buildSidebar(repos, NOW)).textScalePercent).toBe(130);
   });
 
-  it("carries the last finished crawl", () => {
+  it("carries the last finished crawl", async () => {
     const run = startSyncRun(db, 4242, NOW);
     finishSyncRun(db, run.id, "ok", { found: 12, pagesTotal: 1, pagesDone: 1 }, NOW);
 
-    const state = buildSidebar(db, new Date(NOW.getTime() + 60_000));
+    const state = await buildSidebar(repos, new Date(NOW.getTime() + 60_000));
 
     expect(state.sync.last?.id).toBe(run.id);
     expect(state.sync.lastCompleted?.id).toBe(run.id);

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
-import { getDatabase } from "@/lib/db";
-import { buildSidebar } from "@/lib/sidebar";
+import { buildSidebar } from "@/core/use-cases/sidebar";
+import { getRepositories } from "@/lib/repositories";
 import { scaleFactor, TEXT_SCALE_PROPERTY } from "@/lib/text-scale";
 
 import { Sidebar } from "./_components/sidebar";
@@ -20,12 +20,11 @@ export const metadata: Metadata = {
  */
 export const dynamic = "force-dynamic";
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const now = new Date();
-  const db = getDatabase();
-  const sidebar = buildSidebar(db, now);
+  const sidebar = await buildSidebar(getRepositories(), now);
   const textScale = scaleFactor(sidebar.textScalePercent);
   // A CSS custom property has no place in React's typed style object.
   const style = { [TEXT_SCALE_PROPERTY]: textScale } as React.CSSProperties;

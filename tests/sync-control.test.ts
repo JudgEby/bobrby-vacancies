@@ -7,7 +7,6 @@ import { setAutoSyncEnabled } from "../lib/settings";
 import {
   AUTO_SYNC_INTERVAL_HOURS,
   AUTO_SYNC_RETRY_MINUTES,
-  buildSyncStatus,
   cancelSync,
   shouldAutoSync,
   startSync,
@@ -15,6 +14,9 @@ import {
 } from "../lib/sync-control";
 import { finishSyncRun, getCurrentSyncRun, startSyncRun, STALE_LOCK_MINUTES } from "../lib/sync-runs";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
+import { createDesktopRepositories } from "../adapters/desktop/repositories";
+import type { Repositories } from "../core/ports/repositories";
+import { buildSyncStatus } from "../core/use-cases/sync-status";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const MINUTE = 60 * 1000;
@@ -22,6 +24,7 @@ const HOUR = 60 * MINUTE;
 
 let test: TestDatabase;
 let db: Database.Database;
+let repos: Repositories;
 
 function ago(ms: number): Date {
   return new Date(NOW.getTime() - ms);
@@ -41,6 +44,7 @@ function finishedRun(
 beforeEach(() => {
   test = createTestDatabase();
   db = test.db;
+  repos = createDesktopRepositories(db);
 });
 
 afterEach(() => test.close());
@@ -145,7 +149,7 @@ describe("stderrLogPath", () => {
 });
 
 describe("cancelSync", () => {
-  it("kills the crawl and closes its run as failed", () => {
+  it("kills the crawl and closes its run as failed", async () => {
     const killed: number[] = [];
     startSyncRun(db, 4242, ago(MINUTE));
 
@@ -160,8 +164,8 @@ describe("cancelSync", () => {
     expect(result).toEqual({ cancelled: true, pid: 4242 });
     expect(killed).toEqual([4242]);
     expect(getCurrentSyncRun(db)).toBeNull();
-    expect(buildSyncStatus(db, NOW).last?.status).toBe("failed");
-    expect(buildSyncStatus(db, NOW).last?.finishedAt).toBe(NOW.toISOString());
+    expect((await buildSyncStatus(repos, NOW)).last?.status).toBe("failed");
+    expect((await buildSyncStatus(repos, NOW)).last?.finishedAt).toBe(NOW.toISOString());
   });
 
   it("does nothing when no run holds the lock", () => {
@@ -187,14 +191,14 @@ describe("cancelSync", () => {
 });
 
 describe("buildSyncStatus", () => {
-  it("reports the switch, the running crawl and the last runs", () => {
+  it("reports the switch, the running crawl and the last runs", async () => {
     setAutoSyncEnabled(db, false);
     const doneAt = ago(2 * HOUR);
     const done = startSyncRun(db, null, ago(2 * HOUR + MINUTE));
     finishSyncRun(db, done.id, "ok", undefined, doneAt);
     const running = startSyncRun(db, null, ago(MINUTE));
 
-    const status = buildSyncStatus(db, NOW);
+    const status = await buildSyncStatus(repos, NOW);
     expect(status.autoSyncEnabled).toBe(false);
     expect(status.autoSyncDue).toBe(false);
     expect(status.current?.id).toBe(running.id);
@@ -203,8 +207,8 @@ describe("buildSyncStatus", () => {
     expect(status.lastCompleted?.finishedAt).toBe(doneAt.toISOString());
   });
 
-  it("has nothing to report before the first run", () => {
-    expect(buildSyncStatus(db, NOW)).toEqual({
+  it("has nothing to report before the first run", async () => {
+    expect(await buildSyncStatus(repos, NOW)).toEqual({
       autoSyncEnabled: true,
       autoSyncDue: true,
       current: null,
@@ -213,9 +217,9 @@ describe("buildSyncStatus", () => {
     });
   });
 
-  it("does not call a dead run current, so the button stays usable", () => {
+  it("does not call a dead run current, so the button stays usable", async () => {
     startSyncRun(db, null, ago((STALE_LOCK_MINUTES + 10) * MINUTE));
-    const status = buildSyncStatus(db, NOW);
+    const status = await buildSyncStatus(repos, NOW);
     expect(status.current).toBeNull();
     expect(status.autoSyncDue).toBe(true);
   });

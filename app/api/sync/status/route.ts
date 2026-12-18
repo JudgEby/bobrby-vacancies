@@ -1,5 +1,5 @@
-import { getDatabase } from "@/lib/db";
-import { buildSyncStatus } from "@/lib/sync-control";
+import { buildSyncStatus } from "@/core/use-cases/sync-status";
+import { getRepositories } from "@/lib/repositories";
 
 /**
  * The run in progress and the last finished one, polled once a second by the
@@ -9,7 +9,7 @@ import { buildSyncStatus } from "@/lib/sync-control";
 export const dynamic = "force-dynamic";
 
 export async function GET(): Promise<Response> {
-  return Response.json(buildSyncStatus(getDatabase()), {
+  return Response.json(await buildSyncStatus(getRepositories()), {
     headers: { "cache-control": "no-store" },
   });
 }
