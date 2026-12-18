@@ -144,7 +144,9 @@ Builds with the in-app updater check GitHub releases on start, download the
 right asset (the setup exe for an installed copy, the zip for a portable copy),
 verify its checksum, install the new version and reopen the app; the database
 and the owner's data stay in place. The sidebar's «Обновить программу» button
-opens the same dialog later. Updating by hand — closing the app and running a
+appears under «Настройки» only while a newer version is on offer and opens the
+same dialog; «Проверить обновление» in the settings view opens it and asks
+GitHub again when needed. Updating by hand — closing the app and running a
 new setup exe over the old version, or unpacking a new zip over the same folder
 without touching `data\` — stays the fallback and is the only way from release
 1.0.0. Details are in `docs/desktop/install-ru.md` (§Обновление программы) and

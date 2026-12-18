@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { UpdateControl } from "../app/_components/update-control";
+import { UpdateCheckButton, UpdateFooterButton, UpdateProvider } from "../app/_components/update-control";
 import { UpdateDialog } from "../app/_components/update-dialog";
 import { initialUpdateState, type UpdateState } from "../lib/update-types";
 
@@ -105,8 +105,14 @@ describe("UpdateDialog", () => {
   });
 });
 
-describe("UpdateControl without the desktop bridge", () => {
-  it("renders nothing in a plain browser or server render", () => {
-    expect(renderToStaticMarkup(<UpdateControl />)).toBe("");
+describe("update buttons without the desktop bridge", () => {
+  it("render nothing in a plain browser or server render", () => {
+    const html = renderToStaticMarkup(
+      <UpdateProvider>
+        <UpdateFooterButton />
+        <UpdateCheckButton />
+      </UpdateProvider>,
+    );
+    expect(html).toBe("");
   });
 });

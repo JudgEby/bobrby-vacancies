@@ -239,10 +239,13 @@ and the only way from the first 1.0.0 release. The same instructions go into
 ## Updating
 
 The packaged app checks GitHub's latest release in the background on startup
-and offers a newer version in a modal dialog; «Обновить программу» in the
-sidebar footer opens the same dialog and checks again when nothing newer is
-known. In a plain browser and in development `window.bobrbyUpdater` does not
-exist, so the button is not rendered.
+and offers a newer version in a modal dialog. «Обновить программу» in the
+sidebar footer appears under «Настройки» only while a newer version is on offer
+(state `available`), with the version in a badge; it opens the dialog.
+«Проверить обновление» in the settings view, under the version line, opens the
+same dialog and checks GitHub again only when no fresh answer is known. In a
+plain browser and in development `window.bobrbyUpdater` does not exist, so
+neither button is rendered.
 
 - **Release lookup.** `createUpdater` in `electron/updater.ts` fetches
   `RELEASES_LATEST_URL` (`lib/update-release.ts`) with a 15 s timeout.
@@ -259,11 +262,11 @@ exist, so the button is not rendered.
   `getState`, `check`, `downloadAndInstall`, `cancel`, `dismiss` and
   `onState` as six IPC calls over `ipcMain.handle("updater:*")` and one
   `updater:state` broadcast to the app window; requests from any other sender
-  are refused. The modal (`app/_components/update-dialog.tsx`) and the button
+  are refused. `UpdateProvider` and the two buttons
   (`app/_components/update-control.tsx`) render the wording chosen by
   `updateView` in `lib/update-view.ts`. On startup the dialog opens by itself
   once per newer version; «Позже» calls `dismiss`, which the updater remembers
-  for that version in this run.
+  for that version in this run while the footer button stays visible.
 - **Download and verify.** `downloadUpdateAsset` (`electron/update-download.ts`)
   streams the asset into `<temp>/bobrby-vacancies-update/<attempt>/`, hashes the
   bytes as they arrive, reports throttled progress and deletes the partial file

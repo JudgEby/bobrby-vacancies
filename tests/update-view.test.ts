@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { updateBadge, updateView } from "../lib/update-view";
+import { updateFooterButton, updateNeedsCheck, updateView } from "../lib/update-view";
 import { initialUpdateState, type UpdateState } from "../lib/update-types";
 
 function state(overrides: Partial<UpdateState> = {}): UpdateState {
@@ -192,11 +192,53 @@ describe("updateView", () => {
   });
 });
 
-describe("updateBadge", () => {
-  it("shows the new version only when an update is offered", () => {
-    expect(updateBadge(state({ phase: "available", latestVersion: "1.2.0" }))).toBe("1.2.0");
-    expect(updateBadge(state({ phase: "downloading", latestVersion: "1.2.0" }))).toBeNull();
-    expect(updateBadge(state({ phase: "upToDate" }))).toBeNull();
-    expect(updateBadge(state({ phase: "idle" }))).toBeNull();
+describe("updateFooterButton", () => {
+  it("shows the button with the new version only while an update is on offer", () => {
+    expect(updateFooterButton(state({ phase: "available", latestVersion: "1.2.0" }))).toEqual({
+      badge: "1.2.0",
+    });
+    expect(updateFooterButton(state({ phase: "available", latestVersion: null }))).toEqual({
+      badge: null,
+    });
+  });
+
+  it("hides the button until a newer version is available", () => {
+    for (const phase of [
+      "idle",
+      "checking",
+      "upToDate",
+      "downloading",
+      "preparing",
+      "installing",
+      "error",
+    ] as const) {
+      expect(updateFooterButton(state({ phase, latestVersion: "1.2.0" }))).toBeNull();
+    }
+  });
+});
+
+describe("updateNeedsCheck", () => {
+  it("asks GitHub when no answer is known yet", () => {
+    expect(updateNeedsCheck(null)).toBe(true);
+    expect(updateNeedsCheck(state({ phase: "idle" }))).toBe(true);
+    expect(updateNeedsCheck(state({ phase: "upToDate" }))).toBe(true);
+    expect(
+      updateNeedsCheck(
+        state({ phase: "error", error: { code: "network", retry: "check" } }),
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the known answer instead of checking again", () => {
+    expect(updateNeedsCheck(state({ phase: "available", latestVersion: "1.2.0" }))).toBe(false);
+    expect(updateNeedsCheck(state({ phase: "checking" }))).toBe(false);
+    expect(updateNeedsCheck(state({ phase: "downloading" }))).toBe(false);
+    expect(updateNeedsCheck(state({ phase: "preparing" }))).toBe(false);
+    expect(updateNeedsCheck(state({ phase: "installing" }))).toBe(false);
+    expect(
+      updateNeedsCheck(
+        state({ phase: "error", error: { code: "checksum", retry: "install" } }),
+      ),
+    ).toBe(false);
   });
 });

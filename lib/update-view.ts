@@ -210,7 +210,20 @@ export function updateView(state: UpdateState): UpdateView {
   }
 }
 
-/** The number shown beside «Обновить программу» once a newer version is known. */
-export function updateBadge(state: UpdateState): string | null {
-  return state.phase === "available" ? state.latestVersion : null;
+export interface UpdateFooterOffer {
+  /** The newer version shown in the badge, or null when the check did not name one. */
+  badge: string | null;
+}
+
+/** What «Обновить программу» should show, or null while the footer button stays hidden. */
+export function updateFooterButton(state: UpdateState): UpdateFooterOffer | null {
+  if (state.phase !== "available") return null;
+  return { badge: state.latestVersion };
+}
+
+/** Whether a manual check should ask GitHub instead of showing the known answer. */
+export function updateNeedsCheck(state: UpdateState | null): boolean {
+  if (state === null) return true;
+  if (state.phase === "idle" || state.phase === "upToDate") return true;
+  return state.phase === "error" && state.error?.retry === "check";
 }

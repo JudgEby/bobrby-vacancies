@@ -12,7 +12,11 @@ import { appVersion } from "@/lib/version";
 import { SyncPanel } from "./sync-panel";
 import { TagSettings } from "./tag-settings";
 import { TextSizeControl } from "./text-size-control";
-import { UpdateControl } from "./update-control";
+import {
+  UpdateCheckButton,
+  UpdateFooterButton,
+  UpdateProvider,
+} from "./update-control";
 
 export interface SidebarProps {
   /** The live list count, the number the old header printed. */
@@ -60,59 +64,62 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
 
   return (
     <aside className="sidebar" aria-label="Вакансии Бобруйска">
-      <div className="sidebar-brand">
-        {homeIsHere ? (
-          <span className="sidebar-title">Вакансии Бобруйска</span>
-        ) : (
-          <a className="sidebar-title" href="/">
-            Вакансии Бобруйска
-          </a>
-        )}
-        <span className="sidebar-sub">
-          локальный трекер · {pluralVacancies(total)} в базе
-        </span>
-      </div>
-
-      <div className="sidebar-view sidebar-main" hidden={settingsOpen}>
-        <SyncPanel
-          autoSyncEnabled={sync.autoSyncEnabled}
-          autoSyncDue={sync.autoSyncDue}
-          currentRun={sync.current}
-          lastRun={sync.last}
-          serverNow={serverNow}
-        />
-        <TagSettings tags={tags} />
-        <div className="sidebar-footer">
-          <a href="/about">О программе</a>
-          <a href={SUPPORT_URL} target="_blank" rel="noreferrer" title="Откроется в браузере">
-            Поблагодарить и связаться
-          </a>
-          <UpdateControl />
-          <button
-            ref={settingsButton}
-            type="button"
-            className="sidebar-settings"
-            aria-controls="sidebar-settings-view"
-            onClick={() => setSettingsOpen(true)}
-          >
-            Настройки
-          </button>
+      <UpdateProvider>
+        <div className="sidebar-brand">
+          {homeIsHere ? (
+            <span className="sidebar-title">Вакансии Бобруйска</span>
+          ) : (
+            <a className="sidebar-title" href="/">
+              Вакансии Бобруйска
+            </a>
+          )}
+          <span className="sidebar-sub">
+            локальный трекер · {pluralVacancies(total)} в базе
+          </span>
         </div>
-      </div>
 
-      <div id="sidebar-settings-view" className="sidebar-view sidebar-settings-view" hidden={!settingsOpen}>
-        <button
-          ref={backButton}
-          type="button"
-          className="sidebar-back"
-          onClick={() => setSettingsOpen(false)}
-        >
-          ← Назад
-        </button>
-        <h2 className="sidebar-heading">Настройки</h2>
-        <TextSizeControl initialPercent={textScalePercent} />
-        <p className="sidebar-version">Версия {appVersion()}</p>
-      </div>
+        <div className="sidebar-view sidebar-main" hidden={settingsOpen}>
+          <SyncPanel
+            autoSyncEnabled={sync.autoSyncEnabled}
+            autoSyncDue={sync.autoSyncDue}
+            currentRun={sync.current}
+            lastRun={sync.last}
+            serverNow={serverNow}
+          />
+          <TagSettings tags={tags} />
+          <div className="sidebar-footer">
+            <a href="/about">О программе</a>
+            <a href={SUPPORT_URL} target="_blank" rel="noreferrer" title="Откроется в браузере">
+              Поблагодарить и связаться
+            </a>
+            <button
+              ref={settingsButton}
+              type="button"
+              className="sidebar-settings"
+              aria-controls="sidebar-settings-view"
+              onClick={() => setSettingsOpen(true)}
+            >
+              Настройки
+            </button>
+            <UpdateFooterButton />
+          </div>
+        </div>
+
+        <div id="sidebar-settings-view" className="sidebar-view sidebar-settings-view" hidden={!settingsOpen}>
+          <button
+            ref={backButton}
+            type="button"
+            className="sidebar-back"
+            onClick={() => setSettingsOpen(false)}
+          >
+            ← Назад
+          </button>
+          <h2 className="sidebar-heading">Настройки</h2>
+          <TextSizeControl initialPercent={textScalePercent} />
+          <p className="sidebar-version">Версия {appVersion()}</p>
+          <UpdateCheckButton />
+        </div>
+      </UpdateProvider>
     </aside>
   );
 }

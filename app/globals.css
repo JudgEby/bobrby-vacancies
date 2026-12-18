@@ -193,7 +193,7 @@ a.sidebar-title:hover {
 }
 
 /* «Обновить программу»: the accented action of the footer, rendered only
-   inside the desktop app when the preload update bridge exists. */
+   inside the desktop app while a newer version is on offer. */
 .sidebar-update {
   display: inline-flex;
   align-items: center;
@@ -221,6 +221,25 @@ a.sidebar-title:hover {
   font-size: 0.78em;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+/* «Проверить обновление» in the settings view: an outlined pill under the version. */
+.sidebar-check-update {
+  align-self: flex-start;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sidebar-check-update:hover {
+  background: var(--accent);
+  color: var(--card);
 }
 
 .sidebar-back {

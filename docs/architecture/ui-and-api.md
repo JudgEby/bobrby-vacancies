@@ -33,7 +33,8 @@ icon metadata; a colour change is one hex value in that file.
 is a two-column grid, and `Sidebar` (`app/_components/sidebar.tsx`) is the left
 column — the name «Вакансии Бобруйска», «локальный трекер · N вакансий в базе»,
 the sync panel and the footer of rows: «О программе», «Поблагодарить и
-связаться», in the desktop app «Обновить программу» and «Настройки». The name is a link home rather than the page's
+связаться», «Настройки» and, in the desktop app while a newer version is on
+offer, «Обновить программу» under «Настройки». The name is a link home rather than the page's
 `h1`, so the vacancy page keeps its own `h1`: on the list (`usePathname` says
 `/`) it is plain text — a link to the page already showing reads as a button
 that does nothing — while on every other screen it is the link home, and only
@@ -70,31 +71,36 @@ drawn from the props the server read, never fetched by the browser: a tag
 created in a card's menu refreshes the page, and the fresh list arrives with
 that refresh.
 
-Between the contact link and «Настройки» sits `UpdateControl`, an accented
-pill button «Обновить программу» that appears only in the packaged desktop app
-(`window.bobrbyUpdater` exists); a plain browser and `npm run dev` render
-nothing, keeping the server HTML and the first client render identical
-(`useSyncExternalStore` with a `false` server snapshot). When the updater knows
-a newer version, the button shows its number in a badge. The button and the
-dialog `UpdateDialog` — a native `<dialog class="undo-dialog update-dialog">`
-with wording from `updateView` in `lib/update-view.ts` — show the offer with
-the current and new versions, plain-text release notes, and «Обновить сейчас» /
-«Позже»; download progress with «Отменить загрузку»; «Подготовка обновления»
-(unpacking the portable archive) with «Отменить подготовку»; «Установка обновления»
-with no buttons while the app closes; or a plain explanation for each error
-code with «Проверить снова» / «Повторить» / «Закрыть». The updater in Electron
-opens the dialog by itself when its startup check finds a newer release and
-remembers «Позже» for that version; pressing the button opens the same dialog
-and asks GitHub again when nothing newer is known. While installing the dialog
-cannot be dismissed and Escape is ignored. The dialog never renders release
-notes as HTML.
+`UpdateProvider` (`app/_components/update-control.tsx`) wraps the sidebar and
+reads `window.bobrbyUpdater` once (`useSyncExternalStore` with a `false` server
+snapshot, so a plain browser and `npm run dev` render no update controls and
+the server HTML matches the first client render). It owns the update state and
+one `UpdateDialog` at the aside's root, so the dialog also opens while the
+settings view is showing. `UpdateFooterButton` is the accented pill «Обновить
+программу» under «Настройки»: it appears only while the state is `available`
+(a newer version is on offer), shows that version in a badge
+(`updateFooterButton` in `lib/update-view.ts`), and stays after «Позже» so the
+offer can be reopened. `UpdateCheckButton` is «Проверить обновление» in the
+settings view, under the version line, in the desktop app only; it opens the
+same dialog and asks GitHub again only when no fresh answer is known
+(`updateNeedsCheck`). The dialog is a native `<dialog class="undo-dialog
+update-dialog">` with wording from `updateView`: the offer with the current and
+new versions, plain-text release notes, and «Обновить сейчас» / «Позже»;
+download progress with «Отменить загрузку»; «Подготовка обновления» (unpacking
+the portable archive) with «Отменить подготовку»; «Установка обновления» with
+no buttons while the app closes; or a plain explanation for each error code
+with «Проверить снова» / «Повторить» / «Закрыть». The updater in Electron opens
+the dialog by itself when its startup check finds a newer release and remembers
+«Позже» for that version. While installing the dialog cannot be dismissed and
+Escape is ignored. The dialog never renders release notes as HTML.
 
 «Настройки» swaps the column's main view for the settings view — «← Назад», a
-heading, `TextSizeControl` and the version — without touching the address. Both
-views stay mounted and the inactive one carries `hidden`, so the sync panel
-keeps polling and refreshes the list while the settings are open. Focus moves to
-«Назад» on opening and back to «Настройки» on return. Because the frame is
-shared, an automatic crawl may start on any screen, not only the list.
+heading, `TextSizeControl`, the version line and, in the desktop app,
+`UpdateCheckButton` — without touching the address. Both views stay mounted and
+the inactive one carries `hidden`, so the sync panel keeps polling and refreshes
+the list while the settings are open. Focus moves to «Назад» on opening and
+back to «Настройки» on return. Because the frame is shared, an automatic crawl
+may start on any screen, not only the list.
 
 ### List — `/`
 
