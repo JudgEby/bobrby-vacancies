@@ -1,8 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
+import { errorStatus } from "@/app/_data/app-data";
+import { useRuntime } from "@/app/_ui/runtime";
 import { chipLabel, undoErrorMessage } from "@/lib/action-label";
 import type { ActionChip } from "@/lib/action-log";
 import { formatPublished } from "@/lib/format";
@@ -45,7 +46,7 @@ function chipText(chip: ActionChip): string {
  * the counters follow and the chip itself disappears.
  */
 export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
-  const router = useRouter();
+  const { client, refresh } = useRuntime();
   const [expanded, setExpanded] = useState(false);
   const [asked, setAsked] = useState<ActionChip | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,23 +70,14 @@ export function UndoPanel({ chips, now }: { chips: ActionChip[]; now: Date }) {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/undo", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-      if (!response.ok) {
-        close();
-        setError(undoErrorMessage(response.status));
-        return;
-      }
+      await client.undo(id);
       close();
       // The refresh may scroll the document to the top (vercel/next.js#98323).
       rememberScroll();
-      router.refresh();
-    } catch {
+      refresh();
+    } catch (cause) {
       close();
-      setError(undoErrorMessage(0));
+      setError(undoErrorMessage(errorStatus(cause)));
     } finally {
       setBusy(false);
     }

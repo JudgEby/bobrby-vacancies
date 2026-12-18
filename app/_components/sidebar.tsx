@@ -1,8 +1,8 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { useRuntime } from "@/app/_ui/runtime";
 import { pluralVacancies } from "@/lib/format";
 import { SUPPORT_URL } from "@/lib/links";
 import type { TagSummary } from "@/lib/repository";
@@ -42,7 +42,7 @@ export interface SidebarProps {
  * back to the top of the page.
  */
 export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: SidebarProps) {
-  const pathname = usePathname();
+  const { pathname } = useRuntime();
   // On the list itself the name is already where the link would lead: a link
   // that changes nothing reads as a broken button, so there it is plain text.
   const homeIsHere = pathname === "/";

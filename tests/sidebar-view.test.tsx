@@ -1,13 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const nav = vi.hoisted(() => ({ pathname: "/" }));
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: () => {} }),
-  usePathname: () => nav.pathname,
-}));
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { Sidebar } from "../app/_components/sidebar";
+import { withRuntime } from "./helpers/runtime";
+
+const nav = { pathname: "/" };
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const SUPPORT_URL = "https://judgeby.github.io/info-static/bobrby-vacancies/";
@@ -26,20 +23,23 @@ beforeEach(() => {
 
 function render(overrides: Partial<Props> = {}): string {
   return renderToStaticMarkup(
-    <Sidebar
-      total={880}
-      sync={{
-        autoSyncEnabled: true,
-        autoSyncDue: false,
-        current: null,
-        last: null,
-        lastCompleted: null,
-      }}
-      textScalePercent={100}
-      serverNow={NOW.toISOString()}
-      tags={[]}
-      {...overrides}
-    />,
+    withRuntime(
+      <Sidebar
+        total={880}
+        sync={{
+          autoSyncEnabled: true,
+          autoSyncDue: false,
+          current: null,
+          last: null,
+          lastCompleted: null,
+        }}
+        textScalePercent={100}
+        serverNow={NOW.toISOString()}
+        tags={[]}
+        {...overrides}
+      />,
+      { pathname: nav.pathname },
+    ) as never,
   );
 }
 

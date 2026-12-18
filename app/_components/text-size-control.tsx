@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { useRuntime } from "@/app/_ui/runtime";
 import { TEXT_SCALE_MAX, TEXT_SCALE_MIN, TEXT_SCALE_STEP } from "@/lib/settings";
 import {
   acceptTextSize,
@@ -31,6 +32,7 @@ export interface TextSizeControlProps {
  * screen and the database disagreeing.
  */
 export function TextSizeControl({ initialPercent }: TextSizeControlProps) {
+  const { client } = useRuntime();
   const [view, setView] = useState<TextSizeView>(() => initialTextSizeView(initialPercent));
   const current = useRef(view);
   /** A request is on its way; the next release waits for it instead of racing. */
@@ -87,12 +89,7 @@ export function TextSizeControl({ initialPercent }: TextSizeControlProps) {
     setPending(true);
     setError(null);
     try {
-      const response = await fetch("/api/settings", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ textScale: percent }),
-      });
-      if (!response.ok) throw new Error(`settings refused ${percent}`);
+      await client.setTextScale(percent);
       update(acceptTextSize(current.current, percent));
     } catch {
       // A release queued behind this one is the owner's newer word: keep it on

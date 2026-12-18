@@ -1,8 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
+import { errorStatus } from "@/app/_data/app-data";
+import { useRuntime } from "@/app/_ui/runtime";
 import { nextStatus, stateErrorMessage, type StateCommand } from "@/lib/state";
 import { rememberScroll } from "@/lib/scroll-anchor";
 import { leavesTab, type CardChange } from "@/lib/tab-membership";
@@ -45,7 +46,7 @@ export function VacancyActions({
   hiddenByEmployer,
   tab,
 }: VacancyActionsProps) {
-  const router = useRouter();
+  const { client, refresh } = useRuntime();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const root = useRef<HTMLDivElement | null>(null);
@@ -54,15 +55,7 @@ export function VacancyActions({
     setPending(true);
     setError(null);
     try {
-      const response = await fetch("/api/state", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(command),
-      });
-      if (!response.ok) {
-        setError(stateErrorMessage(response.status));
-        return;
-      }
+      await client.applyState(command);
       // The card says goodbye before the list reflows, so the owner sees what
       // the press removed rather than a card that is simply gone.
       if (leavesTab(tab, { status, employerHidden: hiddenByEmployer }, change)) {
@@ -72,9 +65,9 @@ export function VacancyActions({
       // The refresh may scroll the document to the top (vercel/next.js#98323);
       // the feed puts the page back where the owner was reading.
       rememberScroll();
-      router.refresh();
-    } catch {
-      setError("Не удалось сохранить. Попробуйте ещё раз.");
+      refresh();
+    } catch (cause) {
+      setError(stateErrorMessage(errorStatus(cause)));
     } finally {
       setPending(false);
     }

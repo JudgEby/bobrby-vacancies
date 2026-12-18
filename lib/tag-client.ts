@@ -101,6 +101,3 @@ export function createTagClient(fetchImpl: typeof fetch = fetch): TagClient {
     },
   };
 }
-
-/** The one client the islands share, so the dictionary is fetched once per page. */
-export const tagClient: TagClient = createTagClient();

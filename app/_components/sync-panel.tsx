@@ -1,10 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { errorStatus } from "@/app/_data/app-data";
+import { useRuntime } from "@/app/_ui/runtime";
 import { rememberScroll } from "@/lib/scroll-anchor";
-import { interpretStatus, type PollBefore, type StatusAnswer } from "@/lib/sync-poll";
+import { interpretStatus, type PollBefore } from "@/lib/sync-poll";
 import { describeLastRun, describeRunDetails } from "@/lib/sync-summary";
 import type { SyncRun } from "@/lib/sync-runs";
 
@@ -54,7 +55,7 @@ export function SyncPanel({
   lastRun,
   serverNow,
 }: SyncPanelProps) {
-  const router = useRouter();
+  const { client, refresh } = useRuntime();
   const [current, setCurrent] = useState<SyncRun | null>(currentRun);
   const [last, setLast] = useState<SyncRun | null>(lastRun);
   const [autoSync, setAutoSync] = useState(autoSyncEnabled);
@@ -78,31 +79,23 @@ export function SyncPanel({
     setStarting(true);
     setError(null);
     try {
-      const response = await fetch("/api/sync", { method: "POST" });
-      if (response.status === 409) {
+      await client.startSync();
+      // Accepted: the child writes its run row a moment later and the polling
+      // below picks it up.
+      setPolling(true);
+    } catch (cause) {
+      before.current = { starting: false, startedAtMs: null, hadRun: false };
+      setStarting(false);
+      if (errorStatus(cause) === 409) {
         // Someone else's crawl is running: stop waiting for our own row and let
         // the polling below draw theirs.
-        before.current = { starting: false, startedAtMs: null, hadRun: false };
-        setStarting(false);
         setError("Сбор уже идёт — дождитесь, пока он закончится.");
         setPolling(true);
         return;
       }
-      if (!response.ok) {
-        before.current = { starting: false, startedAtMs: null, hadRun: false };
-        setStarting(false);
-        setError("Не удалось запустить сбор. Попробуйте ещё раз.");
-        return;
-      }
-      // Accepted: the child writes its run row a moment later and the polling
-      // below picks it up.
-      setPolling(true);
-    } catch {
-      before.current = { starting: false, startedAtMs: null, hadRun: false };
-      setStarting(false);
       setError("Не удалось запустить сбор. Попробуйте ещё раз.");
     }
-  }, []);
+  }, [client]);
 
   // Polling: one answer now, then one per second while a crawl is worth drawing.
   useEffect(() => {
@@ -115,9 +108,8 @@ export function SyncPanel({
       if (inFlight || stopped) return;
       inFlight = true;
       try {
-        const response = await fetch("/api/sync/status", { cache: "no-store" });
-        if (!response.ok || stopped) return;
-        const answer = (await response.json()) as StatusAnswer;
+        const answer = await client.syncStatus();
+        if (stopped) return;
         const next = interpretStatus(before.current, answer, Date.now());
         before.current = {
           starting: next.starting,
@@ -131,7 +123,7 @@ export function SyncPanel({
         if (next.refresh) {
           // The refresh may scroll the document to the top (vercel/next.js#98323).
           rememberScroll();
-          router.refresh();
+          refresh();
         }
         if (!next.poll) setPolling(false);
       } catch {
@@ -147,7 +139,7 @@ export function SyncPanel({
       stopped = true;
       clearInterval(timer);
     };
-  }, [polling, router]);
+  }, [polling, refresh, client]);
 
   // One automatic start per page load, and only when the server says it is due.
   useEffect(() => {
@@ -160,15 +152,7 @@ export function SyncPanel({
     setSwitchPending(true);
     setError(null);
     try {
-      const response = await fetch("/api/settings", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ autoSync: enabled }),
-      });
-      if (!response.ok) {
-        setError("Не удалось сохранить настройку. Попробуйте ещё раз.");
-        return;
-      }
+      await client.setAutoSync(enabled);
       setAutoSync(enabled);
     } catch {
       setError("Не удалось сохранить настройку. Попробуйте ещё раз.");

@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, type FormEvent, type MouseEvent } from "react";
 
+import { useRuntime } from "@/app/_ui/runtime";
 import type { VacancyTab } from "@/lib/repository";
 import { parseSearchQuery, searchHref, searchTarget, SEARCH_DELAY_MS } from "@/lib/search";
 import { tagFilterParams, type TagFilterState } from "@/lib/tag-filter";
@@ -27,8 +27,8 @@ export function SearchBox({
   tab: VacancyTab;
   filter: TagFilterState;
 }) {
-  const router = useRouter();
-  const liveQuery = parseSearchQuery(useSearchParams().get("q") ?? undefined);
+  const { searchParams, navigate } = useRuntime();
+  const liveQuery = parseSearchQuery(searchParams.get("q") ?? undefined);
   /** The live address, read through a ref so a timer never sees a stale render. */
   const address = useRef(searchHref({ tab, query: liveQuery, filter }));
   address.current = searchHref({ tab, query: liveQuery, filter });
@@ -49,7 +49,7 @@ export function SearchBox({
     }
     const href = searchTarget({ tab, query: liveQuery, filter }, text, address.current);
     if (href === null) return;
-    router.push(href);
+    navigate(href);
   }
 
   function schedule(text: string): void {

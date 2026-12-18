@@ -1,10 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { useRuntime } from "@/app/_ui/runtime";
 import type { TagSummary } from "@/lib/repository";
-import { TagRequestError, tagClient } from "@/lib/tag-client";
+import { TagRequestError } from "@/lib/tag-client";
 import { tagErrorMessage, type TagColor } from "@/lib/tags";
 
 import { ConfirmDialog } from "./confirm-dialog";
@@ -115,7 +115,8 @@ export function TagSettingsList({
  * page arrives with the refresh that follows it.
  */
 export function TagSettings({ tags }: { tags: TagSummary[] }) {
-  const router = useRouter();
+  const { client, refresh } = useRuntime();
+  const directory = client.tags;
   const [editing, setEditing] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -126,12 +127,12 @@ export function TagSettings({ tags }: { tags: TagSummary[] }) {
   function save(id: number | null, name: string, color: TagColor): void {
     setBusy(true);
     setError(null);
-    const request = id === null ? tagClient.create(name, color) : tagClient.update(id, name, color);
+    const request = id === null ? directory.create(name, color) : directory.update(id, name, color);
     request
       .then(() => {
         setEditing(null);
         setCreating(false);
-        router.refresh();
+        refresh();
       })
       .catch((cause: unknown) => {
         setError(tagErrorMessage(cause instanceof TagRequestError ? cause.status : 0));
@@ -142,11 +143,11 @@ export function TagSettings({ tags }: { tags: TagSummary[] }) {
   function remove(id: number): void {
     setBusy(true);
     setError(null);
-    tagClient
+    directory
       .remove(id)
       .then(() => {
         setDeleting(null);
-        router.refresh();
+        refresh();
       })
       .catch((cause: unknown) => {
         setError(tagErrorMessage(cause instanceof TagRequestError ? cause.status : 0));

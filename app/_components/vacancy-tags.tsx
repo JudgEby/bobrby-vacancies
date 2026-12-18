@@ -1,11 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useRuntime } from "@/app/_ui/runtime";
 import type { TagRef, TagSummary } from "@/lib/repository";
 import { rememberScroll } from "@/lib/scroll-anchor";
-import { TagRequestError, tagClient } from "@/lib/tag-client";
+import { TagRequestError } from "@/lib/tag-client";
 import { sortTags, tagErrorMessage, type TagColor } from "@/lib/tags";
 
 import { TagChip } from "./tag-chip";
@@ -27,7 +27,8 @@ export interface VacancyTagsProps {
  * refreshes at once.
  */
 export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
-  const router = useRouter();
+  const { client, refresh } = useRuntime();
+  const tags = client.tags;
   const [attached, setAttached] = useState<TagRef[]>(initialTags);
   const [open, setOpen] = useState(false);
   const [dictionary, setDictionary] = useState<TagSummary[] | null>(null);
@@ -55,22 +56,22 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
     // the owner would see a count one short of the chips on the cards.
     const waiting = inflight.current;
     inflight.current = [];
-    const refresh = (): void => {
+    const doRefresh = (): void => {
       rememberScroll();
-      router.refresh();
+      refresh();
     };
     if (waiting.length === 0) {
-      refresh();
+      doRefresh();
       return;
     }
-    void Promise.allSettled(waiting).then(refresh);
-  }, [router]);
+    void Promise.allSettled(waiting).then(doRefresh);
+  }, [refresh]);
 
   // The dictionary is read when the menu first opens, once for the whole page.
   useEffect(() => {
     if (!open) return;
     let live = true;
-    tagClient
+    tags
       .list()
       .then((tags) => {
         if (live) setDictionary(tags);
@@ -81,7 +82,7 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
     return () => {
       live = false;
     };
-  }, [open]);
+  }, [open, tags]);
 
   // Escape and a press outside close it, the way a menu is expected to behave.
   useEffect(() => {
@@ -118,8 +119,8 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
     );
 
     const request = wasAttached
-      ? tagClient.detach(vacancyId, tagId)
-      : tagClient.attach(vacancyId, tagId);
+      ? tags.detach(vacancyId, tagId)
+      : tags.attach(vacancyId, tagId);
     inflight.current.push(request.catch(() => undefined));
 
     request
@@ -143,7 +144,7 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
     // Marked dirty before the request: the new tag belongs to this card either
     // way the server answers, and closing waits for the answer before it draws.
     dirty.current = true;
-    const request = tagClient.create(name, color, vacancyId);
+    const request = tags.create(name, color, vacancyId);
     inflight.current.push(request.catch(() => undefined));
     return request
       .then((tag) => {
@@ -163,11 +164,11 @@ export function VacancyTags({ vacancyId, initialTags }: VacancyTagsProps) {
     if (tag === undefined) return;
     setError(null);
     setAttached((list) => list.filter((entry) => entry.id !== tagId));
-    tagClient
+    tags
       .detach(vacancyId, tagId)
       .then(() => {
         rememberScroll();
-        router.refresh();
+        refresh();
       })
       .catch((cause: unknown) => {
         setAttached((list) => sortTags([...list, tag]));

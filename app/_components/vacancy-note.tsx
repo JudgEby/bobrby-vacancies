@@ -1,8 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { errorStatus } from "@/app/_data/app-data";
+import { useRuntime } from "@/app/_ui/runtime";
 import { rememberScroll } from "@/lib/scroll-anchor";
 import { NOTE_MAX_LENGTH, normaliseNote, stateErrorMessage } from "@/lib/state";
 
@@ -27,7 +28,7 @@ interface VacancyNoteProps {
  * the save button writes, so a half-typed line never lands in the database.
  */
 export function VacancyNote({ vacancyId, note, variant = "card" }: VacancyNoteProps) {
-  const router = useRouter();
+  const { client, refresh } = useRuntime();
   const root = useRef<HTMLDivElement | null>(null);
   /** Whether the closing editor should hand the keyboard back to its button. */
   const returnFocus = useRef(false);
@@ -68,16 +69,7 @@ export function VacancyNote({ vacancyId, note, variant = "card" }: VacancyNotePr
     setState("saving");
     setError(null);
     try {
-      const response = await fetch("/api/state", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "note", id: vacancyId, note: normaliseNote(draft) }),
-      });
-      if (!response.ok) {
-        setState("failed");
-        setError(stateErrorMessage(response.status));
-        return;
-      }
+      await client.applyState({ action: "note", id: vacancyId, note: normaliseNote(draft) });
       // An empty note is stored as none, so the block falls back to its quiet
       // «добавить заметку» state.
       const value = normaliseNote(draft) ?? "";
@@ -89,10 +81,10 @@ export function VacancyNote({ vacancyId, note, variant = "card" }: VacancyNotePr
       // The refresh may scroll the document to the top (vercel/next.js#98323);
       // the feed puts the page back where the owner was reading.
       rememberScroll();
-      router.refresh();
-    } catch {
+      refresh();
+    } catch (cause) {
       setState("failed");
-      setError("Не удалось сохранить. Попробуйте ещё раз.");
+      setError(stateErrorMessage(errorStatus(cause)));
     }
   }
 

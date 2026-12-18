@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -11,6 +10,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { errorStatus } from "@/app/_data/app-data";
+import { useRuntime } from "@/app/_ui/runtime";
 import { cardsLeaving } from "@/lib/bulk-mark";
 import { addressDepth, lastVisibleIndex, nextPage, PAGE_SIZE } from "@/lib/list-paging";
 import type { VacancySummary, VacancyTab } from "@/lib/repository";
@@ -92,7 +93,7 @@ export function VacancyFeed({
   filter,
   now,
 }: VacancyFeedProps) {
-  const router = useRouter();
+  const { client, refresh, href } = useRuntime();
   const [rows, setRows] = useState(initialItems);
   const [total, setTotal] = useState(initialTotal);
   const [loading, setLoading] = useState(false);
@@ -214,15 +215,7 @@ export function VacancyFeed({
     setBulkError(null);
     const ids = [...selection.ids];
     try {
-      const response = await fetch("/api/state", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "status-many", ids, status }),
-      });
-      if (!response.ok) {
-        setBulkError("Не удалось сохранить. Попробуйте ещё раз.");
-        return;
-      }
+      await client.applyState({ action: "status-many", ids, status });
       // The picked cards the tab drops say goodbye before the list closes the gap.
       const going = cardsLeaving(rows, tab, ids, status);
       if (going.length > 0) {
@@ -232,7 +225,7 @@ export function VacancyFeed({
       // Remember where the owner is reading before the refresh may scroll the
       // document to the top (vercel/next.js#98323); the feed puts it back.
       rememberScroll(section.current);
-      router.refresh();
+      refresh();
       setSelection(clearSelection(selection));
     } catch {
       setBulkError("Не удалось сохранить. Попробуйте ещё раз.");
@@ -253,9 +246,7 @@ export function VacancyFeed({
       let offset = current.rows.length;
       const params = listApiParams({ tab, query, filter }, offset, PAGE_SIZE);
       for (let attempt = 0; attempt < MAX_SKIPS; attempt += 1) {
-        const response = await fetch(`/api/list?${params}`, { cache: "no-store" });
-        if (!response.ok) throw new Error(`list ${response.status}`);
-        const answer = (await response.json()) as { items: VacancySummary[]; total: number };
+        const answer = await client.listWindow(params);
 
         // A refresh replaced the rows while this page was in flight; its rows
         // are newer than this answer, so the answer is dropped.
@@ -301,7 +292,7 @@ export function VacancyFeed({
       current.busy = false;
       setLoading(false);
     }
-  }, [tab, query, filter]);
+  }, [client, tab, query, filter]);
 
   // The address carries what the viewport needs, not the deepest point ever
   // read: a reload at the top must render one page, not the whole session's
@@ -326,9 +317,10 @@ export function VacancyFeed({
     if (depth === address.current) return;
     address.current = depth;
     // Next.js keeps the native history call in its router, so the next
-    // router.refresh() renders this page at this depth.
-    window.history.replaceState(null, "", depthHref({ tab, query, filter }, depth));
-  }, [tab, query, filter]);
+    // router.refresh() renders this page at this depth. The runtime's href
+    // keeps the hash routing's query string in the fragment.
+    window.history.replaceState(null, "", href(depthHref({ tab, query, filter }, depth)));
+  }, [client, href, tab, query, filter]);
 
   // One measurement per frame, however fast the wheel turns.
   useEffect(() => {
