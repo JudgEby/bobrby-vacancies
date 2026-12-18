@@ -205,7 +205,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 13 — Android milestone 3: static UI
 
-- [ ] **Goal:** the same React screens load from static files without the Next
+- [x] **Goal:** the same React screens load from static files without the Next
   server, and the layout works on a phone screen.
 - **Build:** Vite 8 static build with hash-routed React Router; API calls go
   through a client data layer over the core; phone layout pass for the frame,
