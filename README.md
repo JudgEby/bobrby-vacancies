@@ -1,210 +1,159 @@
-# bobrby-vacancies
+# Вакансии Бобруйска
 
-A local, single-user tracker for the vacancies of `https://bobr.by/job/vacancy/`.
-It collects every listing into a SQLite file on this computer, recognises the
-phone numbers and e-mail addresses that the site draws as pictures, and keeps
-your marks: favourite, answered with a note, not interesting.
+**Программа, которая собирает все вакансии с сайта bobr.by в один список на вашем компьютере и помогает ничего не потерять в поиске работы.**
 
-Nothing leaves the machine: no account, no cloud service, no database server.
+[![Скачать для Windows](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%B4%D0%BB%D1%8F%20Windows-%D0%B1%D0%B5%D1%81%D0%BF%D0%BB%D0%B0%D1%82%D0%BD%D0%BE-2f6b3f?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/JudgEby/bobrby-vacancies/releases/latest)
 
-## Requirements
+Для Windows 10 и 11 (64-бит). Устанавливается за пару минут, права администратора не нужны. Регистрация, аккаунт и оплата тоже не нужны.
 
-- Node.js 22 (verified on 22.15.0) and npm 10 (verified on 10.9.2).
-- A Windows, macOS or Linux machine; the project is developed and used on
-  Windows.
+![Главный экран программы: список вакансий, вкладки, тэги и последние действия](docs/images/list.png)
 
-## Desktop application
+## Зачем эта программа
 
-The same app is shipped as a Windows program for people who will never open a
-terminal: an installer and a portable zip, both built from this repository. The
-window shows the local server; the data lives in `%APPDATA%\BobrbyVacancies`
-(or in `data\` beside the exe for the portable build).
+На сайте bobr.by много вакансий, но искать по нему неудобно:
 
-Requirements for the packaged app: Windows 10 or 11, 64-bit; no administrator
-rights, no Node.js.
+- **Телефоны и адреса почты спрятаны картинками.** Их нельзя выделить мышкой и скопировать.
+- **Нет своих отметок.** Не видно, куда вы уже звонили, что понравилось, а что не подошло.
+- **Объявления пропадают.** Вакансию сняли с сайта — и не вспомнить, что там было.
+- **Много страниц.** Около тысячи объявлений разбиты на 19 страниц, и каждое приходится открывать отдельно.
 
-| Command | What it does |
-|---|---|
-| `npm run desktop:dev` | the Electron window against `npm run dev` |
-| `npm run desktop:build` | build the installer and the portable zip into `build/desktop/release` |
+«Вакансии Бобруйска» скачивает все объявления к вам на компьютер и добавляет то, чего нет на сайте: метки, заметки, цветные тэги, поиск, скрытие ненужных фирм и распознавание контактов с картинок.
 
-The installer ships an empty database: the first launch collects the vacancies
-by itself. There is no in-app updater; a new version is a new file. The Russian
-instructions for the people who receive the program are in
-`docs/desktop/install-ru.md`; what the code does is in
-`docs/architecture/desktop.md`.
+## Как это работает
 
-## First run
+1. Программа открывает раздел вакансий на сайте bobr.by и проходит по всем страницам — обычно это 19 страниц и около 900 объявлений.
+2. Все объявления сохраняются в один файл на вашем компьютере.
+3. Телефоны и адреса почты, которые сайт рисует картинками, программа читает с этих картинок и показывает рядом обычным текстом.
+4. Когда список обновляется, новые объявления добавляются, исчезнувшие с сайта уходят в архив, а ваши метки, заметки и тэги остаются на месте.
 
-```
-npm install
-npm run dev
-```
+Интернет нужен только для того, чтобы собирать вакансии и скачивать обновления программы. Метки, заметки и тэги хранятся только на вашем компьютере и никуда не отправляются.
 
-Open <http://localhost:3000>. On the first visit the page starts a crawl by
-itself: it reads all list pages of the site under a progress bar, then
-recognises the contact pictures. The first full pass with recognition takes
-several minutes; the list is usable as soon as the pages are collected. Leave
-the terminal open while the crawl runs — the crawl itself survives a server
-restart, but the server must be running to show it.
+## Что умеет программа
 
-`npm install` ships the English OCR model inside `node_modules`, so contact
-recognition needs no network after this step.
+### Все вакансии в одном списке
 
-## Daily use
+Список разбит на понятные вкладки:
 
-- **«Обновить»** reads the section again. The button is disabled while a crawl
-  is shown; pressing it during a run answers «Сбор уже идёт — дождитесь, пока
-  он закончится.» instead of starting a second one. After a failed run it reads
-  «Повторить».
-- **«Обновлять автоматически»** — the checkbox in the header. On (the default),
-  a page load starts a crawl when the newest successful run is older than 12
-  hours. Off, only the button starts one. The choice is stored in the database
-  and survives a restart.
-- **The last-run line** («Последний сбор: сегодня, 12:15 — успешно · найдено
-  938 · страниц 19 из 19…») reports the previous crawl; the `<details>` behind
-  it shows found, inserted, updated, archived, recognised contacts and the
-  duration. A failed run shows its error text there.
+- **«Без метки»** — вакансии, которым вы ещё не поставили метку. С этой вкладки программа открывается: это ваш список «что посмотреть».
+- **«Все»** — все живые вакансии, кроме скрытых вами.
+- **«Новые»** — появившиеся на сайте за последние три дня.
+- **«Избранное»** — понравившиеся вакансии.
+- **«Ответил»** — те, куда вы уже позвонили или написали.
+- **«Архивные»** — вакансии, которые исчезли с сайта. Их текст, ваши метки и заметки сохраняются.
+- **«Скрытые»** — то, что вы убрали сами, и вакансии скрытых вами работодателей.
 
-## Tabs
+### Метки, заметки и тэги
 
-| Tab | What it shows |
-|---|---|
-| Без метки | live vacancies you have not marked at all; this is what the app opens on |
-| Все | every live vacancy, without the hidden ones |
-| Новые | live vacancies first seen in the last 3 days; the card carries a «новое» badge |
-| Избранное | vacancies marked as favourite |
-| Ответил | vacancies marked as answered; your note is visible on the card |
-| Архивные | vacancies that disappeared from the site; their text, marks and note are kept |
-| Скрытые | vacancies you marked «не интересно», plus every listing of a hidden employer |
+У каждой карточки есть три кнопки: **«В избранное»**, **«Ответил»** и **«Не интересно»**. Метка видна сразу, а нажатие на неё ещё раз снимает отметку.
 
-## Marks, notes and hiding
+К любой вакансии можно добавить заметку — например, «позвонила, обещали перезвонить в четверг» или «отправил резюме, ждут до среды». Заметка видна прямо на карточке.
 
-Each card has three buttons: **«В избранное»**, **«Ответил»**, **«Не
-интересно»**. One status per vacancy; pressing the active button again clears
-the mark. Marks are stored in separate tables, so a re-sync never erases them.
+Ещё можно завести свои цветные тэги: «рядом с домом», «смена», «подработка». Тэг ставится на карточку, а над списком можно оставить только вакансии с нужным тэгом.
 
-**«+ добавить заметку»** sits where the note will appear, between the contacts
-and the description — not among the buttons. A saved note shows its text with an
-**«Изменить»** press, which turns the block into a field with **«Сохранить»** and
-**«Отмена»**; only the save press writes, so a half-typed line never lands in the
-database. The vacancy page has the same block, with a taller field. The note
-belongs to the vacancy and survives every re-sync and archiving.
+![Вкладка «Ответил»: у карточек видны метки, заметки, тэги и распознанные контакты](docs/images/marks.png)
 
-**«Скрыть работодателя (N)»** hides that employer's N live listings at once, by
-UNP (the Belarusian company number printed on the card), without a
-confirmation. On the «Скрытые» tab the same card offers **«Вернуть»** for the
-vacancy and **«Вернуть работодателя»** for all its listings. A vacancy without a
-UNP has no employer button.
+### Поиск
 
-## Undo
+В поле поиска над списком введите слово — например, «грузчик» или «продавец». Программа найдёт его в названии вакансии, в названии фирмы и в тексте объявления. Поиск идёт по той вкладке, которая открыта сейчас.
 
-Above the cards sits **«Последние действия»** — the last marks as chips, the
-newest first: «Ответил · Продавец», «Скрыл работодателя · ОАО „Славянка“» and so
-on. Three chips are visible; **«Ещё N»** opens the list up to twelve, and
-**«Свернуть»** folds it back. A press on a chip undoes that action and the chip
-disappears. The strip keeps the last twenty actions in the database, so it
-survives a reload and a restart; one chip per vacancy or employer, the newest
-one replaces the older. Notes never appear there, because they save on their
-own.
+### Контакты с картинок
 
-## Contacts
+Сайт прячет телефон и почту внутри картинок, чтобы их не собирали роботы. Программа сама читает эти картинки: рядом с картинкой появляется номер телефона или адрес почты, а рядом с ними — кнопка **«копировать»**. Нажали — и номер можно вставить куда нужно.
 
-The site hides phones and e-mails inside images, so they cannot be selected as
-text there. This app recognises them with a local OCR engine and shows the
-result as a `tel:`/`mailto:` link with its own copy button, labelled
-**«распознано автоматически»**. A reading that fails the format check is shown
-with the site's picture so you can check the digits yourself and is labelled
-**«распознано приблизительно»**. Every number on a card is kept, not only the
-first.
+Под контактами стоит подпись **«распознано автоматически»**. Если программа не до конца уверена в цифрах, она честно пишет **«распознано приблизительно»** и оставляет картинку рядом — тогда сверьте цифры глазами. Если в объявлении несколько телефонов, сохраняются все.
 
-Contact pictures are stored in the database, so the vacancy page shows the
-original image next to the recognised text even after the listing leaves the
-site.
+![Страница вакансии: картинка с сайта и рядом распознанный телефон и адрес почты](docs/images/contact.png)
 
-## Where the data lives
+### Скрыть работодателя
 
-- `data/app.db` — the whole database: vacancies, contacts, your marks, notes and
-  the crawl history. The folder is git-ignored.
-- `data/sync.stderr.log` — the last error output of a detached crawl, useful
-  when a crawl dies before it writes its run row.
-- `data/tessdata/` — unused; the OCR model lives in `node_modules`.
+Если фирма не подходит, нажмите **«Скрыть работодателя»** на любой её вакансии — из списка сразу уберутся все объявления этой фирмы (цифра в скобках показывает, сколько именно). Передумали? На вкладке «Скрытые» есть кнопки **«Вернуть»** (одну вакансию) и **«Вернуть работодателя»** (всю фирму).
 
-The packaged app keeps the same file in `%APPDATA%\BobrbyVacancies` (installed
-copy) or in `data\` beside the exe (portable copy); the source layout is what
-`npm run dev` and `npm run sync` use.
+### Отметить сразу много вакансий
 
-**Backup:** stop the dev server (`Ctrl+C`) and copy `data/app.db`. If
-`data/app.db-wal` and `data/app.db-shm` also exist, copy them along with it.
-**Restore:** stop the server, put the file back, start again. Deleting
-`data/app.db` gives a fresh empty database — the next page load starts a new
-crawl by itself.
+Можно выделить несколько карточек и поставить им одну метку разом. Как выделять:
 
-The database path can be overridden with the `BOBRBY_DB_PATH` environment
-variable, e.g. to keep a test copy beside the real one (the tests always use
-their own temporary files and never touch `data/app.db`).
+- поставьте галочку в правом верхнем углу карточки;
+- или зажмите **правую** кнопку мыши на карточке и, не отпуская её, проведите курсором по списку — галочки появятся на всех карточках, по которым прошёл курсор;
+- или зажмите клавишу **Shift** и щёлкните по другой карточке — выделятся все вакансии подряд между ними.
 
-## Manual crawl
+Внизу окна появится полоса с кнопками: «В избранное», «В Ответил», «Не интересно», «Снять метку», «Снять выделение». Нажмите нужную — метка встанет на все выделенные вакансии сразу.
 
-`npm run sync` runs the same crawl as the «Обновить» button but in the
-terminal, which is handy for a first look at the logs:
+![Выделено три вакансии: внизу окна полоса общих действий](docs/images/bulk.png)
 
-| Command | What it does |
-|---|---|
-| `npm run sync` | collect all pages and recognise contacts |
-| `npm run sync -- --no-ocr` | collect pages only, about half a minute; recognised text already stored is kept |
+### Отмена действий
 
-Exit codes: `0` — the run finished `ok`; `1` — it finished `partial` or
-`failed` (read the `error` column or the terminal summary); `2` — another crawl
-held the lock, nothing was fetched.
+Над списком есть блок **«Последние действия»**. В нём видны последние метки — например, «Ответил · Укладчик-упаковщик» или «Скрыл работодателя · Корона». Нажмите на такую плашку — действие отменится, и всё вернётся как было. Программа помнит последние 20 действий, даже если закрыть и снова открыть её. Заметки в этот блок не попадают: они сохраняются сами.
 
-## When the site changes
+### Всё на русском и всё на вашем компьютере
 
-The parser depends on the site's markup. When bobr.by changes it, the crawl
-finishes as `failed` and the database stays as it was — nothing is archived or
-deleted. The last-run line shows the parser error (for example «no vacancy
-cards found»).
+Никакой регистрации, аккаунтов и облака. Вакансии, метки, заметки и тэги лежат на вашем компьютере. Если размер текста мелкий, откройте **«Настройки»** внизу слева и передвиньте ползунок размера.
 
-What to do:
+## Как установить
 
-1. Read `docs/architecture/parser.md` — it names every selector and the
-   failure rules.
-2. Refresh the frozen pages under `tests/fixtures/` as `tests/fixtures/README.md`
-   describes, so the tests see the new markup.
-3. Run `npm test`. A failing parser test names the field or card it could not
-   read.
-4. Run `npm run sync -- --no-ocr` to see the real page through the new
-   selectors.
+Нужна Windows 10 или 11 (64-бит). Скачивать и устанавливать дополнительные программы не нужно.
 
-The design document `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` explains why the
-project works this way; `docs/architecture/` describes what the code does now.
+Нажмите **[Скачать для Windows](https://github.com/JudgEby/bobrby-vacancies/releases/latest)** — откроется страница с последней версией. Если список файлов на ней свёрнут, нажмите надпись **Assets**. Там два файла:
 
-## For developers
+- **`Bobrby-Vacancies-Setup-....exe`** — обычная версия с установкой. Это то, что нужно в большинстве случаев.
+- **`Bobrby-Vacancies-....-win-x64.zip`** — портативная версия, если хотите носить программу на флешке (о ней ниже).
 
-| Command | What it does |
-|---|---|
-| `npm run dev` | development server on <http://localhost:3000> |
-| `npm run build` | production build (also type-checks the app) |
-| `npm run start` | serve a finished build |
-| `npm run typecheck` | `tsc --noEmit` |
-| `npm test` | `vitest run`: parser, database, crawl, repositories, OCR, screens |
+### Обычная установка
 
-`AGENTS.md` is the map: the build order in `docs/ROADMAP.md`, the topic files in
-`docs/architecture/`, and the Read Map that says which file to read and which
-command to verify for each kind of change.
+1. Скачайте файл `Bobrby-Vacancies-Setup-....exe` — он появится в папке «Загрузки».
+2. Запустите его двойным щелчком.
+3. Если Windows покажет синее окно **«Система Windows защитила ваш компьютер»** — нажмите **«Подробнее»**, затем **«Выполнить в любом случае»**. Не пугайтесь: так Windows предупреждает о любой бесплатной программе, у которой нет платной цифровой подписи. Запускайте файл, только если скачали его по ссылке выше.
+4. Установка займёт несколько секунд и ничего спрашивать не будет. В меню «Пуск» появится **«Вакансии Бобруйска»** — откройте её.
 
-## Troubleshooting
+Если антивирус тоже ругается на файл, причина та же; разрешите запуск, если скачали файл по ссылке выше.
 
-- **Port 3000 is busy** — start elsewhere: `npm run dev -- -p 3001`.
-- **`npm install` fails building `better-sqlite3` or `sharp`** — both ship
-  prebuilt binaries for Node 22; make sure Node is 22, not an older version.
-- **The sync button answers «Сбор уже идёт», but nothing runs** — a dead crawl
-  holds the lock for at most 30 minutes (the heartbeat), then the next press
-  takes over. A stale `running` row in the last-run line is the same thing.
-- **Recognition seems stuck** — the first pass reads about a thousand images on
-  the CPU; the progress bar switches to «Распознаём контакты: N из M» when the
-  pages are done. `npm run sync -- --no-ocr` skips it when only the listings
-  are needed.
-- **The page is empty after the first start** — the crawl starts on the first
-  visit and the progress bar shows it; if it fails, the header shows the error
-  and the button reads «Повторить».
+### Портативная версия (необязательно)
+
+Скачайте файл `Bobrby-Vacancies-....-win-x64.zip`, щёлкните по нему правой кнопкой мыши и выберите **«Извлечь всё...»** в любую папку — например, на флешку. В папке будет файл **`Bobrby Vacancies.exe`** — запускайте его.
+
+Портативную папку можно целиком переносить с компьютера на компьютер или носить на флешке: все метки и заметки лежат в ней же, в папке `data`.
+
+## Первый запуск
+
+Откройте «Вакансии Бобруйска» из меню «Пуск». Программа сразу начнёт собирать вакансии с сайта. Это занимает несколько минут: сначала загружаются страницы объявлений, потом распознаются телефоны и почта на картинках. Список наполняется по мере работы, прогресс виден в левом столбце.
+
+Пока список собирается, можно уже просматривать то, что загрузилось. Если интернета нет, программа покажет ошибку и кнопку **«Обновить»** — нажмите её, когда подключение появится.
+
+Обновлять список можно самому кнопкой **«Обновить»** слева, а можно не трогать ничего: по умолчанию включена галочка **«Обновлять автоматически»**, и программа сама обновляет список, если прошло больше 12 часов.
+
+## Где хранятся метки и заметки
+
+Только на вашем компьютере.
+
+- У **установленной** версии всё лежит в папке `%APPDATA%\BobrbyVacancies`. При переустановке и даже при удалении программы ваши метки, заметки и тэги сохраняются.
+- У **портативной** версии всё лежит в папке `data` рядом с программой. Переносите папку целиком — и данные переедут вместе с ней.
+
+Если хотите сделать запасную копию своих отметок, закройте программу и скопируйте эту папку куда-нибудь (например, на флешку). Чтобы вернуть всё как было, положите папку на место и откройте программу.
+
+## Как обновить программу
+
+Программа сама проверяет, вышла ли новая версия. Если вышла, при запуске появится окошко с предложением обновиться. Позже его можно открыть кнопкой **«Обновить программу»** внизу слева, рядом с «Настройки».
+
+Нажмите **«Обновить сейчас»** — программа скачает обновление, проверит его, закроется, поставит новую версию и снова откроется. Вакансии, метки, заметки и тэги останутся на месте. Если в этот момент идёт сбор вакансий, дождитесь его окончания.
+
+Запасной способ, который работает всегда (и нужен, если у вас самая первая версия 1.0.0): скачайте новую версию тем же способом, что и при установке. Установщик просто запустите поверх старой программы. Портативный архив распакуйте в ту же папку с заменой файлов, не трогая папку `data`.
+
+## Если что-то не так
+
+- **Windows 7 или 8.1.** Программа не запустится: она работает только на Windows 10 и 11 (64-бит).
+- **Синее окно «Система Windows защитила ваш компьютер» или ругается антивирус.** Так бывает с программами без платной подписи. Нажмите «Подробнее» → «Выполнить в любом случае», если скачали файл по ссылке из этого описания.
+- **Сбор не начинается или пишет ошибку.** Нажмите «Обновить» слева и проверьте интернет. Если ошибка повторилась — попробуйте ещё раз чуть позже.
+- **Телефон или почта распознаны неверно.** Такое бывает: программа читает цифры с картинки и может ошибиться. Посмотрите на картинку рядом с номером и сверьте цифры. Подпись «распознано приблизительно» как раз означает «проверьте глазами».
+- **Список пустой сразу после установки.** Подождите пару минут: идёт первый сбор. Полоска прогресса находится слева.
+- **Мелкий текст.** Откройте «Настройки» внизу слева и передвиньте ползунок размера текста.
+
+## Вопросы и помощь
+
+Если программа помогает вам искать работу, скажите спасибо или задайте вопрос здесь:
+
+👉 **[Поблагодарить и связаться](https://judgeby.github.io/info-static/bobrby-vacancies/)**
+
+На этой странице есть контакты для связи и способы поддержать проект. Туда же ведёт ссылка «Поблагодарить и связаться» в самой программе.
+
+## Для разработчиков
+
+Техническое описание, команды запуска и сборки — в [docs/development.md](docs/development.md) (на английском). Карта проекта и правила работы — в [AGENTS.md](AGENTS.md).

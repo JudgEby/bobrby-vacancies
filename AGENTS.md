@@ -6,9 +6,9 @@ addresses the site draws as images, and keeps the owner's marks. Next.js
 (App Router, TypeScript) serves the UI; a detached Node process does the crawl;
 nothing leaves the machine.
 
-Status: **Phase 10 done** — the roadmap is built; `npm test` covers it. The
-design is `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; `docs/architecture/` says what
-the code does; `docs/ROADMAP.md` is the order.
+Status: **Phase 10 done** — roadmap built; `npm test` covers it. Design:
+`DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code: `docs/architecture/`; order:
+`docs/ROADMAP.md`.
 
 ## Workflow
 
@@ -16,16 +16,15 @@ Owner decisions (2026-12-09):
 
 - **No ticket board.** Work starts from the owner's request, not from a tracker.
 - **The build order is `docs/ROADMAP.md`.** Take the first unchecked phase, plan
-  it, get approval, execute, tick it; the next phase is a new session.
+  it, get approval, execute, tick it; next phase: a new session.
 - **No pull requests.** Commit straight to `develop`; `main` takes only
   releases. Push `develop` after each task (tests, typecheck, review); never
   force-push.
 - **Releases** only on request: propose version and notes with
   install/update steps (`desktop.md` §Releases). Never bump version while
   working.
-- Commit messages in English, Conventional Commits
-  (`feat:`, `fix:`, `docs:`, `chore:`); no ticket keys.
-- Replies in Russian; code, comments, docs in English.
+- Commit messages: English, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`); no ticket keys.
+- Replies in Russian; code, comments, dev docs in English; `README.md` is Russian.
 
 ## Commands
 
@@ -44,8 +43,7 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run desktop:dev` | the Electron window against `npm run dev` (needs the dev server running) |
 | `npm run desktop:build` | the Windows installer and the portable zip |
 
-Each test builds its own SQLite file in a temp folder: `npm test` never touches
-`data/app.db`.
+Tests use their own temp SQLite files, never `data/app.db`.
 
 ## Structure
 
@@ -55,8 +53,10 @@ Each test builds its own SQLite file in a temp folder: `npm test` never touches
 | `lib/` | shared code, one file per concern: `parser.ts`, `types.ts`, `schema.ts`, `migrations.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `sync.ts`, `ocr.ts`, `ocr-validate.ts`, `list-page.ts`, `list-paging.ts`, `scroll-anchor.ts`, `search.ts`, `tab-membership.ts`, `action-log.ts`, `action-label.ts`, `undo-strip.ts`, `detail-page.ts`, `sidebar.ts`, `selection.ts`, `bulk-mark.ts`, `tags.ts`, `tag-filter.ts`, `tag-commands.ts`, `tag-client.ts`, `tag-menu-placement.ts`, `links.ts`, `format.ts`, `settings.ts`, `text-scale.ts`, `sync-control.ts`, `sync-poll.ts`, `sync-summary.ts`, `update-*.ts` |
 | `scripts/` | `sync.ts` (`npm run sync`), `release.mjs`; `desktop/` — build and dev launchers |
 | `electron/` | desktop shell: `main.ts`, `window-state.ts`, `server.ts`, `port.ts`, `data-dir.ts`, `quit.ts`, `preload.ts`, `updater.ts`, `update-*.ts`; packaging: `electron-builder.yml`, `electron-builder.portable.yml` |
-| `instrumentation.ts` | opens the database when the Next.js server boots |
+| `instrumentation.ts` | opens the database on server boot |
 | `tests/` | `vitest` tests, `helpers/`, frozen pages in `fixtures/` |
+| `README.md` | Russian user landing (screenshots in `docs/images/`) |
+| `docs/development.md` | English developer guide (setup, commands, crawl) |
 | `docs/architecture/` | what the code does, per topic |
 | `docs/ROADMAP.md` | build order: one phase per session, with checks |
 | `docs/desktop/` | Russian user guide |
@@ -114,17 +114,16 @@ committed; they are not project documentation.
 | change the desktop shell, packaging or data location | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml`, `next.config.ts` | `npm test` (the electron tests), `npm run desktop:build`, the plan's smoke checklist |
 | Anything not listed above | `overview.md` | — | — |
 
-IMPORTANT: start with the mapped files; read the code they point to, not all of
+Start with the mapped files; read the code they point to, not all of
 `docs/architecture/`.
 
 ## Docs Hygiene
 
-- **`AGENTS.md` is a map, not a journal.** A change belongs in the
+- **`AGENTS.md` is a map, not a journal.** Put a change in the
   `docs/architecture/` file whose `Covers:` line names the code; add `Read when:`
-  instead of growing this file. Limit: 12 000 characters without `\r`; after
-  every edit check
-  `python -c "print(len(open('AGENTS.md', encoding='utf-8').read()))"`. Crossing
-  it moves details into their topic file.
+  instead of growing this file. Limit: 12 000 chars without `\r`; check after
+  every edit:
+  `python -c "print(len(open('AGENTS.md', encoding='utf-8').read()))"`.
 - Code is the source of truth. When documentation and implemented code disagree,
   fix the documentation.
 - Adding or removing a `docs/architecture/` file updates the Read Map
