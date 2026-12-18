@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   readRecentActions,
   recordAction,
-  undoAction,
   UndoNotFoundError,
 } from "../lib/action-log";
+import { undoAction } from "../core/use-cases/undo";
 import { chipLabel, undoErrorMessage } from "../lib/action-label";
 import { createDesktopRepositories } from "../adapters/desktop/repositories";
 import type { Repositories } from "../core/ports/repositories";
@@ -169,7 +169,7 @@ describe("undoAction", () => {
     await applyStateCommand(repos, { action: "status", id, status: "hidden" }, NOW);
 
     const chip = readRecentActions(db)[0];
-    undoAction(db, chip.id, NOW);
+    await undoAction(repos, chip.id, NOW);
 
     const state = db.prepare("SELECT status FROM vacancy_state WHERE vacancy_id = ?").get(id) as {
       status: string;
@@ -183,7 +183,7 @@ describe("undoAction", () => {
     await applyStateCommand(repos, { action: "hide-employer", id }, NOW);
     expect(db.prepare("SELECT COUNT(*) AS n FROM employer_hidden").get()).toEqual({ n: 1 });
 
-    undoAction(db, readRecentActions(db)[0].id, NOW);
+    await undoAction(repos, readRecentActions(db)[0].id, NOW);
 
     expect(db.prepare("SELECT COUNT(*) AS n FROM employer_hidden").get()).toEqual({ n: 0 });
     expect(readRecentActions(db)).toHaveLength(0);
@@ -194,7 +194,7 @@ describe("undoAction", () => {
     await applyStateCommand(repos, { action: "hide-employer", id }, NOW);
     await applyStateCommand(repos, { action: "unhide-employer", unp: "300000000" }, NOW);
 
-    undoAction(db, readRecentActions(db)[0].id, NOW);
+    await undoAction(repos, readRecentActions(db)[0].id, NOW);
 
     expect(db.prepare("SELECT COUNT(*) AS n FROM employer_hidden").get()).toEqual({ n: 1 });
   });
@@ -210,7 +210,7 @@ describe("undoAction", () => {
     // The first press is what made the employer hidden; the second changed
     // nothing, so its chip must not replace the one that can really undo it.
     expect(chips[0].createdAt).toBe(NOW.toISOString());
-    undoAction(db, chips[0].id, NOW);
+    await undoAction(repos, chips[0].id, NOW);
     expect(db.prepare("SELECT COUNT(*) AS n FROM employer_hidden").get()).toEqual({ n: 0 });
   });
 
@@ -219,8 +219,8 @@ describe("undoAction", () => {
     expect(readRecentActions(db)).toHaveLength(0);
   });
 
-  it("refuses a chip that is not there", () => {
-    expect(() => undoAction(db, 999, NOW)).toThrow(UndoNotFoundError);
+  it("refuses a chip that is not there", async () => {
+    await expect(undoAction(repos, 999, NOW)).rejects.toThrow(UndoNotFoundError);
   });
 
   it("keeps the note written after the mark when the mark is undone", async () => {
@@ -228,7 +228,7 @@ describe("undoAction", () => {
     await applyStateCommand(repos, { action: "status", id, status: "favorite" }, NOW);
     await applyStateCommand(repos, { action: "note", id, note: "перезвонить" }, NOW);
 
-    undoAction(db, readRecentActions(db)[0].id, NOW);
+    await undoAction(repos, readRecentActions(db)[0].id, NOW);
 
     const state = db
       .prepare("SELECT status, note FROM vacancy_state WHERE vacancy_id = ?")
@@ -288,7 +288,7 @@ describe("a batch chip", () => {
     expect(readRecentActions(db)[0].title).toBe("1 вакансия");
   });
 
-  it("puts every card back to its own previous status", () => {
+  it("puts every card back to its own previous status", async () => {
     const first = vacancy("1");
     const second = vacancy("2");
     setVacancyState(db, first, { status: "hidden" }, NOW);
@@ -306,14 +306,14 @@ describe("a batch chip", () => {
       NOW,
     );
 
-    undoAction(db, readRecentActions(db)[0].id, NOW);
+    await undoAction(repos, readRecentActions(db)[0].id, NOW);
 
     expect(statusOf(first)).toBe("responded");
     expect(statusOf(second)).toBe("favorite");
     expect(readRecentActions(db)).toHaveLength(0);
   });
 
-  it("leaves a card alone when it was marked again after the batch", () => {
+  it("leaves a card alone when it was marked again after the batch", async () => {
     const first = vacancy("1");
     const second = vacancy("2");
     setVacancyState(db, first, { status: "hidden" }, NOW);
@@ -333,13 +333,13 @@ describe("a batch chip", () => {
     // The owner changed their mind about the second card only.
     setVacancyState(db, second, { status: "responded" }, new Date(NOW.getTime() + 1000));
 
-    undoAction(db, readRecentActions(db)[0].id, NOW);
+    await undoAction(repos, readRecentActions(db)[0].id, NOW);
 
     expect(statusOf(first)).toBe("none");
     expect(statusOf(second)).toBe("responded");
   });
 
-  it("survives a card the batch remembers but the database no longer holds", () => {
+  it("survives a card the batch remembers but the database no longer holds", async () => {
     const first = vacancy("1");
     setVacancyState(db, first, { status: "hidden" }, NOW);
     recordAction(
@@ -355,7 +355,7 @@ describe("a batch chip", () => {
       NOW,
     );
 
-    expect(() => undoAction(db, readRecentActions(db)[0].id, NOW)).not.toThrow();
+    await expect(undoAction(repos, readRecentActions(db)[0].id, NOW)).resolves.toBeUndefined();
     expect(statusOf(first)).toBe("none");
   });
 });
@@ -390,7 +390,7 @@ describe("a deleted tag", () => {
     await applyTagCommand(repos, { action: "delete", id: tag.id });
 
     db.prepare("DELETE FROM vacancies WHERE id = ?").run(second);
-    undoAction(db, readRecentActions(db)[0].id);
+    await undoAction(repos, readRecentActions(db)[0].id);
 
     expect(listTags(db)).toEqual([{ ...tag, count: 1 }]);
     expect(tagsForVacancies(db, [first]).get(first)?.map((entry) => entry.name)).toEqual([
@@ -404,7 +404,7 @@ describe("a deleted tag", () => {
     await applyTagCommand(repos, { action: "delete", id: tag.id });
     createTag(db, "доставка", "blue");
 
-    expect(() => undoAction(db, readRecentActions(db)[0].id)).toThrow(TagNameTakenError);
+    await expect(undoAction(repos, readRecentActions(db)[0].id)).rejects.toThrow(TagNameTakenError);
     expect(readRecentActions(db)).toHaveLength(1);
   });
 

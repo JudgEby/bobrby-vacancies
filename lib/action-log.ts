@@ -1,19 +1,9 @@
 import type Database from "better-sqlite3";
 
-import { ACTION_LOG_LIMIT, parseBatch, parseTagSnapshot } from "../core/domain/action-log";
+import { ACTION_LOG_LIMIT } from "../core/domain/action-log";
 import type { ActionChip, LoggedAction, NewAction } from "../core/domain/action-log";
-import { UndoNotFoundError } from "../core/domain/errors";
 import { pluralVacancies } from "./format";
-import {
-  hideEmployer,
-  restoreTag,
-  setVacancyState,
-  unhideEmployer,
-  UnknownVacancyError,
-  type TagRef,
-  type TagSnapshot,
-  type VacancyStatus,
-} from "./repository";
+import { UnknownVacancyError, type VacancyStatus } from "./repository";
 
 export { ACTION_LOG_LIMIT, parseBatch, parseTagSnapshot } from "../core/domain/action-log";
 export type {
@@ -139,49 +129,4 @@ export function readRecentActions(db: Database.Database, limit = ACTION_LOG_LIMI
     )
     .all(Math.min(Math.max(limit, 0), ACTION_LOG_LIMIT)) as ChipDbRow[];
   return rows.map(toChip);
-}
-
-/**
- * Reverses one chip: a status press puts the status it replaced back, a hide is
- * lifted, a restore re-hides. A batch chip puts every card back, but only while
- * the card still carries the status the batch wrote — a later mark on that card
- * is the owner's newer word and stays. The chip is dropped and the undo itself
- * is never logged, so pressing undo twice cannot cancel the cancel.
- */
-export function undoAction(db: Database.Database, id: number, now: Date = new Date()): void {
-  const run = db.transaction((): void => {
-    const row = db
-      .prepare(`SELECT ${CHIP_COLUMNS} FROM action_log WHERE id = ?`)
-      .get(id) as ChipDbRow | undefined;
-    if (row === undefined) throw new UndoNotFoundError(id);
-
-    if (row.action === "status-batch") {
-      for (const [vacancyId, prev] of parseBatch(row.batch)) {
-        const exists = db.prepare("SELECT 1 FROM vacancies WHERE id = ?").get(vacancyId);
-        if (exists === undefined) continue;
-        const current = db
-          .prepare("SELECT status FROM vacancy_state WHERE vacancy_id = ?")
-          .get(vacancyId) as { status: VacancyStatus } | undefined;
-        if ((current?.status ?? "none") !== row.next_status) continue;
-        setVacancyState(db, vacancyId, { status: prev }, now);
-      }
-    } else if (row.action === "status") {
-      const vacancyId = row.vacancy_id;
-      if (vacancyId === null) throw new UndoNotFoundError(id);
-      setVacancyState(db, vacancyId, { status: row.prev_status ?? "none" }, now);
-    } else if (row.action === "tag-delete") {
-      const snapshot = parseTagSnapshot(row.tag_json);
-      if (snapshot === null) throw new UndoNotFoundError(id);
-      restoreTag(db, snapshot, now);
-    } else {
-      const unp = row.unp;
-      if (unp === null) throw new UndoNotFoundError(id);
-      if (row.action === "hide-employer") unhideEmployer(db, unp);
-      else hideEmployer(db, unp, row.company, now);
-    }
-
-    db.prepare("DELETE FROM action_log WHERE id = ?").run(id);
-  });
-
-  run();
 }

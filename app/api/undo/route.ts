@@ -1,6 +1,6 @@
-import { UndoNotFoundError, undoAction } from "@/lib/action-log";
-import { getDatabase } from "@/lib/db";
-import { TagNameTakenError } from "@/lib/repository";
+import { TagNameTakenError, UndoNotFoundError } from "@/core/domain/errors";
+import { undoAction } from "@/core/use-cases/undo";
+import { getRepositories } from "@/lib/repositories";
 import { parseUndoId } from "@/lib/state";
 import { TAG_NAME_TAKEN_MESSAGE } from "@/lib/tags";
 
@@ -24,7 +24,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!parsed.ok) return fail(parsed.error, 400);
 
   try {
-    undoAction(getDatabase(), parsed.id);
+    await undoAction(getRepositories(), parsed.id);
   } catch (error) {
     if (error instanceof UndoNotFoundError) return fail("action not found", 404);
     // The tag was created again under the same name: bringing the old one back
