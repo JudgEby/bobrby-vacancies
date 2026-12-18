@@ -12,6 +12,7 @@ import { appVersion } from "@/lib/version";
 import { SyncPanel } from "./sync-panel";
 import { TagSettings } from "./tag-settings";
 import { TextSizeControl } from "./text-size-control";
+import { UpdateControl } from "./update-control";
 
 export interface SidebarProps {
   /** The live list count, the number the old header printed. */
@@ -86,6 +87,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
           <a href={SUPPORT_URL} target="_blank" rel="noreferrer" title="Откроется в браузере">
             Поблагодарить и связаться
           </a>
+          <UpdateControl />
           <button
             ref={settingsButton}
             type="button"

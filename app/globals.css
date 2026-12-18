@@ -192,6 +192,37 @@ a.sidebar-title:hover {
   text-underline-offset: 3px;
 }
 
+/* «Обновить программу»: the accented action of the footer, rendered only
+   inside the desktop app when the preload update bridge exists. */
+.sidebar-update {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--card);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sidebar-update:hover {
+  filter: brightness(1.06);
+}
+
+.sidebar-update-badge {
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--accent);
+  font-size: 0.78em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .sidebar-back {
   align-self: flex-start;
   padding: 0;
@@ -810,6 +841,52 @@ h1 {
 .undo-dialog-actions button:disabled {
   opacity: 0.55;
   cursor: progress;
+}
+
+/* The update window shares the question dialog's shell; its notes scroll and
+   its progress bar spans the width. */
+.update-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  max-width: 32rem;
+}
+
+.update-dialog-versions {
+  margin: 0 0 0.55rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.update-dialog-text {
+  line-height: 1.5;
+}
+
+.update-dialog-notes {
+  margin: 0 0 0.8rem;
+  padding: 0.6rem 0.7rem;
+  max-height: 11rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.update-dialog-progress {
+  display: block;
+  width: 100%;
+  height: 0.55rem;
+  margin: 0 0 0.4rem;
+  accent-color: var(--accent);
+}
+
+.update-dialog-progress-text {
+  margin: 0 0 0.9rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The bulk bar: fixed at the bottom centre while anything is picked, with a
