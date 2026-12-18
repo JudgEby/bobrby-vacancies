@@ -136,6 +136,10 @@ describe("parseStateCommand", () => {
     ).toBe(false);
     expect(parseStateCommand({ action: "status-many", ids: [1] }).ok).toBe(false);
   });
+  it("accepts a batch of ids from a tab larger than a thousand cards", () => {
+    const ids = Array.from({ length: 2000 }, (_, index) => index + 1);
+    expect(parseStateCommand({ action: "status-many", ids, status: "favorite" }).ok).toBe(true);
+  });
 });
 
 describe("applyStateCommand", () => {

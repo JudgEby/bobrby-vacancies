@@ -20,10 +20,11 @@ export type StateCommand =
   | { action: "tag-remove"; id: number; tagId: number };
 
 /**
- * How many cards one bulk mark may carry. A number this large covers a whole
- * tab; beyond it something is wrong with the caller, not with the owner.
+ * How many cards one bulk mark may carry. The database already holds about a
+ * thousand vacancies, so the cap covers a whole larger tab several times over;
+ * beyond it something is wrong with the caller, not with the owner.
  */
-export const BULK_MAX_IDS = 1000;
+export const BULK_MAX_IDS = 5000;
 
 export type ParseStateResult =
   | { ok: true; command: StateCommand }

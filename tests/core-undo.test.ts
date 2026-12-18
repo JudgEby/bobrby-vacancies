@@ -42,6 +42,20 @@ describe("core undo", () => {
     await expect(undoAction(repos, 999, NOW)).rejects.toThrow(UndoNotFoundError);
   });
 
+  it("undoes the newest mark of one card, not the chip it replaced", async () => {
+    const id = upsertVacancy(test.db, makeCard(), NOW).id;
+    await applyStateCommand(repos, { action: "status", id, status: "favorite" }, NOW);
+    await applyStateCommand(repos, { action: "status", id, status: "responded" }, NOW);
+    // A newer mark of the same card replaced the earlier chip, so the one chip
+    // left can only undo the newer mark and returns the card to favourite.
+    expect(readRecentActions(test.db)).toHaveLength(1);
+
+    await undoAction(repos, readRecentActions(test.db)[0].id, NOW);
+
+    expect(statusOf(id)).toBe("favorite");
+    expect(readRecentActions(test.db)).toEqual([]);
+  });
+
   it("leaves a card alone when it was marked again after the batch", async () => {
     const first = upsertVacancy(test.db, makeCard({ externalId: "15_1" }), NOW).id;
     const second = upsertVacancy(test.db, makeCard({ externalId: "15_2" }), NOW).id;
