@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
 
 import { VacancyDetail } from "@/app/_components/vacancy-detail";
-import { getDatabase } from "@/lib/db";
-import { buildDetailPage } from "@/lib/detail-page";
+import { buildDetailPage } from "@/core/use-cases/detail-page";
 import { resolveTab } from "@/lib/list-page";
+import { getRepositories } from "@/lib/repositories";
 import { parseSearchQuery, searchHref } from "@/lib/search";
 import { parseTagFilter } from "@/lib/tag-filter";
 
@@ -20,8 +20,7 @@ export default async function VacancyPage({
   const { id } = await params;
   const { from, q, tags, tagsMode } = await searchParams;
   const now = new Date();
-  const db = getDatabase();
-  const page = buildDetailPage(db, id, now);
+  const page = await buildDetailPage(getRepositories(), id, now);
   if (page === null) notFound();
 
   // `?from=` is the tab the card was opened from, `?q=` its search and `?tags=`
