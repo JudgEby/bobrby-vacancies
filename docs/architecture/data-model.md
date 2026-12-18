@@ -234,12 +234,14 @@ falls back to 100 % instead of stretching the page to the stored number.
   `status = 'none'`. There is no combination of marks. A note lives beside the
   status, so a vacancy with a note but no mark still sits on «Без метки».
 - **The undo strip remembers what it must put back.** `action_log` gets one row
-  per change worth undoing, written by `applyStateCommand` in the same
-  transaction as the change itself (`recordAction` in `lib/action-log.ts`). A
+  per change worth undoing, written by `applyStateCommand` in
+  `core/use-cases/state-commands.ts` in the same transaction as the change
+  itself (`recordAction` in `lib/action-log.ts` on the desktop). A
   status row keeps `prev_status` and `next_status`; an employer row carries the
   `unp` and the company name. Two partial unique indexes, on `vacancy_id` and on
   `unp`, make a second press on the same object replace its chip instead of
-  stacking, and the table keeps twenty rows. `undoAction` applies the inverse,
+  stacking, and the table keeps twenty rows. `undoAction` in
+  `core/use-cases/undo.ts` applies the inverse,
   deletes the chip and writes nothing, so only the strip's own press can undo an
   undo. Notes never enter the table; `title` and `company` are snapshots, so a
   chip still names what it named when it was made.

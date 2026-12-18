@@ -596,7 +596,7 @@ UNP. The seven bodies are `{"action":"status","id","status"}`,
 `{"action":"tag-add","id","tagId"}` and `{"action":"tag-remove","id","tagId"}`.
 The two tag bodies write no undo chip: one chip per vacancy belongs to the mark,
 and a tag press is undone by pressing again.
-`status-many` carries 1…`BULK_MAX_IDS` (1000) positive ids without repeats,
+`status-many` carries 1…`BULK_MAX_IDS` (5000) positive ids without repeats,
 applied in one transaction: every card is read first, so a single unknown id
 answers 404 with nothing written. `parseStateCommand` in `core/use-cases/state-commands.ts`
 (re-exported by `lib/state.ts`) requires precisely the keys of the named action

@@ -4,8 +4,10 @@ Covers: `core/use-cases/sync.ts` and `lib/sync.ts` (the crawl),
 `scripts/sync.ts` (`npm run sync`), `core/use-cases/ocr-pass.ts`, `lib/ocr.ts`,
 `core/domain/ocr-validate.ts` and `adapters/desktop/ocr-engine.ts` (contact
 recognition), the desktop HTTP and repository adapters (`adapters/desktop/`),
-`lib/sync-control.ts` (the lock check, the detached spawn, the auto-refresh
-rule), `lib/sync-poll.ts` (what one status answer means), `lib/sync-summary.ts`
+`core/domain/sync.ts` (the lock and auto-refresh rules),
+`core/use-cases/sync-status.ts` (the status read model),
+`lib/sync-control.ts` (the lock check and the detached spawn),
+`lib/sync-poll.ts` (what one status answer means), `lib/sync-summary.ts`
 (the last-run report), the routes under `app/api/sync/`, `app/api/settings/` and
 `app/_components/sync-panel.tsx`.
 Read when: changing the crawl, the retrying, the archiving rule, the run lock,
@@ -84,8 +86,10 @@ The database is `data/app.db`, or `BOBRBY_DB_PATH`.
 
 ## Automatic refresh
 
-`shouldAutoSync` in `lib/sync-control.ts` decides, and `buildSyncStatus` hands
-the answer to the page as `autoSyncDue`. The rule, in order:
+`isAutoSyncDue` in `core/domain/sync.ts` decides (the desktop helper
+`shouldAutoSync` in `lib/sync-control.ts` reads the rows for it), and
+`buildSyncStatus` in `core/use-cases/sync-status.ts` hands the answer to the
+page as `autoSyncDue`. The rule, in order:
 
 1. the switch in `settings` (`auto-sync-enabled`, on when the row is missing) is
    off → no automatic crawl;
@@ -140,7 +144,7 @@ running it answers `{cancelled: false, pid: null}` and touches nothing.
 
 `GET /api/sync/status` (`force-dynamic`, `cache-control: no-store`) returns
 `{autoSyncEnabled, autoSyncDue, current, last, lastCompleted}` from
-`buildSyncStatus`. `current` is a run whose heartbeat is younger than
+`buildSyncStatus` in `core/use-cases/sync-status.ts`. `current` is a run whose heartbeat is younger than
 `STALE_LOCK_MINUTES`: a run whose heartbeat stopped is dead whatever its row
 says, and reporting it as current would freeze the button and the bar for good.
 The panel polls once a second while a run exists, draws `pagesDone/pagesTotal`,
