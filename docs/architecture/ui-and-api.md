@@ -1,8 +1,13 @@
 # UI and API
 
-Covers: `app/` (layouts, pages, components, route handlers), `lib/sidebar.ts` (the
-frame's column data), `lib/update-view.ts`, `lib/update-types.ts` and
-`lib/update-bridge.ts` (the sidebar update button and its dialog), `lib/state.ts` (the state commands behind `/api/state`), `lib/search.ts` (the search word and the list addresses), `lib/tag-filter.ts`
+Covers: `app/` (layouts, pages, components, route handlers),
+`core/use-cases/` (the read models and commands behind the screens:
+`buildSidebar`, `buildSyncStatus`, `buildListPage`, `listWindow`,
+`buildDetailPage`, `applyStateCommand`, `applyTagCommand`, `undoAction`),
+`lib/repositories.ts` (the desktop repository bridge), `lib/update-view.ts`,
+`lib/update-types.ts` and `lib/update-bridge.ts` (the sidebar update button and
+its dialog), `lib/state.ts` (re-exports the state command parser and messages),
+`lib/search.ts` (the search word and the list addresses), `lib/tag-filter.ts`
 (which tags narrow the list and how), `lib/tag-client.ts` (the browser's way to
 the dictionary), `lib/tag-menu-placement.ts` (which way the tag menu opens and
 how tall it may be) and the routes the browser calls.
@@ -14,7 +19,8 @@ the database.
 Status: the **list screen is implemented** (Phase 5) with **marks, notes and
 employer hiding** (Phase 6), the **detail page** (Phase 7), the **sync route,
 progress bar and automatic refresh** (Phase 8), the **shared frame with the
-sidebar and its settings view**, the **search** and **tags**.
+sidebar and its settings view**, the **search**, **tags**, and the
+**application layer on the shared core** (Phase 12).
 
 ## Screens
 
@@ -41,11 +47,12 @@ that does nothing — while on every other screen it is the link home, and only
 that link underlines on hover. The list screen keeps a visually hidden `h1` of
 the same name (`.sr-only`) so its outline still opens with a heading.
 
-`buildSidebar` in `lib/sidebar.ts` reads what the column shows once per request:
-`total` is `countVacancies("all")` (archived and hidden excluded, the number the
-old header printed), `sync` is `buildSyncStatus`, `textScalePercent` is the
-saved slider value, `tags` is `listTags` — the dictionary with the number of
-vacancies each tag carries. The frame has no width cap: the column sits at the
+`buildSidebar` in `core/use-cases/sidebar.ts` reads through the repositories
+what the column shows once per request:
+`total` is `repos.vacancies.count("all")` (archived and hidden excluded, the
+number the old header printed), `sync` is `buildSyncStatus`,
+`textScalePercent` is the saved slider value, `tags` is the dictionary with the
+number of vacancies each tag carries. The frame has no width cap: the column sits at the
 window's left edge and the page takes every pixel left of it, so a wide monitor
 fills with cards instead of empty paper. The column is `position: sticky` and
 has the window's height as its ceiling; below `60rem` of width it stacks above
@@ -107,8 +114,9 @@ may start on any screen, not only the list.
 `HomePage` in `app/page.tsx` is a server component with
 `export const dynamic = "force-dynamic"`: a crawl runs in another process, so
 the page reads SQLite on every request instead of serving a cached copy.
-Everything it prints comes from `buildListPage` in `lib/list-page.ts`, which
-takes the query string (`?tab=`, `?shown=`, `?q=`, `?tags=`, `?tagsMode=`) and `now` and returns
+Everything it prints comes from `buildListPage` in
+`core/use-cases/list-page.ts`, which reads through the repositories, takes the
+query string (`?tab=`, `?shown=`, `?q=`, `?tags=`, `?tagsMode=`) and `now` and returns
 the tab, the six counters, the search word with its match count, the tag bar, the
 sync state and the rows of the depth it renders. One render
 carries one page of cards — 60 by default, more when the address asks for a
@@ -219,8 +227,8 @@ link to `/vacancy/<id>?from=…&q=…&tags=…` and the detail page's «← ко
 `SearchBox` (`app/_components/search-box.tsx`) sits above the tab bar. Typing
 pauses 300 ms (`SEARCH_DELAY_MS`), then the island pushes the address with
 `?q=`; Enter searches at once, and the form itself is a plain GET, so the
-field works with JavaScript off. The word is read by `parseSearchQuery` in
-`lib/search.ts`: trimmed, inner spaces collapsed, capped at `SEARCH_MAX_LENGTH`
+field works with JavaScript off. The word is read by
+`parseSearchQuery` in `core/domain/search.ts` (re-exported by `lib/search.ts`): trimmed, inner spaces collapsed, capped at `SEARCH_MAX_LENGTH`
 (100 characters); a blank value is no search at all.
 
 The search is always **inside the open tab**, never the whole base: the tab's
@@ -289,8 +297,8 @@ Paging stops at the tab's total,
 on a response that brings no new id (a card was hidden between two requests —
 the guard that keeps the scroll from asking forever), and on a failure, which
 prints «Не удалось догрузить. Повторить» and pauses the automatic loading until
-that button is pressed. Depth rules live in `lib/list-paging.ts`: one page is
-60 cards, and `?shown` is clamped to at least 60 and at most the tab's count
+that button is pressed. Depth rules live in `core/domain/list-paging.ts` (re-exported by
+`lib/list-paging.ts`): one page is 60 cards, and `?shown` is clamped to at least 60 and at most the tab's count
 (the number of matches while a search is on), with junk falling back to 60.
 
 Without JavaScript the island never runs and a `<noscript>` link under the
@@ -454,14 +462,16 @@ renders it in the browser too.
 
 `VacancyPage` in `app/vacancy/[id]/page.tsx` is a server component with
 `export const dynamic = "force-dynamic"`. It awaits `params`, calls
-`buildDetailPage` in `lib/detail-page.ts`, and calls `notFound()` when the
-builder returns `null`, so a hand-typed or stale address lands on
-`app/not-found.tsx` («Вакансия не найдена», link back to the list) with a 404.
+`buildDetailPage` in `core/use-cases/detail-page.ts` with the repositories, and
+calls `notFound()` when the builder returns `null`, so a hand-typed or stale
+address lands on `app/not-found.tsx` («Вакансия не найдена», link back to the
+list) with a 404.
 
-`buildDetailPage(db, rawId, now)` is the pure part, tested without a browser:
-`parseVacancyId` accepts a plain run of ASCII digits only (`abc`, ` 12`, `-1`,
-`0`, `12.5`, `1e3` are all `null`), then `getVacancy` supplies the row and
-`readContactImages` supplies the stored PNGs in one query for the whole card.
+`buildDetailPage(repos, rawId, now)` is the database-free part, tested without
+a browser: `parseVacancyId` accepts a plain run of ASCII digits only (`abc`,
+` 12`, `-1`, `0`, `12.5`, `1e3` are all `null`), then `repos.vacancies.get`
+supplies the row and `repos.vacancies.readContactImages` supplies the stored
+PNGs in one call for the whole card.
 Each contact comes back as `DetailPageContact` — the `VacancyContactRow` plus
 `imageUrl`, a `data:` URL or `null` when the bytes were never stored.
 
@@ -535,6 +545,11 @@ topic list, not every word.
 
 ## Routes
 
+The handlers and pages are thin adapters: they parse the request, take
+`getRepositories()` from `lib/repositories.ts` (the desktop repositories for the
+open database) and hand them to a core use case. No route reads or writes
+SQLite directly any more.
+
 | Route | Method | Purpose | Status |
 |---|---|---|---|
 | `/api/state` | POST | set a status, save a note, hide or restore an employer | Implemented (Phase 6) |
@@ -552,7 +567,8 @@ the start) and `limit` (missing is one page, anything above 200 is clamped), and
 answers `200 {items, total}` with `cache-control:
 no-store`. A non-numeric, fractional, negative or zero `offset`/`limit` is a
 `400 {"error"}` naming the parameter, so a caller typo never quietly serves the
-first page again.
+first page again. `listWindow` in `core/use-cases/list-window.ts` parses those
+parameters and reads the window through the repositories.
 
 `POST /api/sync` answers `202 {"ok":true,"pid"}` when the process was spawned,
 `409 {"error":"sync already running","currentRunId"}` when a live run holds the
@@ -582,12 +598,14 @@ The two tag bodies write no undo chip: one chip per vacancy belongs to the mark,
 and a tag press is undone by pressing again.
 `status-many` carries 1…`BULK_MAX_IDS` (1000) positive ids without repeats,
 applied in one transaction: every card is read first, so a single unknown id
-answers 404 with nothing written. `parseStateCommand` in `lib/state.ts`
-requires precisely the keys of the named action — an extra or missing field is a
+answers 404 with nothing written. `parseStateCommand` in `core/use-cases/state-commands.ts`
+(re-exported by `lib/state.ts`) requires precisely the keys of the named action
+— an extra or missing field is a
 400, so a caller typo never half-writes — checks the type of each value, and
 trims a note (an empty one becomes `null`, more than `NOTE_MAX_LENGTH` = 2000
-characters is rejected). `applyStateCommand` writes through the repository and
-leaves one chip in `action_log` for every change that actually changed something
+characters is rejected). `applyStateCommand` runs the command in one repository
+transaction and leaves one chip in `action_log` for every change that actually
+changed something
 (see `data-model.md`); a note leaves none. There is no authentication: the app
 is bound to the owner's machine.
 
@@ -598,15 +616,18 @@ attaches the new tag to that card), `200 {tag}` for
 `{"action":"delete","id"}`, `400 {"error"}` for a rejected body, `404` for an
 unknown tag or vacancy and `409` for a name the dictionary already holds under
 its case- and `ё`-folded key. Deleting writes the `tag-delete` chip of the undo
-strip (see `data-model.md`). A colour is one of the eight palette keys;
-`lib/tags.ts` holds them, the name's rules and the words of a failure.
+strip (see `data-model.md`). The commands live in
+`core/use-cases/tag-commands.ts`; a colour is one of the eight palette keys, and
+`core/domain/tags.ts` (re-exported by `lib/tags.ts`) holds them, the name's
+rules and the words of a failure.
 
 `POST /api/undo` takes exactly `{"id": number}` and answers `200 {"ok":true}`,
 `400 {"error"}` for any other body (a spare field, a string id, a fraction),
 `404` for a chip that is already gone and `409` when a deleted tag's name has
-been created again in the meantime. `parseUndoId` in `lib/state.ts` checks the
-body; `undoAction` in `lib/action-log.ts` applies the inverse and deletes the
-chip, and the undo itself is never logged.
+been created again in the meantime. `parseUndoId` (re-exported by
+`lib/state.ts`) checks the body; `undoAction` in `core/use-cases/undo.ts`
+applies the inverse in one transaction and deletes the chip, and the undo itself
+is never logged.
 
 ## Conventions
 

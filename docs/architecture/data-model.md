@@ -3,10 +3,11 @@
 Covers: `data/app.db`, the SQLite schema and its invariants: the baseline DDL
 lives in `lib/schema.ts`, the versioned migration list, backups and restore in
 `lib/migrations.ts`, the opener in `lib/db.ts`, the queries in
-`lib/repository.ts` and `lib/sync-runs.ts`, the owner's writes in `lib/state.ts`
-and `lib/tag-commands.ts`, and the shared repository ports in
+`lib/repository.ts` and `lib/sync-runs.ts`, the owner's commands in
+`core/use-cases/state-commands.ts`, `core/use-cases/tag-commands.ts` and
+`core/use-cases/undo.ts`, and the shared repository ports in
 `core/ports/repositories.ts` with the desktop adapter in
-`adapters/desktop/repositories.ts`.
+`adapters/desktop/repositories.ts` reached through `lib/repositories.ts`.
 Read when: adding a field, writing a query, changing how marks, tags or archive
 state are stored, or wondering why owner data lives in a separate table.
 
@@ -16,7 +17,8 @@ keys and a 5 s busy timeout, and runs the versioned migrations
 `instrumentation.ts` (project root — the only place Next.js picks it up) opens
 it when the server boots, so a missing `data/app.db` is created at startup.
 `data/` is git-ignored except `data/.gitkeep`. The owner's marks, notes and
-employer hides are written by `applyStateCommand` in `lib/state.ts` (Phase 6);
+employer hides are written by `applyStateCommand` in
+`core/use-cases/state-commands.ts` (Phase 6, moved to the core in Phase 12);
 no column was added for them.
 
 ## Repository ports

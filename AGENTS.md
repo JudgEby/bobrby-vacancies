@@ -4,8 +4,8 @@ A local, single-user bobr.by vacancy tracker: a detached Node crawl fills a
 SQLite file, OCR reads contact images, and Next.js serves the UI. Nothing leaves
 the machine.
 
-Status: **Phase 11 done** (Android M1): shared `core/` and desktop
-ports. Design: `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code:
+Status: **Phase 12 done** (Android M2): screens and routes run through the
+shared core. Design: `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code:
 `docs/architecture/`; order: `docs/ROADMAP.md`.
 
 ## Workflow
@@ -49,7 +49,7 @@ Tests use their own temp SQLite files, never `data/app.db`.
 | `app/` | App Router: `layout.tsx` (the frame), `page.tsx` (the list), `vacancy/[id]/page.tsx` (the detail), `about/page.tsx` (the guide), `not-found.tsx`, `_components/` (sidebar, card, tags, …), `globals.css`, `api/` (list, state, tags, undo, sync, settings) |
 | `core/` | shared platform-neutral code: `domain/`, `ports/`, `use-cases/` |
 | `adapters/desktop/` | desktop ports: `repositories.ts`, `hash.ts`, `http.ts`, `ocr-engine.ts` |
-| `lib/` | compatibility facades over core (`parser.ts`, `types.ts`, `ocr-validate.ts`, `tag-filter.ts`, `sync.ts`, `ocr.ts`), SQLite access (`schema.ts`, `migrations.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`), screen helpers (`list-*.ts`, `detail-page.ts`, `sidebar.ts`, `tag-*.ts`, `selection.ts`, `bulk-mark.ts`, `undo-strip.ts`, `search.ts`, `scroll-anchor.ts`, `settings.ts`, `sync-*.ts`, `update-*.ts`, `links.ts`, `format.ts`, `text-scale.ts`, `action-*.ts`, `tab-membership.ts`, `tags.ts`) |
+| `lib/` | facades over core (`parser.ts`, `types.ts`, `ocr-*.ts`, `tag-*.ts`, `sync.ts`, `state.ts`, `detail-page.ts`, `list-page.ts`), SQLite/bridge (`schema.ts`, `migrations.ts`, `db.ts`, `repository.ts`, `sync-runs.ts`, `repositories.ts`), helpers (`list-paging.ts`, `search.ts`, `selection.ts`, `bulk-mark.ts`, `undo-strip.ts`, `scroll-anchor.ts`, `settings.ts`, `sync-*.ts`, `update-*.ts`, `links.ts`, `text-scale.ts`, `action-*.ts`, `tab-*.ts`) |
 | `scripts/` | `sync.ts` (`npm run sync`), `release.mjs`; `desktop/` — build and dev launchers |
 | `electron/` | desktop shell: `main.ts`, `window-state.ts`, `server.ts`, `port.ts`, `data-dir.ts`, `quit.ts`, `preload.ts`, `updater.ts`, `update-*.ts`; packaging: `electron-builder.yml`, `electron-builder.portable.yml` |
 | `instrumentation.ts` | opens the database on server boot |
@@ -96,21 +96,21 @@ project documentation.
 | Task | Read in docs/architecture/ | Start in code | Verify with |
 |---|---|---|---|
 | parse a card field, or the site markup changed | `overview.md` §3, `parser.md` | `lib/parser.ts`, `tests/fixtures/` | `npm test`, then `npm run typecheck` |
-| change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `core/use-cases/sync.ts`, `lib/sync.ts` (`runSync`), `lib/sync-runs.ts`, `lib/repository.ts` (`archiveMissing`), `scripts/sync.ts` | `npm test` (`tests/sync.test.ts`, sync-runs and archival tests) |
-| change the sync button, the progress bar or the auto-refresh rule | `sync-pipeline.md` (§Automatic refresh) | `lib/sync-control.ts`, `lib/sync-poll.ts`, `lib/sync-summary.ts`, `app/api/sync/` | `npm test` (the sync tests), `npm run build` |
+| change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `core/use-cases/sync.ts`, `lib/sync.ts`, `lib/sync-runs.ts`, `lib/repository.ts`, `scripts/sync.ts` | `npm test` (`tests/sync.test.ts`, sync-runs and archival tests) |
+| change the sync button, the progress bar or the auto-refresh rule | `sync-pipeline.md` (§Automatic refresh) | `core/domain/sync.ts`, `core/use-cases/sync-status.ts`, `lib/sync-*.ts`, `app/api/sync/` | `npm test` (the sync tests), `npm run build` |
 | change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `core/use-cases/ocr-pass.ts`, `adapters/desktop/ocr-engine.ts`, `lib/ocr.ts`, `core/domain/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (the OCR tests), `npm run typecheck` |
 | change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/migrations.ts`, `lib/db.ts` | `npm test` (db, migrations, repository), `npm run build`, fresh and old databases |
 | change the in-app updater or the update button | `desktop.md` §Updating, `ui-and-api.md` | `electron/updater.ts`, `preload.ts`, `lib/update-*.ts`, `app/_components/update-*.tsx` | `npm test`, `npm run typecheck`, `npm run build`, `npm run desktop:build` |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` | `npm test` (vacancy-tabs tests) |
-| change a tab, the search, a card or the endless scroll | `ui-and-api.md` (List) | `app/page.tsx`, `app/_components/`, `lib/list-*.ts`, `lib/search.ts`, `lib/tab-membership.ts`, `app/api/list/route.ts` | `npm test` (list-page, list-paging, list-route, vacancy-feed), `npm run build`, browser check |
-| change the frame, sidebar, settings or about page | `ui-and-api.md` (Frame and sidebar; About) | `app/layout.tsx`, `app/_components/sidebar.tsx`, `lib/sidebar.ts`, `lib/links.ts`, `app/about/page.tsx`, `app/globals.css` | `npm test` (sidebar, sidebar-view, root-layout, about-page), `npm run build`, browser check |
-| change the detail page or its contact images | `ui-and-api.md` (Detail), `data-model.md` (`contact_images`) | `app/vacancy/[id]/page.tsx`, `lib/detail-page.ts`, `app/_components/vacancy-detail.tsx` | `npm test` (detail-page, vacancy-detail, contact-images), `npm run build`, `/vacancy/<id>`, bad id |
-| change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `lib/state.ts`, `lib/action-log.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-note.tsx`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, note, undo), `npm run build` |
-| change the bulk selection, its bar or a batch mark | `ui-and-api.md` (Bulk selection), `data-model.md` (a batch is one chip) | `lib/selection.ts`, `lib/bulk-mark.ts`, `app/_components/bulk-bar.tsx`, `app/_components/vacancy-feed.tsx` | `npm test` (selection and bulk tests), `npm run build`, browser check |
-| add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/state.ts` | `npm test` (state-route), `npm run typecheck` |
+| change a tab, the search, a card or the endless scroll | `ui-and-api.md` (List) | `core/use-cases/list-page.ts`, `core/use-cases/list-window.ts`, `app/page.tsx`, `app/_components/`, `lib/list-*.ts`, `lib/search.ts`, `lib/tab-membership.ts`, `app/api/list/route.ts` | `npm test` (list-page, list-paging, list-route, vacancy-feed), `npm run build`, browser check |
+| change the frame, sidebar, settings or about page | `ui-and-api.md` (Frame and sidebar; About) | `core/use-cases/sidebar.ts`, `core/use-cases/sync-status.ts`, `app/layout.tsx`, `app/_components/sidebar.tsx`, `app/about/page.tsx`, `app/globals.css` | `npm test` (sidebar*, root-layout, about-page), `npm run build`, browser check |
+| change the detail page or its contact images | `ui-and-api.md` (Detail), `data-model.md` (`contact_images`) | `core/use-cases/detail-page.ts`, `app/vacancy/[id]/page.tsx`, `app/_components/vacancy-detail.tsx` | `npm test` (detail-page, contact-images), `npm run build`, `/vacancy/<id>`, bad id |
+| change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `core/use-cases/state-commands.ts`, `core/use-cases/tag-commands.ts`, `core/use-cases/undo.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-note.tsx`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, note, undo), `npm run build` |
+| change the bulk selection, its bar or a batch mark | `ui-and-api.md` (Bulk selection), `data-model.md` (a batch is one chip) | `lib/selection.ts`, `lib/bulk-mark.ts`, `app/_components/bulk-bar.tsx`, `app/_components/vacancy-feed.tsx` | `npm test` (selection, bulk), `npm run build`, browser check |
+| add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/repositories.ts`, `core/use-cases/` | `npm test` (state-route), `npm run typecheck` |
 | change a tag, the tag filter, the dictionary or its undo | `data-model.md` (tags), `ui-and-api.md` (Tags) | `lib/tags.ts`, `lib/tag-filter.ts`, `lib/tag-commands.ts`, `lib/tag-client.ts`, `lib/tag-menu-placement.ts`, `app/_components/tag-*.tsx` | `npm test` (the tag tests), `npm run build`, browser check |
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |
-| change the shared core, a port or a use case | `overview.md` §Shared core, `sync-pipeline.md` | `core/domain/`, `core/ports/`, `core/use-cases/` | `npx vitest run tests/core-boundary.test.ts tests/core-prepared-cards.test.ts tests/core-ocr-pass.test.ts tests/core-sync.test.ts`, `npm test` |
+| change the shared core, a port or a use case | `overview.md` §Shared core, `sync-pipeline.md` | `core/domain/`, `core/ports/`, `core/use-cases/` | `npx vitest run tests/core-*.test.ts`, `npm test` |
 | change desktop ports or adapters | `data-model.md` (Repository ports), `sync-pipeline.md` | `adapters/desktop/` | `npm test` (desktop-repositories), `npm run typecheck` |
 | change the desktop shell, packaging or data location | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml`, `next.config.ts` | `npm test` (the electron tests), `npm run desktop:build`, smoke checklist |
 | Anything not listed above | `overview.md` | — | — |

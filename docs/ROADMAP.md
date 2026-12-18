@@ -194,7 +194,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 12 — Android milestone 2: application layer on desktop
 
-- [ ] **Goal:** the desktop screens and API routes run through the shared core.
+- [x] **Goal:** the desktop screens and API routes run through the shared core.
 - **Build:** move screen action commands (marks, notes, tags, undo, bulk marks)
   and list/detail read models into core use cases; Next API routes become thin
   adapters over the async repositories; `app/` components call the core through
