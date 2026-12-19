@@ -7,7 +7,9 @@ lives in `lib/schema.ts`, the versioned migration list, backups and restore in
 `core/use-cases/state-commands.ts`, `core/use-cases/tag-commands.ts` and
 `core/use-cases/undo.ts`, and the shared repository ports in
 `core/ports/repositories.ts` with the desktop adapter in
-`adapters/desktop/repositories.ts` reached through `lib/repositories.ts`.
+`adapters/desktop/repositories.ts` reached through `lib/repositories.ts` and the
+Android adapter in `adapters/capacitor/repositories.ts` with its migrations in
+`adapters/capacitor/migrations.ts` (`android.md`).
 Read when: adding a field, writing a query, changing how marks, tags or archive
 state are stored, or wondering why owner data lives in a separate table.
 
@@ -32,8 +34,31 @@ helpers: every call joins one promise queue, `transaction` opens
 `BEGIN IMMEDIATE`, queues other calls until it commits or rolls back, and
 rejects nested transactions. Schema, migrations, table names and the database
 path did not change. `tests/helpers/repository-contract.ts` is the shared
-contract suite (desktop entry: `tests/desktop-repositories.test.ts`), meant to
-run against the Android adapter in Milestone 4.
+contract suite and runs on both adapters: desktop entry
+`tests/desktop-repositories.test.ts`, Android entry
+`tests/capacitor-repositories.test.ts` (which also compares every table
+row-for-row with the desktop adapter and round-trips a contact image BLOB).
+`adapters/capacitor/repositories.ts` ports the same SQL to the async
+`SqlDriver` of the SQLite plugin; Android has no `AsyncLocalStorage`, so the
+outer-repositories-inside-transaction guard is a flag around the synchronous
+call of the work callback.
+
+## Android database
+
+The Android app keeps its own independent database, `bobrbySQLite.db`, in the
+SQLite plugin's private `databases/` folder (removed with the app); nothing is
+synced with the desktop file. The schema and version numbers are the desktop
+ones: `adapters/capacitor/migrations.ts` mirrors `MIGRATIONS` (`SCHEMA_SQL`
+baseline plus the legacy `action_log` columns), writes a `VACUUM INTO` backup
+under `<databases>/backups/` before changing a database that already holds
+tables (through the `StoragePort` and the native `BobrbyStoragePlugin`), restores
+it on any failed step or integrity check, and refuses a newer database with
+`SchemaTooNewError`. A fresh Android database's `sqlite_master` equals the fresh
+desktop one, and `CAPACITOR_SCHEMA_VERSION` is pinned to `SCHEMA_VERSION` by a
+test. No table was added for Android reconciliation: a run left `running` by a
+killed app is closed as `failed` with an `interrupted: …` note in
+`sync_runs.error`, which the auto-sync rule recognises so it does not buy the
+15-minute pause.
 
 ## Tables
 

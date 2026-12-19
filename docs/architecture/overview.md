@@ -1,17 +1,20 @@
 # Overview
 
 Covers: repository root, `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`, `examples/`,
-`core/` and `adapters/desktop/` (the shared core and desktop ports).
+`core/` and `adapters/desktop/` (the shared core and desktop ports; the Android
+adapters in `adapters/capacitor/` are described in `android.md`).
 Read when: starting any task, checking what the project is meant to do, or deciding whether a behaviour is agreed or invented.
 
-Status: **Phase 13 done** (Android milestone 3) — the parser, the database layer,
+Status: **Phase 14 done** (Android milestone 4) — the parser, the database layer,
 the crawl (`lib/sync.ts` over `core/use-cases/sync.ts`), the contact recognition
 (`lib/ocr.ts` over `core/use-cases/ocr-pass.ts`), the list and detail screens
 and the sync routes with their progress bar are implemented and covered by
-`npm test`; the screen commands and read models now run as core use cases over
-the async repositories; the same screens also load from static Vite files
-(`web/`) through the typed client data layer in `app/_data/`, and the phone
-layout is part of the shared CSS.
+`npm test`; the screen commands and read models run as core use cases over
+the async repositories; the same screens load from static Vite files (`web/`)
+through the typed client data layer in `app/_data/` and also run as a standalone
+Android app inside a Capacitor shell (`adapters/capacitor/`, `android/`), with
+its own SQLite database, in-process crawl and offline OCR (`android.md`). The
+phone layout is part of the shared CSS.
 
 ## 1. Purpose
 
@@ -140,3 +143,13 @@ rolls back. `lib/repositories.ts` hands the pages and routes the desktop
 repositories for the process's open database; the `lib/` modules are
 compatibility facades for names the screens and tests still import. Schema,
 migrations and the desktop database path are unchanged.
+
+`adapters/capacitor/` implements the same ports on the phone: the SQLite plugin
+driver, the repository adapter (same contract suite, row parity tested against
+the desktop adapter), `CapacitorHttp`, WebCrypto SHA-256, the WASM OCR engine,
+the storage port, an in-process `AppDataClient` and the boot/reconciliation
+sequence (`android.md`). `core/use-cases/reconcile.ts` and the `interrupted: `
+rule in `core/domain/sync.ts` are shared: a run closed by startup reconciliation
+is `failed` and does not buy the 15-minute auto-sync pause; `core/ports/storage.ts`
+and `core/domain/migrations.ts` hold the file-migration port and the shared
+migration errors.

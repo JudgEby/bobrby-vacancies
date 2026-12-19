@@ -50,7 +50,33 @@ recognition needs no network after this step.
 | `npm run sync` | the crawl in the terminal (see below) |
 | `npm run desktop:dev` | the Electron window against `npm run dev` |
 | `npm run desktop:build` | build the installer and the portable zip into `build/desktop/release` |
+| `npm run web:assets` | copy the OCR worker, LSTM core and raw `eng.traineddata` into `web/public/` (git-ignored) |
+| `npm run android:sync` | build the static UI and run `cap sync android` |
+| `npm run android:debug` | Gradle `assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk` (debug key) |
+| `npm run android:release` | Gradle `assembleRelease` → `android/app/build/outputs/apk/release/app-release.apk` (signed from env) |
 | `npm run release -- <version> --notes <file>` | publish a release (owner's request only) |
+
+### Android APK
+
+The Android project lives in `android/` (Capacitor 8, app id
+`by.bobrby.vacancies`); `android.md` describes the adapters and the phone
+acceptance checklist. Builds run on the owner's PC with Android Studio's
+Android SDK (`android/local.properties`, `sdk.dir`, not committed) and a JDK 21
+toolchain: `android/gradle.properties` sets `org.gradle.java.home` to Temurin 21
+in `C:\Users\blood\.jdks\jdk-21.0.13.1+2` (JBR 25 is too new for Gradle 8.14.3,
+JDK 20 fails Java 21 sources). Install the debug APK with
+`adb install -r android\app\build\outputs\apk\debug\app-debug.apk` (`adb` sits in
+`%LOCALAPPDATA%\Android\Sdk\platform-tools`).
+
+A release build reads `BOBRBY_ANDROID_KEYSTORE`,
+`BOBRBY_ANDROID_KEYSTORE_PASSWORD`, `BOBRBY_ANDROID_KEY_ALIAS` and
+`BOBRBY_ANDROID_KEY_PASSWORD` from the environment (user variables set with
+`setx`; a shell opened before `setx` can copy
+`[Environment]::GetEnvironmentVariable(name,'User')` into its process
+environment). Any missing variable stops a release task with a message naming
+it. The keystore stays outside the repository at
+`C:\Users\blood\.config\bobrby-vacancies\android\release.keystore` (alias
+`bobrby`); debug builds use the standard debug key.
 
 ## Daily use (behaviour the UI implements)
 

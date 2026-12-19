@@ -3,7 +3,9 @@
 Covers: `app/` (layouts, pages, components, route handlers), `app/_data/`
 (the typed client data layer and its HTTP implementation), `app/_ui/`
 (the shared runtime context and `AppLink`), `app/next-runtime.tsx`, `web/`
-(the static Vite app: shell, hash routes, loaders) and `vite.config.mts`,
+(the static Vite app: shell, hash routes, loaders, `client-choice.ts`,
+`native.ts`), `adapters/capacitor/client.ts` (the in-process client and its
+matching error statuses, `android.md`) and `vite.config.mts`,
 `core/use-cases/` (the read models and commands behind the screens:
 `buildSidebar`, `buildSyncStatus`, `buildListPage`, `listWindow`,
 `buildDetailPage`, `applyStateCommand`, `applyTagCommand`, `undoAction`),
@@ -556,9 +558,21 @@ relative asset paths (`base: "./"`) and hash routes (`#/`, `#/vacancy/<id>`,
 `vite.config.mts` aliases `@` to the repository root and inlines the
 `package.json` version into `process.env.NEXT_PUBLIC_APP_VERSION`. The `web:dev`
 (port 5173) and `web:preview` (port 4173) commands proxy `/api` to the local
-server on port 3000, which stays the data source during the migration until
-Phase 14 adds the Android adapters and Phase 15 switches Electron to IPC.
-`npm run build` runs `next build` followed by `npm run web:build`.
+server on port 3000, which stays the data source in a browser; Phase 15 switches
+Electron to IPC. `npm run build` runs `next build` followed by `npm run web:build`
+(which first runs `scripts/web-assets.mjs` to put the OCR runtime in
+`web/public/`).
+
+On Android (`capacitor.config.ts`, `android/`) `web/src/main.tsx` calls
+`chooseRuntime(Capacitor.isNativePlatform(), () => import("./native")…,
+httpRuntime)`, so the plugin/SQLite/OCR code is a separate chunk loaded only on
+the phone. `web/src/native.ts` boots the in-process client
+(`bootCapacitorClient`: database, migrations, reconciliation before the first
+render) and returns `{ client, subscribeResume }`; `App` passes them to
+`ViteRuntimeProvider` (which now accepts a `client` prop, defaulting to the HTTP
+client) and to `ResumeRefresh`, which uses `connectResume` to refresh the
+current screen when the app returns to the foreground. A boot failure renders a
+Russian error screen instead of the app (`android.md` §Shell and boot order).
 
 `app/_data/app-data.ts` defines `AppDataClient`: the screens' whole vocabulary
 (`sidebar`, `listPage`, `detailPage`, `listWindow`, `syncStatus`, `startSync`,
