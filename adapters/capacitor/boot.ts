@@ -1,8 +1,11 @@
+import { App } from "@capacitor/app";
 import type { SQLiteConnection } from "@capacitor-community/sqlite";
 
 import type { AppDataClient } from "../../app/_data/app-data";
+import { holdsLock } from "../../core/domain/sync";
 import type { HttpPort } from "../../core/ports/http";
 import type { OcrEngine } from "../../core/ports/ocr";
+import type { Repositories } from "../../core/ports/repositories";
 import type { StoragePort } from "../../core/ports/storage";
 import { reconcileInterruptedRun } from "../../core/use-cases/reconcile";
 import type { RunSyncDeps } from "../../core/use-cases/sync";
@@ -17,12 +20,22 @@ import { createCapacitorRepositories } from "./repositories";
 import type { SqlDriver } from "./sql-driver";
 import { createCapacitorStorage } from "./storage";
 import { createSyncController } from "./sync-controller";
+import { createCapacitorUpdater, type CapacitorUpdater } from "./updater";
+import { createNativeUpdaterBridge } from "./updater-native";
 
 export interface BootedCapacitorClient {
   client: AppDataClient;
   /** Registers a handler called when the app comes back to the foreground. */
   subscribeResume(handler: () => void): () => void;
   close(): Promise<void>;
+  /** The in-app update bridge when the boot could create one. */
+  updater?: CapacitorUpdater;
+}
+
+export interface UpdaterBootContext {
+  repos: Repositories;
+  /** Whether a crawl is running in process or holds the sync lock in SQLite. */
+  syncRunning: () => Promise<boolean>;
 }
 
 export interface BootDeps {
@@ -37,12 +50,20 @@ export interface BootDeps {
   watchAppState?: (
     listener: (active: boolean) => void,
   ) => Promise<{ remove(): Promise<void> }>;
+  /** Builds the in-app updater once the repositories and crawl controller exist. */
+  createUpdater?: (
+    context: UpdaterBootContext,
+  ) =>
+    | CapacitorUpdater
+    | undefined
+    | Promise<CapacitorUpdater | undefined>;
 }
 
 /**
  * Boots on a ready driver: migrate (with the backup rule), create the
  * repositories, close any run left `running` by a killed app BEFORE the UI can
- * read status, then build the in-process client and the lifecycle listener.
+ * read status, then build the in-process client, the lifecycle listener and the
+ * optional in-app updater.
  */
 export async function bootFromDriver(
   driver: SqlDriver,
@@ -74,6 +95,24 @@ export async function bootFromDriver(
     sleep: deps.sleep,
   });
   const client = createCapacitorAppDataClient({ repos, controller, now: deps.now });
+
+  const syncRunning = async (): Promise<boolean> => {
+    if (controller.isRunning()) return true;
+    const current = await repos.syncRuns.getCurrent();
+    return current !== null && holdsLock(current, now());
+  };
+
+  let updater: CapacitorUpdater | undefined;
+  if (deps.createUpdater !== undefined) {
+    try {
+      updater = await deps.createUpdater({ repos, syncRunning });
+    } catch (error) {
+      // A broken updater must not stop the tracker from opening.
+      deps.log?.(
+        `updater setup failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
 
   const handlers = new Set<() => void>();
   const watch = deps.watchAppState ?? ((listener) => watchNativeAppState(listener));
@@ -107,6 +146,11 @@ export async function bootFromDriver(
     async close(): Promise<void> {
       handlers.clear();
       try {
+        await updater?.close();
+      } catch {
+        // Closing the updater is best-effort before the WebView goes away.
+      }
+      try {
         await subscription.remove();
       } catch {
         // The listener may already be gone with the WebView.
@@ -114,6 +158,7 @@ export async function bootFromDriver(
       await controller.whenIdle();
       await driver.close();
     },
+    ...(updater === undefined ? {} : { updater }),
   };
 }
 
@@ -123,5 +168,15 @@ export async function bootFromDriver(
  */
 export async function bootCapacitorClient(deps: BootDeps = {}): Promise<BootedCapacitorClient> {
   const { driver } = await openCapacitorDatabase(deps.pluginConnection);
-  return bootFromDriver(driver, deps);
+  const createUpdater =
+    deps.createUpdater ??
+    (async ({ syncRunning }: UpdaterBootContext) => {
+      const info = await App.getInfo();
+      return createCapacitorUpdater({
+        currentVersion: info.version,
+        syncRunning,
+        native: createNativeUpdaterBridge(),
+      });
+    });
+  return bootFromDriver(driver, { ...deps, createUpdater });
 }
