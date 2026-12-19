@@ -1,8 +1,15 @@
 import type Database from "better-sqlite3";
 import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 
+import {
+  MigrationError,
+  SchemaTooNewError,
+  backupFileName,
+} from "../core/domain/migrations";
 import { migrateSchema as migrateLegacySchema, SCHEMA_SQL } from "./schema";
+
+export { MigrationError, SchemaTooNewError, backupFileName } from "../core/domain/migrations";
 
 /**
  * Versioned schema migrations for `data/app.db`.
@@ -61,34 +68,6 @@ export const MIGRATIONS: Migration[] = [
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
-/** The database was made by a newer version of the program than this one. */
-export class SchemaTooNewError extends Error {
-  constructor(
-    public readonly found: number,
-    public readonly supported: number,
-  ) {
-    super(
-      `База данных создана более новой версией программы (версия схемы ${found}, ` +
-        `эта программа понимает до ${supported}). Данные не изменены. ` +
-        `Установите новую версию программы и откройте её снова.`,
-    );
-    this.name = "SchemaTooNewError";
-  }
-}
-
-/** A migration could not finish; when a backup existed the database was restored from it. */
-export class MigrationError extends Error {
-  constructor(
-    message: string,
-    public readonly backupPath: string | null,
-    public readonly restored: boolean,
-    options?: { cause?: unknown },
-  ) {
-    super(message, options);
-    this.name = "MigrationError";
-  }
-}
-
 function closeQuietly(db: Database.Database): void {
   try {
     if (db.open) db.close();
@@ -108,22 +87,6 @@ function hasUserTables(db: Database.Database): boolean {
     )
     .get() as { n: number };
   return row.n > 0;
-}
-
-function backupStamp(now: Date): string {
-  return now.toISOString().replace(/[:.]/g, "-");
-}
-
-/** `<app>-v<from>-to-v<to>-<stamp>.db`, made unique if two opens share a millisecond. */
-export function backupFileName(
-  databasePath: string,
-  fromVersion: number,
-  toVersion: number,
-  now: Date,
-): string {
-  const ext = extname(databasePath);
-  const stem = ext === "" ? basename(databasePath) : basename(databasePath, ext);
-  return `${stem}-v${fromVersion}-to-v${toVersion}-${backupStamp(now)}${ext}`;
 }
 
 function writeBackup(
