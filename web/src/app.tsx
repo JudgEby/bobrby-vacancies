@@ -2,13 +2,15 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { HashRouter, Route, Routes, useLocation, useNavigationType } from "react-router";
 
 import { Sidebar } from "@/app/_components/sidebar";
+import type { AppDataClient } from "@/app/_data/app-data";
+import { useRuntime } from "@/app/_ui/runtime";
 import { scaleFactor, TEXT_SCALE_PROPERTY } from "@/lib/text-scale";
 
 import { AboutRoute } from "./routes/about-route";
 import { DetailRoute } from "./routes/detail-route";
 import { ListRoute } from "./routes/list-route";
 import { NotFoundRoute } from "./routes/not-found-route";
-import { ViteRuntimeProvider } from "./runtime";
+import { ViteRuntimeProvider, connectResume } from "./runtime";
 import { LoadingScreen, ScreenError } from "./screens";
 import { scrollAddress, shouldResetScroll } from "./scroll";
 import { loadedView, useLoaded } from "./use-loaded";
@@ -101,11 +103,29 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
-export function App() {
+/** Re-reads the current screen and the sidebar when the app returns to the front. */
+function ResumeRefresh({
+  subscribeResume,
+}: {
+  subscribeResume?: (handler: () => void) => () => void;
+}) {
+  const { refresh } = useRuntime();
+  useEffect(() => connectResume(subscribeResume, refresh), [subscribeResume, refresh]);
+  return null;
+}
+
+export function App({
+  client,
+  subscribeResume,
+}: {
+  client?: AppDataClient;
+  subscribeResume?: (handler: () => void) => () => void;
+}) {
   return (
     <HashRouter>
       <ScrollToTop />
-      <ViteRuntimeProvider>
+      <ViteRuntimeProvider client={client}>
+        <ResumeRefresh subscribeResume={subscribeResume} />
         <Frame>
           <Routes>
             <Route path="/" element={<ListRoute />} />

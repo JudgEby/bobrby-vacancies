@@ -19,6 +19,8 @@ function sourceFiles(dir: string): string[] {
 const FORBIDDEN = [
   /from\s+["']next(?:\/|["'])/,
   /from\s+["']node:/,
+  /from\s+["']@capacitor\//,
+  /from\s+["']@capacitor-community\//,
   /from\s+["']@?\/?adapters\//,
   /from\s+["'](?:electron|better-sqlite3|sharp|tesseract\.js)["']/,
 ];

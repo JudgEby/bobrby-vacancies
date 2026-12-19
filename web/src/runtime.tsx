@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 
-import type { ListScreenParams } from "@/app/_data/app-data";
+import type { AppDataClient, ListScreenParams } from "@/app/_data/app-data";
 import { httpAppDataClient } from "@/app/_data/http-client";
 import { AppRuntimeProvider, type AppRuntime } from "@/app/_ui/runtime";
 
@@ -36,7 +36,25 @@ export function parseListParams(params: URLSearchParams): ListScreenParams {
  * `refresh()` that bumps a version so the mounted screen and the sidebar
  * re-read their models in place without a page reload.
  */
-export function ViteRuntimeProvider({ children }: { children: ReactNode }) {
+/**
+ * Wires the platform's "app came back to the front" notifications to the
+ * runtime's refresh. A plain browser has no such subscription and does nothing.
+ */
+export function connectResume(
+  subscribeResume: ((handler: () => void) => () => void) | undefined,
+  refresh: () => void,
+): () => void {
+  if (subscribeResume === undefined) return () => {};
+  return subscribeResume(() => refresh());
+}
+
+export function ViteRuntimeProvider({
+  children,
+  client = httpAppDataClient,
+}: {
+  children: ReactNode;
+  client?: AppDataClient;
+}) {
   const location = useLocation();
   const navigate = useNavigate();
   const [version, setVersion] = useState(0);
@@ -44,7 +62,7 @@ export function ViteRuntimeProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppRuntime>(
     () => ({
-      client: httpAppDataClient,
+      client,
       refresh,
       version,
       pathname: location.pathname,
@@ -55,7 +73,7 @@ export function ViteRuntimeProvider({ children }: { children: ReactNode }) {
       href: hashHref,
       clientNavigation: true,
     }),
-    [location.pathname, location.search, refresh, version, navigate],
+    [client, location.pathname, location.search, refresh, version, navigate],
   );
 
   return <AppRuntimeProvider value={value}>{children}</AppRuntimeProvider>;
