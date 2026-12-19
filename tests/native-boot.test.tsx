@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import type { AppDataClient } from "../app/_data/app-data";
 import { useRuntime } from "../app/_ui/runtime";
-import { chooseRuntime, type NativeRuntime } from "../web/src/client-choice";
+import type { BobrbyAppBridge, DesktopMethod } from "../lib/desktop-bridge";
+import { chooseRuntime, desktopRuntime, type NativeRuntime } from "../web/src/client-choice";
 import { ViteRuntimeProvider, connectResume } from "../web/src/runtime";
 
 function fakeClient(tag: string): AppDataClient {
@@ -32,6 +33,68 @@ describe("chooseRuntime", () => {
     expect(boots).toBe(1);
     expect(await chooseRuntime(false, boot, http)).toBe(http);
     expect(boots).toBe(1);
+  });
+
+  it("uses the desktop IPC bridge when not native and no Capacitor boot is involved", async () => {
+    const calls: { method: DesktopMethod; payload: unknown }[] = [];
+    const bridge: BobrbyAppBridge = {
+      async invoke(method, payload) {
+        calls.push({ method, payload });
+        return {
+          ok: true,
+          value: {
+            model: { total: 1, sync: {}, textScalePercent: 100, tags: [] },
+            now: "2026-12-19T12:00:00.000Z",
+          },
+        };
+      },
+    };
+    const http: NativeRuntime = {
+      client: fakeClient("http"),
+      subscribeResume: () => () => {},
+    };
+    let boots = 0;
+
+    const runtime = await chooseRuntime(
+      false,
+      async () => {
+        boots += 1;
+        return http;
+      },
+      http,
+      bridge,
+    );
+
+    expect(boots).toBe(0);
+    expect(runtime).not.toBe(http);
+    expect(runtime.subscribeResume(() => {})).toBeTypeOf("function");
+    const answer = await runtime.client.sidebar();
+    expect(answer.now).toBeInstanceOf(Date);
+    expect(calls).toEqual([{ method: "sidebar", payload: undefined }]);
+  });
+
+  it("prefers the native boot over a desktop bridge and stays on HTTP without either", async () => {
+    const native: NativeRuntime = {
+      client: fakeClient("native"),
+      subscribeResume: () => () => {},
+    };
+    const http: NativeRuntime = {
+      client: fakeClient("http"),
+      subscribeResume: () => () => {},
+    };
+    const bridge: BobrbyAppBridge = {
+      async invoke() {
+        throw new Error("desktop bridge must not be used on Capacitor");
+      },
+    };
+
+    expect(
+      await chooseRuntime(true, async () => native, http, bridge),
+    ).toBe(native);
+    expect(await chooseRuntime(false, async () => native, http)).toBe(http);
+
+    const direct = desktopRuntime(bridge);
+    expect(direct.client).toBeDefined();
   });
 
   it("passes a boot failure up instead of falling back to HTTP", async () => {

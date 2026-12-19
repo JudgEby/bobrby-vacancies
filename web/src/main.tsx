@@ -32,6 +32,7 @@ async function start(): Promise<void> {
       Capacitor.isNativePlatform(),
       () => import("./native").then((module) => module.bootNative()),
       httpRuntime,
+      typeof window !== "undefined" ? window.bobrbyApp : undefined,
     );
     createRoot(root as HTMLElement).render(
       <StrictMode>

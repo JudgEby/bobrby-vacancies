@@ -1,14 +1,16 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
+import type { BobrbyAppBridge, DesktopReply } from "../lib/desktop-bridge";
 import type { BobrbyUpdaterBridge, UpdateState } from "../lib/update-types";
 
 /**
- * The only bridge between the renderer and Electron's main process.
+ * The only bridges between the renderer and Electron's main process.
  *
- * The window stays sandboxed with context isolation on; the page sees just
- * these six methods under `window.bobrbyUpdater` and never `ipcRenderer`
- * itself. State arrives from the main process over one channel; the returned
- * function removes the listener.
+ * The window stays sandboxed with context isolation on; the page sees the six
+ * updater methods under `window.bobrbyUpdater` and the single `invoke` call
+ * under `window.bobrbyApp`, and never `ipcRenderer` itself. State arrives from
+ * the main process over one channel; the returned function removes the
+ * listener.
  */
 const api: BobrbyUpdaterBridge = {
   getState: () => ipcRenderer.invoke("updater:get-state") as Promise<UpdateState>,
@@ -28,4 +30,10 @@ const api: BobrbyUpdaterBridge = {
   },
 };
 
+const app: BobrbyAppBridge = {
+  invoke: (method, payload) =>
+    ipcRenderer.invoke("app:invoke", method, payload) as Promise<DesktopReply>,
+};
+
 contextBridge.exposeInMainWorld("bobrbyUpdater", api);
+contextBridge.exposeInMainWorld("bobrbyApp", app);
