@@ -216,7 +216,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 14 — Android milestone 4: Capacitor shell and platform adapters
 
-- [ ] **Goal:** a working Android app with its own SQLite database.
+- [x] **Goal:** a working Android app with its own SQLite database.
 - **Build:** Android project in the repo; `@capacitor-community/sqlite` adapter
   implementing the shared repository contracts (contract tests pass on both
   adapters); Capacitor HTTP for bobr.by; OCR with `tesseract.js` WASM and the
