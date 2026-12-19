@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ANDROID_SIGNING_VARS,
   checkNextVersion,
+  missingAndroidSigning,
   parseVersion,
   preflightErrors,
   releaseSteps,
@@ -88,6 +90,7 @@ describe("releaseSteps", () => {
   const root = "/repo";
   const exe = "/repo/build/desktop/release/Bobrby-Vacancies-Setup-0.2.0.exe";
   const zip = "/repo/build/desktop/release/Bobrby-Vacancies-0.2.0-win-x64.zip";
+  const apk = "/repo/build/desktop/release/Bobrby-Vacancies-0.2.0-android.apk";
 
   it("lists the ordered steps for a bumped version", () => {
     const steps = releaseSteps({ version: "0.2.0", kind: "bump", notesPath: notes, root });
@@ -98,6 +101,9 @@ describe("releaseSteps", () => {
       "rewind-main",
       "tag",
       "build",
+      "android-sync",
+      "android-release",
+      "collect-apk",
       "push-tag",
       "gh-release",
     ]);
@@ -126,6 +132,18 @@ describe("releaseSteps", () => {
       command: "npm",
       args: ["run", "desktop:build"],
     });
+    expect(steps.find((step) => step.name === "android-sync")).toMatchObject({
+      command: "npm",
+      args: ["run", "android:sync"],
+    });
+    expect(steps.find((step) => step.name === "android-release")).toMatchObject({
+      command: "npm",
+      args: ["run", "android:release"],
+    });
+    expect(steps.find((step) => step.name === "collect-apk")).toMatchObject({
+      command: "node",
+      args: ["scripts/android/collect-apk.mjs", "0.2.0"],
+    });
     expect(steps.find((step) => step.name === "push-tag")).toMatchObject({
       command: "git",
       args: ["push", "origin", "v0.2.0"],
@@ -142,6 +160,7 @@ describe("releaseSteps", () => {
         notes,
         exe,
         zip,
+        apk,
       ],
     });
   });
@@ -149,5 +168,29 @@ describe("releaseSteps", () => {
   it("omits the version commit when the version is unchanged", () => {
     const steps = releaseSteps({ version: "0.1.0", kind: "same", notesPath: notes, root });
     expect(steps.map((step) => step.name)).not.toContain("bump");
+    expect(steps.map((step) => step.name)).toContain("android-release");
+  });
+});
+
+describe("missingAndroidSigning", () => {
+  const complete = {
+    BOBRBY_ANDROID_KEYSTORE: "C:/keys/release.jks",
+    BOBRBY_ANDROID_KEYSTORE_PASSWORD: "pw",
+    BOBRBY_ANDROID_KEY_ALIAS: "alias",
+    BOBRBY_ANDROID_KEY_PASSWORD: "pw2",
+  };
+
+  it("names only the unset or blank signing variables", () => {
+    expect(ANDROID_SIGNING_VARS).toEqual([
+      "BOBRBY_ANDROID_KEYSTORE",
+      "BOBRBY_ANDROID_KEYSTORE_PASSWORD",
+      "BOBRBY_ANDROID_KEY_ALIAS",
+      "BOBRBY_ANDROID_KEY_PASSWORD",
+    ]);
+    expect(missingAndroidSigning(complete)).toEqual([]);
+    expect(
+      missingAndroidSigning({ ...complete, BOBRBY_ANDROID_KEYSTORE: "  ", BOBRBY_ANDROID_KEY_ALIAS: undefined }),
+    ).toEqual(["BOBRBY_ANDROID_KEYSTORE", "BOBRBY_ANDROID_KEY_ALIAS"]);
+    expect(missingAndroidSigning({})).toEqual(ANDROID_SIGNING_VARS);
   });
 });

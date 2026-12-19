@@ -3,6 +3,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { apkArtifactPath } from "./android/collect-apk.mjs";
+
 /**
  * Helpers and CLI for releasing a version.
  *
@@ -66,11 +68,31 @@ export function preflightErrors({
   return errors;
 }
 
+export const ANDROID_SIGNING_VARS = [
+  "BOBRBY_ANDROID_KEYSTORE",
+  "BOBRBY_ANDROID_KEYSTORE_PASSWORD",
+  "BOBRBY_ANDROID_KEY_ALIAS",
+  "BOBRBY_ANDROID_KEY_PASSWORD",
+];
+
+/**
+ * Signing variables that are unset or blank; values are never returned or printed.
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {string[]}
+ */
+export function missingAndroidSigning(env = process.env) {
+  return ANDROID_SIGNING_VARS.filter((name) => {
+    const value = env[name];
+    return typeof value !== "string" || value.trim() === "";
+  });
+}
+
 export function releaseSteps({ version, kind, notesPath, root }) {
   const releaseDir = join(root, "build", "desktop", "release");
   // Forward slashes work for `gh` on Windows and keep the step values stable.
   const installer = join(releaseDir, `Bobrby-Vacancies-Setup-${version}.exe`).replaceAll("\\", "/");
   const zip = join(releaseDir, `Bobrby-Vacancies-${version}-win-x64.zip`).replaceAll("\\", "/");
+  const apk = apkArtifactPath(root, version).replaceAll("\\", "/");
   const steps = [
     { name: "test", command: "npm", args: ["test"] },
     { name: "typecheck", command: "npm", args: ["run", "typecheck"] },
@@ -86,6 +108,13 @@ export function releaseSteps({ version, kind, notesPath, root }) {
     { name: "rewind-main", command: "git", args: ["branch", "-f", "main", "HEAD"] },
     { name: "tag", command: "git", args: ["tag", `v${version}`] },
     { name: "build", command: "npm", args: ["run", "desktop:build"] },
+    { name: "android-sync", command: "npm", args: ["run", "android:sync"] },
+    { name: "android-release", command: "npm", args: ["run", "android:release"] },
+    {
+      name: "collect-apk",
+      command: "node",
+      args: ["scripts/android/collect-apk.mjs", version],
+    },
     // `gh release create` refuses a tag that exists only locally.
     { name: "push-tag", command: "git", args: ["push", "origin", `v${version}`] },
     {
@@ -101,6 +130,7 @@ export function releaseSteps({ version, kind, notesPath, root }) {
         notesPath,
         installer,
         zip,
+        apk,
       ],
     },
   );
@@ -142,6 +172,14 @@ function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const notesPath = resolve(notesArg);
   if (!existsSync(notesPath)) fail(`notes file not found: ${notesPath}`);
+
+  const missingSigning = missingAndroidSigning(process.env);
+  if (missingSigning.length > 0) {
+    fail(
+      `Android release signing needs environment variables: ${ANDROID_SIGNING_VARS.join(", ")}; ` +
+        `missing: ${missingSigning.join(", ")}`,
+    );
+  }
 
   const pkgPath = join(root, "package.json");
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
@@ -231,6 +269,10 @@ function main() {
       if (missing.length > 0) {
         fail(`stopped at build; missing artifacts: ${missing.join(", ")}`);
       }
+    }
+    if (step.name === "collect-apk") {
+      const apk = apkArtifactPath(root, version);
+      if (!existsSync(apk)) fail(`stopped at collect-apk; missing artifact: ${apk}`);
     }
   }
 
