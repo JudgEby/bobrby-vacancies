@@ -48,13 +48,13 @@ recognition needs no network after this step.
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | `vitest run`: parser, database, crawl, repositories, OCR, screens |
 | `npm run sync` | the crawl in the terminal (see below) |
-| `npm run desktop:dev` | the Electron window against `npm run dev` |
-| `npm run desktop:build` | build the installer and the portable zip into `build/desktop/release` |
+| `npm run desktop:dev` | the Electron window against `npm run dev` (HTTP client, no preload) |
+| `npm run desktop:build` | build the static UI, crawl bundle, installer and portable zip into `build/desktop/release` |
 | `npm run web:assets` | copy the OCR worker, LSTM core and raw `eng.traineddata` into `web/public/` (git-ignored) |
 | `npm run android:sync` | build the static UI and run `cap sync android` |
 | `npm run android:debug` | Gradle `assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk` (debug key) |
 | `npm run android:release` | Gradle `assembleRelease` → `android/app/build/outputs/apk/release/app-release.apk` (signed from env) |
-| `npm run release -- <version> --notes <file>` | publish a release (owner's request only) |
+| `npm run release -- <version> --notes <file>` | publish a release: desktop build, signed APK, GitHub release (owner's request only) |
 
 ### Android APK
 
@@ -74,9 +74,20 @@ A release build reads `BOBRBY_ANDROID_KEYSTORE`,
 `setx`; a shell opened before `setx` can copy
 `[Environment]::GetEnvironmentVariable(name,'User')` into its process
 environment). Any missing variable stops a release task with a message naming
-it. The keystore stays outside the repository; its location, alias and passwords
+it; `npm run release` checks the four variables before making any git change.
+The keystore stays outside the repository; its location, alias and passwords
 are kept only in those environment variables, never in a committed file or the
 chat. Debug builds use the standard debug key.
+
+The Android app updates itself from the same GitHub release as Windows: its
+dialog checks `releases/latest`, downloads
+`Bobrby-Vacancies-<version>-android.apk` into the app cache, verifies its
+SHA-256 with the native `BobrbyUpdater` plugin and opens Android's package
+installer (handling the one-time «Установка неизвестных приложений»
+permission). `npm run release` runs the desktop build, `android:sync`,
+`android:release` and `scripts/android/collect-apk.mjs`, then attaches the APK
+as the third release asset. The phone acceptance checklist is in `android.md`
+(§Phone acceptance checklist (Phase 15)).
 
 ## Daily use (behaviour the UI implements)
 
@@ -160,8 +171,14 @@ chosen tags, or cards without any tag. Deleting a tag is an undoable chip.
 
 The same app is shipped as a Windows program for people who will never open a
 terminal: an installer and a portable zip, both built from this repository. The
-window shows the local server; the data lives in `%APPDATA%\BobrbyVacancies`
-(or in `data\` beside the exe for the portable build).
+packaged window loads the static UI build through its own `app://` scheme, and
+the Electron main process opens the SQLite database and answers the screens over
+one IPC bridge (no local server or port); the data lives in
+`%APPDATA%\BobrbyVacancies` (or in `data\` beside the exe for the portable
+build). A packaged main process resolves `better-sqlite3` from the crawl's
+`resources/sync/deps` tree through the shim in
+`electron/packaged-better-sqlite3.ts`. `npm run desktop:dev` still opens the
+Next dev server with the HTTP client.
 
 Requirements for the packaged app: Windows 10 or 11, 64-bit; no administrator
 rights, no Node.js.

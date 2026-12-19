@@ -1,12 +1,13 @@
 # bobrby-vacancies — Agent Guide
 
 A local, single-user bobr.by vacancy tracker: a crawl fills a SQLite file, OCR
-reads contact images; Next.js serves the desktop UI and the same screens run in
-a Capacitor Android shell (`android/`). Nothing leaves the machine.
+reads contact images; the shared screens run in an Electron window (static UI +
+IPC) and a Capacitor Android shell (`android/`). Nothing leaves the machine.
 
-Status: **Phase 14 done** (Android M4): the APK runs the whole tracker on its own
-SQLite. Design: `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code:
-`docs/architecture/`; order: `docs/ROADMAP.md`.
+Status: **Phase 15 code done** (Android M5): desktop IPC, APK releases, Android
+updater; acceptance awaits owner's release. Design:
+`DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code: `docs/architecture/`; order:
+`docs/ROADMAP.md`.
 
 ## Workflow
 
@@ -34,11 +35,11 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run build` | production build (also type-checks) |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | `vitest run`: units, crawl, screens |
-| `npm run sync [-- --no-ocr]` | crawl and read contacts (`--no-ocr` skips recognition); exit 0 `ok`, 1 `partial`/`failed`, 2 locked |
-| `npm run desktop:dev` | Electron window against `npm run dev` (server must be running) |
-| `npm run desktop:build` | the Windows installer and the portable zip |
+| `npm run sync [-- --no-ocr]` | crawl and read contacts (`--no-ocr` skips OCR); exit 0 ok, 1 partial/failed, 2 locked |
+| `npm run desktop:dev` | Electron window against `npm run dev` (needs `npm run dev`) |
+| `npm run desktop:build` | Windows installer + portable zip |
 | `npm run web:dev` / `web:preview` / `web:build` | static UI :5173/:4173 (`/api` -> :3000); build `build/web` |
-| `npm run android:sync` / `android:debug` / `android:release` | Android: build assets, Cap sync, Gradle APK (release reads `BOBRBY_ANDROID_*`) |
+| `npm run android:sync` / `android:debug` / `android:release` | Android: assets, Cap sync, Gradle APK (release reads `BOBRBY_ANDROID_*`) |
 
 Tests use their own temp SQLite files, never `data/app.db`.
 
@@ -50,11 +51,11 @@ Tests use their own temp SQLite files, never `data/app.db`.
 | `web/` | static Vite SPA; `vite.config.mts` -> `build/web`; native boot `native.ts` |
 | `core/` | shared platform-neutral code: `domain/`, `ports/`, `use-cases/` |
 | `adapters/desktop/` | desktop ports: `repositories.ts`, `hash.ts`, `http.ts`, `ocr-engine.ts` |
-| `adapters/capacitor/` | Android ports: SQLite driver/repositories/migrations, HTTP, hash, WASM OCR, storage, in-process client, boot/lifecycle |
-| `lib/` | facades over core, SQLite/bridge (`schema`, `migrations`, `db`, `repository`, `sync-runs`, `repositories`), helpers (`search`, `selection`, `scroll-anchor`, `settings`, `sync-*`, `update-*`, `action-*`, `tab-*`) |
-| `scripts/` | `sync.ts`, `release.mjs`, `web-assets.mjs`, `desktop/` and `android/` launchers |
-| `android/` | Capacitor project: Gradle build/signing, `BobrbyStoragePlugin`; config in `capacitor.config.ts` |
-| `electron/` | desktop shell: `main.ts`, `server.ts`, `window-state.ts`, `data-dir.ts`, `preload.ts`, `updater.ts`, `update-*.ts`; packaging: `electron-builder*.yml` |
+| `adapters/capacitor/` | Android ports: SQLite, HTTP, hash, WASM OCR, storage, updater, boot/lifecycle; shared client in `adapters/shared/` |
+| `lib/` | facades over core, SQLite/bridge (`schema`, `migrations`, `db`, `repository`, `sync-runs`, `repositories`), helpers (`search`, `settings`, `sync-*`, `update-*`, `desktop-bridge`) |
+| `scripts/` | `sync.ts`, `release.mjs`, `web-assets.mjs`, `desktop/` and `android/` launchers/`collect-apk.mjs` |
+| `android/` | Capacitor project: Gradle build/signing, `BobrbyStoragePlugin`, `BobrbyUpdaterPlugin`; config in `capacitor.config.ts` |
+| `electron/` | desktop shell: `main.ts`, `app-*.ts`, `ipc-backend.ts`, `packaged-better-sqlite3.ts`, `preload.ts`, `updater.ts`, `update-*.ts`; `electron-builder*.yml` |
 | `instrumentation.ts` | opens the database on server boot |
 | `tests/` | `vitest` tests, `helpers/`, frozen pages in `fixtures/` |
 | `README.md` | Russian user landing (screenshots in `docs/images/`) |
@@ -72,13 +73,13 @@ Rules say WHAT and WHEN; skills say HOW.
 | Step in this project | Skill | Limits here |
 |---|---|---|
 | a feature or a behaviour change is described | `brainstorming` | agreed design only; no code before approval |
-| a bug or an unexpected result appears | `systematic-debugging` | find the cause first; no fix before the cause is confirmed |
+| a bug or an unexpected result appears | `systematic-debugging` | find the cause first; no fix before it is confirmed |
 | a multi-step task is agreed | `writing-plans`, then `executing-plans` | plan in `docs/superpowers/plans/`, git-ignored |
 | code is written or fixed | `test-driven-development` | failing test first |
 | before saying "done" | `verification-before-completion` | run the Read Map row's commands |
 | review before finishing | `requesting-code-review` | findings only; no PRs — changes land on `develop` |
 
-Specs and plans in `docs/superpowers/` are git-ignored working files.
+Specs/plans in `docs/superpowers/` are git-ignored.
 
 ## Gotchas
 
@@ -98,13 +99,13 @@ Specs and plans in `docs/superpowers/` are git-ignored working files.
 | change the crawl, retries, archiving or the run lock | `sync-pipeline.md` | `core/use-cases/sync.ts`, `lib/sync.ts`, `lib/sync-runs.ts`, `lib/repository.ts`, `scripts/sync.ts` | `npm test` (sync and archival tests) |
 | change the sync button, the progress bar or the auto-refresh rule | `sync-pipeline.md` (§Automatic refresh) | `core/domain/sync.ts`, `core/use-cases/sync-status.ts`, `lib/sync-*.ts`, `app/api/sync/` | `npm test` (the sync tests), `npm run build` |
 | change OCR or contact validation | `sync-pipeline.md` §Contact recognition | `core/use-cases/ocr-pass.ts`, `adapters/desktop/ocr-engine.ts`, `core/domain/ocr-validate.ts`, `tests/fixtures/ocr-samples/` | `npm test` (the OCR tests) |
-| change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/migrations.ts`, `lib/db.ts` | `npm test` (db, migrations, repository), `npm run build`, fresh and old databases |
-| change the in-app updater or the update button | `desktop.md` §Updating, `ui-and-api.md` | `electron/updater.ts`, `lib/update-*.ts`, `app/_components/update-*.tsx` | `npm test`, `npm run build`, `npm run desktop:build` |
+| change a database field, table or index | `data-model.md` | `lib/schema.ts`, `lib/migrations.ts`, `lib/db.ts` | `npm test` (db, migrations, repository), `npm run build`, old DB check |
+| change the in-app updater or the update button | `desktop.md` §Updating, `android.md` §In-app updater | `electron/updater.ts`, `adapters/capacitor/updater*.ts`, `BobrbyUpdaterPlugin.java`, `lib/update-*.ts`, `app/_components/update-*.tsx` | `npm test`, `npm run build`, `desktop:build`, phone check |
 | change a tab or a query behind it | `data-model.md` (tabs), `ui-and-api.md` | `lib/repository.ts` | `npm test` (vacancy-tabs tests) |
 | change a tab, the search, a card or the endless scroll | `ui-and-api.md` (List) | `core/use-cases/list-page.ts`, `core/use-cases/list-window.ts`, `app/_components/`, `lib/search.ts`, `app/api/list/route.ts` | `npm test` (list-* tests), `npm run build`, browser check |
 | change the frame, sidebar, settings or about page | `ui-and-api.md` (Frame and sidebar; About) | `core/use-cases/sidebar.ts`, `core/use-cases/sync-status.ts`, `app/layout.tsx`, `app/_components/sidebar.tsx`, `app/globals.css` | `npm test` (sidebar*, layout, about), `npm run build`, browser check |
 | change the detail page or its contact images | `ui-and-api.md` (Detail), `data-model.md` (`contact_images`) | `core/use-cases/detail-page.ts`, `app/vacancy/[id]/page.tsx`, `app/_components/vacancy-detail.tsx` | `npm test` (detail-page, contact-images), `npm run build`, detail route check |
-| change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `core/use-cases/state-commands.ts`, `core/use-cases/tag-commands.ts`, `core/use-cases/undo.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-note.tsx`, `app/_components/vacancy-actions.tsx`, `app/_components/undo-panel.tsx` | `npm test` (state, note, undo), `npm run build` |
+| change a mark, the note, hiding, restoring or undo | `ui-and-api.md`, `data-model.md` (hiding) | `core/use-cases/state-commands.ts`, `tag-commands.ts`, `undo.ts`, `app/api/undo/route.ts`, `app/_components/vacancy-note.tsx`, `vacancy-actions.tsx`, `undo-panel.tsx` | `npm test` (state, note, undo), `npm run build` |
 | static UI, client data layer or phone layout | `ui-and-api.md` (Static web UI) | `web/`, `vite.config.mts`, `app/_data/`, `app/_ui/`, `app/globals.css` | `npm test`, `npm run web:build`, browser check |
 | change the bulk selection, its bar or a batch mark | `ui-and-api.md` (Bulk selection), `data-model.md` (a batch is one chip) | `lib/selection.ts`, `lib/bulk-mark.ts`, `app/_components/bulk-bar.tsx`, `app/_components/vacancy-feed.tsx` | `npm test` (selection, bulk), `npm run build`, browser check |
 | add or change a request between page and database | `ui-and-api.md` (Routes) | `app/api/state/route.ts`, `lib/repositories.ts`, `core/use-cases/` | `npm test` (state-route), `npm run typecheck` |
@@ -112,8 +113,8 @@ Specs and plans in `docs/superpowers/` are git-ignored working files.
 | start the next phase of the build | `ROADMAP.md` (first unchecked phase), then the topic file that phase names | — | the phase's own «Done when» checks |
 | change the shared core, a port or a use case | `overview.md` §Shared core, `sync-pipeline.md` | `core/domain/`, `core/ports/`, `core/use-cases/` | `npm test` (core tests) |
 | change desktop ports or adapters | `data-model.md` (Repository ports), `sync-pipeline.md` | `adapters/desktop/` | `npm test` (desktop-repositories), `npm run typecheck` |
-| change the desktop shell, packaging or data location | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml`, `next.config.ts` | `npm test` (the electron tests), `npm run desktop:build`, smoke checklist |
-| change the Android shell, adapters, OCR assets or signing | `android.md` | `adapters/capacitor/`, `android/`, `scripts/web-assets.mjs`, `web/src/native.ts` | `npm test` (capacitor-* tests), `npm run android:sync`, `npm run android:debug`, phone checklist |
+| change the desktop shell, packaging or data location | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml` | `npm test` (electron tests), `npm run desktop:build`, portable smoke |
+| change the Android shell, adapters, OCR assets, updates or signing | `android.md` | `adapters/capacitor/`, `android/`, `scripts/web-assets.mjs`, `scripts/android/`, `web/src/native.ts` | `npm test` (capacitor-* tests), `npm run android:sync`, `npm run android:debug`, phone checklist |
 | Anything not listed above | `overview.md` | — | — |
 
 Start with the mapped files, not all of `docs/architecture/`.

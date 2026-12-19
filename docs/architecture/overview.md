@@ -5,16 +5,19 @@ Covers: repository root, `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`, `examples/`,
 adapters in `adapters/capacitor/` are described in `android.md`).
 Read when: starting any task, checking what the project is meant to do, or deciding whether a behaviour is agreed or invented.
 
-Status: **Phase 14 done** (Android milestone 4) — the parser, the database layer,
-the crawl (`lib/sync.ts` over `core/use-cases/sync.ts`), the contact recognition
-(`lib/ocr.ts` over `core/use-cases/ocr-pass.ts`), the list and detail screens
-and the sync routes with their progress bar are implemented and covered by
-`npm test`; the screen commands and read models run as core use cases over
-the async repositories; the same screens load from static Vite files (`web/`)
-through the typed client data layer in `app/_data/` and also run as a standalone
-Android app inside a Capacitor shell (`adapters/capacitor/`, `android/`), with
-its own SQLite database, in-process crawl and offline OCR (`android.md`). The
-phone layout is part of the shared CSS.
+Status: **Phase 15 code done** (Android milestone 5) — the parser, the database
+layer, the crawl (`lib/sync.ts` over `core/use-cases/sync.ts`), the contact
+recognition (`lib/ocr.ts` over `core/use-cases/ocr-pass.ts`), the list and
+detail screens and the sync routes with their progress bar are implemented and
+covered by `npm test`; the screen commands and read models run as core use cases
+over the async repositories; the same screens load from static Vite files
+(`web/`) through the typed client data layer in `app/_data/`, run in the
+packaged Electron app through its `app://` scheme and one IPC bridge
+(`desktop.md`), and run as a standalone Android app inside a Capacitor shell
+(`adapters/capacitor/`, `android/`) with its own SQLite database, in-process
+crawl, offline OCR and in-app updater (`android.md`). The phone layout is part
+of the shared CSS. The phone and PC acceptance checks for Phase 15 await the
+owner's release; stabilisation and the owner guide are Phase 16.
 
 ## 1. Purpose
 
@@ -147,9 +150,16 @@ migrations and the desktop database path are unchanged.
 `adapters/capacitor/` implements the same ports on the phone: the SQLite plugin
 driver, the repository adapter (same contract suite, row parity tested against
 the desktop adapter), `CapacitorHttp`, WebCrypto SHA-256, the WASM OCR engine,
-the storage port, an in-process `AppDataClient` and the boot/reconciliation
-sequence (`android.md`). `core/use-cases/reconcile.ts` and the `interrupted: `
-rule in `core/domain/sync.ts` are shared: a run closed by startup reconciliation
-is `failed` and does not buy the 15-minute auto-sync pause; `core/ports/storage.ts`
+the storage port, an in-process `AppDataClient`, the native updater bridge and
+the boot/reconciliation sequence (`android.md`). The in-process client itself
+lives in `adapters/shared/app-client.ts` and is shared with the Electron main
+process (`electron/app-backend.ts` serves it over IPC); `adapters/capacitor/boot.ts`
+creates that client with its in-process crawl controller, while the desktop
+side still launches a detached crawl child. The renderer's desktop IPC client is
+`app/_data/desktop-client.ts` with the contract in `lib/desktop-bridge.ts`, and
+the Electron shell loads the static UI through `electron/app-protocol.ts`.
+`core/use-cases/reconcile.ts` and the `interrupted: ` rule in
+`core/domain/sync.ts` are shared: a run closed by startup reconciliation is
+`failed` and does not buy the 15-minute auto-sync pause; `core/ports/storage.ts`
 and `core/domain/migrations.ts` hold the file-migration port and the shared
 migration errors.

@@ -1,13 +1,14 @@
 # Desktop application
 
-Covers: `electron/` (`main.ts`, `server.ts`, `splash.ts`, `port.ts`,
-`data-dir.ts`, `quit.ts`, `updater.ts`, `update-download.ts`, `update-stage.ts`,
-`update-helper.ts`, `preload.ts`), `scripts/desktop/` (the build, dev, prune and OCR
-smoke scripts), `scripts/release.mjs`,
-`electron-builder.yml`, `electron-builder.portable.yml`, the `output:
-"standalone"` and `NEXT_PUBLIC_APP_VERSION` entries in `next.config.ts`, the
-first-run branch in `app/page.tsx`, the version line and update control in
-`app/_components/sidebar.tsx`, and `lib/update-*.ts`.
+Covers: `electron/` (`main.ts`, `app-protocol.ts`, `app-backend.ts`,
+`ipc-backend.ts`, `packaged-better-sqlite3.ts`, `data-dir.ts`, `diagnostics.ts`,
+`url.ts`, `window-state.ts`, `updater.ts`, `update-download.ts`,
+`update-stage.ts`, `update-helper.ts`, `preload.ts`), `scripts/desktop/`
+(the build, dev, prune and OCR smoke scripts), `scripts/release.mjs`,
+`scripts/android/collect-apk.mjs`, `electron-builder.yml`,
+`electron-builder.portable.yml`, the `NEXT_PUBLIC_APP_VERSION` entry in
+`next.config.ts`, the first-run branch in `app/page.tsx`, the version line and
+update control in `app/_components/sidebar.tsx`, and `lib/update-*.ts`.
 Read when: changing the window, the startup sequence, where user data lives,
 the installer, the portable build, the release command, the in-app updater,
 or the crawl's packaging.
@@ -16,8 +17,11 @@ Design: `docs/superpowers/specs/2026-12-11-electron-desktop-design.md`
 
 ## What it is
 
-The same Next.js application, wrapped in an Electron window and shipped as a
-Windows program. The user installs it or unpacks a zip and runs
+The shared React screens, the shared core and the shared database layer,
+packaged in an Electron window and shipped as a Windows program. The window
+loads the static UI build through the app's own `app://` scheme, and the main
+process serves the screens over one IPC bridge using the same use cases and
+SQLite database as before. The user installs it or unpacks a zip and runs
 `Bobrby Vacancies.exe`; there is no terminal, no Node.js and no GitHub account
 on that machine. Every copy is independent: its own crawl, its own OCR, its own
 SQLite file.
@@ -30,35 +34,37 @@ and test the result.
 
 ```
 Bobrby Vacancies.exe (Electron main)
-├─ window: BrowserWindow → splash data URL, then http://127.0.0.1:<free port>
-├─ Next standalone server (`resources/next/server.js`)
-│    started as Electron running in its Node role (ELECTRON_RUN_AS_NODE)
+├─ opens the SQLite database and answers window.bobrbyApp over one IPC channel
+├─ window: BrowserWindow → app://bobrby/index.html (static build from resources/web)
 └─ crawl child (`resources/sync/sync.cjs`), only while a crawl runs
 ```
 
 - One instance: `app.requestSingleInstanceLock()`; a second launch focuses the
   first window.
-- The window is created before the server starts and loads the built-in splash
-  page (`splashHtml()` in `electron/splash.ts`) as a self-contained `data:`
-  URL, so it appears at once. When `waitForServer` resolves, the same window
-  loads the app URL. A retry after a failed start reloads the splash into the
-  existing window instead of opening a second one; development
-  (`BOBRBY_DEV_URL`) loads the dev server directly, with no splash.
-- The port comes from `pickFreePort()` (bind to port 0, close the probe). The
-  server is started with `HOSTNAME=127.0.0.1`, so nothing is exposed to the
-  network.
-- Readiness is the HTTP answer, not a fixed sleep (`waitForServer`).
-- Closing the window quits: `before-quit` asks `/api/sync/status` whether a
-  crawl holds the lock and, if so, shows a confirmation. On confirm it calls
-  `/api/sync/cancel`, which stops the crawl child and closes its `sync_runs`
-  row, so the next launch is free to start again; then the server stops. On
-  «Отмена» the window comes back, even if the user had already closed it. A
-  dead server never blocks the quit — every failure of that check means
-  "nothing is running".
+- The packaged main process resolves the data folder, opens that database
+  (the same migrations and desktop repositories as the Next server used to),
+  creates `createDesktopBackend()` (`electron/app-backend.ts`) and registers
+  one `app:invoke` handler plus the updater handlers. The renderer's
+  `createDesktopAppDataClient()` (`app/_data/desktop-client.ts`) talks to it
+  through `window.bobrbyApp`; only the app window's sender is accepted.
+- The static UI is served through `registerSchemesAsPrivileged` + `protocol.handle`
+  (`electron/app-protocol.ts`): `app://bobrby/...` maps onto
+  `resources/web/index.html` and its assets, refusing traversal and every
+  foreign scheme or host. Relative Vite assets and hash routes work as on the
+  web; there is no local HTTP server, no port and no Next standalone process.
+- Development (`npm run desktop:dev`) keeps the old shape: `BOBRBY_DEV_URL`
+  loads the Next dev server on http://localhost:3000 with no preload, so the UI
+  uses its HTTP client and a browser/driver can still open the same screens.
+- Closing the window quits: `before-quit` asks the backend whether a crawl holds
+  the sync lock and, if so, shows a confirmation. On confirm it calls
+  `backend.cancelCrawl()` (`cancelSync` stops the crawl child and closes its
+  `sync_runs` row), then closes the database handle and quits; on «Отмена» the
+  window comes back, even if the user had already closed it.
 - No tray icon and no work that outlives the window, except the detached update
   helper (see `## Updating`). In the packaged app the window loads
-  `preload.cjs` beside `main.cjs`, which exposes only the six updater methods
-  as `window.bobrbyUpdater`; development has no preload.
+  `preload.cjs` beside `main.cjs`, which exposes `window.bobrbyUpdater` (the six
+  updater methods) and `window.bobrbyApp` (the single `invoke` call);
+  development has no preload.
 - Window place and size: the `close` event saves `getNormalBounds()` and
   `isMaximized()` to `window.json` beside the database (`data\window.json` for
   a portable copy, `%APPDATA%\BobrbyVacancies\window.json` for the installer;
@@ -72,6 +78,9 @@ Bobrby Vacancies.exe (Electron main)
   file — the window opens centred at the default 1180×820 on the primary
   monitor. Read and write errors are swallowed, so a read-only folder never
   blocks closing.
+- A start failure (for example a broken migration) shows «Не удалось запустить
+  программу» with the short error line and «Повторить»/«Закрыть»; retrying
+  closes any half-open database handle and starts again.
 
 ## Where the data lives
 
@@ -82,11 +91,14 @@ Bobrby Vacancies.exe (Electron main)
 | development / `npm run sync` | `data/app.db` under the repository |
 
 `resolveDataDir()` in `lib/db.ts` reads `BOBRBY_DATA_DIR`, which the Electron
-main process sets from `resolveAppDataDir()` in `electron/data-dir.ts`. A
-`portable.marker` file next to the exe switches the folder to `data\` beside
-it; only the portable build carries that file (`extraFiles` in
-`electron-builder.portable.yml`). `BOBRBY_DB_PATH` still wins over both and is
-how the tests point at their own files.
+main process sets from `resolveAppDataDir()` in `electron/data-dir.ts` before
+opening the database itself. A `portable.marker` file next to the exe switches
+the folder to `data\` beside it; only the portable build carries that file
+(`extraFiles` in `electron-builder.portable.yml`). `BOBRBY_DB_PATH` still wins
+over both and is how the tests point at their own files. The main process
+creates the backend with `createDesktopBackend()` (`electron/app-backend.ts`),
+the same shared in-process client the Android app uses, so the screens cross
+one IPC channel instead of HTTP.
 
 The installer is per-user (`nsis.perMachine: false`, one-click), so it needs no
 administrator rights, and `deleteAppDataOnUninstall: false` keeps the database
@@ -101,26 +113,26 @@ the same folder (`better-sqlite3`, `cheerio`, `sharp`, `tesseract.js`,
 `resources/sync`, and `BOBRBY_SYNC_ENTRY` tells `buildSyncSpawn()` to run it
 with `ELECTRON_RUN_AS_NODE=1`.
 
-The dependency folders are named `deps`, not `node_modules`: the packager's app
+The dependency folder is named `deps`, not `node_modules`: the packager's app
 filter (`!node_modules/**`) also strips `extraResources`, so a tree under that
-name disappears from the package. Node finds both trees through `NODE_PATH`,
-which the Electron main process puts into the server environment
-(`next/deps` for the server itself, `sync/deps` for the crawl); the crawl child
-inherits it.
+name disappears from the package. Node finds it through `NODE_PATH`. The crawl
+child gets `sync/deps` from `buildSyncSpawn()`, which prepends the `deps` folder
+beside the bundle (`resources/sync/deps`) to the inherited `NODE_PATH`.
 
-The crawl needs its own tree to come first: `buildSyncSpawn()` prepends the
-`deps` folder beside the bundle (`resources/sync/deps`) to the inherited
-`NODE_PATH`. Next's traced sharp holds only `sharp-win32-x64-*.node` without
-the libvips libraries beside it, so with `next/deps` first the child died on
-its first `require("sharp")` with `ERR_DLOPEN_FAILED` before it could write
-its run row, and the panel only said «Сбор не запустился: процесс завершился,
-не сообщив о себе». The inherited entries follow the crawl's own folder, with
-duplicates dropped.
+The app package itself has no `node_modules`; the main process needs SQLite for
+its repositories and reuses the same `sync/deps` tree. `build.mjs` bundles
+`electron/main.ts` with esbuild's `alias` pointing `better-sqlite3` at
+`electron/packaged-better-sqlite3.ts`: that shim puts `resources/sync/deps` on
+`NODE_PATH`, calls `Module._initPaths()` (Node reads `NODE_PATH` only at
+startup) and requires `better-sqlite3` from there, so its sibling dependencies
+such as `bindings` resolve too. Development resolves `better-sqlite3` from the
+repository's `node_modules` because `scripts/desktop/dev.mjs` marks it
+external.
 
-The separate tree is deliberate: the Next server trace never has to know about
-Tesseract workers, the language model or sharp's per-platform binaries, and the
-crawl keeps its own `require.resolve` layout for `@tesseract.js-data/eng`
-(`lib/ocr.ts`). The price is one extra `npm install` per release build.
+The separate tree is deliberate: it keeps the main process and the crawl off a
+second install and keeps the crawl's own `require.resolve` layout for
+`@tesseract.js-data/eng` (`lib/ocr.ts`). The price is one `npm install` per
+release build.
 
 The crawl bundle is CommonJS. `lib/ocr.ts` calls
 `createRequire(import.meta.url)`, which does not exist in CommonJS output, so
@@ -132,12 +144,10 @@ before writing a run row and the panel only says «процесс заверши
 ## The empty database guarantee
 
 The installer must ship an empty database, and the owner's real one must never
-be inside a package. Next traces `data/` as a runtime file of this project, so
-`.next/standalone` used to contain `data/app.db` — and the first installer
-carried it. Two guards now prevent that: `outputFileTracingExcludes` in
-`next.config.ts` keeps `data/` out of the trace, and `build.mjs` deletes the
-staged `data/` folder and fails the build if any `.db`, `.db-wal` or `.db-shm`
-file is still under the staged tree. The packaged app creates its own empty
+be inside a package. `build.mjs` fails if any `.db`, `.db-wal` or `.db-shm`
+file is found under the staged static web folder, and `checkUnpacked` checks the
+packaged `resources/web` again. There is no Next standalone trace any more, so
+the old `data/` leak path is gone too. The packaged app creates its own empty
 database in the user's data folder on first launch.
 
 ## Building
@@ -145,47 +155,50 @@ database in the user's data folder on first launch.
 | Command | What it does |
 |---|---|
 | `npm run desktop:dev` | bundles the main process and opens it against `npm run dev` on <http://localhost:3000> |
-| `npm run desktop:build` | Next standalone + crawl bundle + the NSIS installer and the portable zip into `build/desktop/release` |
+| `npm run desktop:build` | static web build + crawl bundle + the NSIS installer and the portable zip into `build/desktop/release` |
 
 `build/` is git-ignored. `asar` is off: native modules, the Tesseract worker
 and the language data stay ordinary files, which removes a class of
 "works in dev, breaks when packaged" bugs.
 
-Before packing, `pruneDeps` in `scripts/desktop/prune.mjs` trims the staged
-dependency trees (`next/deps`, `next/.next/node_modules` and `sync/deps`): it
-removes the unused `@tesseract.js-data/eng/4.0.0` model, the wasm fallback
-`@img/sharp-wasm32`, `better-sqlite3`'s `deps/`, `src/`, `binding.gyp` (and the
-same for Next's traced hashed `better-sqlite3-<hash>` copy) plus every prebuild
-except `${platform}-${arch}.node`, and in `tesseract.js-core` every file except
-the three non-LSTM cores (`.js` and `.wasm` each), its `index.js` entry point
-and package metadata. Those three are the ones tesseract.js 7.0.0's node
-worker loads: it passes a boolean where `getCore` compares numeric OEM
-constants, so the comparison never matches and the LSTM cores are never asked
-for (see the comment in `prune.mjs` before upgrading either package).
-`missingRequired` fails the build before packing if a needed file is gone —
-including the `.node` binary and the `libvips` library under the crawl's
+`build.mjs` runs `npm run web:build`, copies `build/web` to `build/desktop/web`
+and refuses a missing `index.html` or database files; both electron-builder
+configs put that folder into the package as `resources/web`. It installs the
+crawl's dependency tree (`better-sqlite3`, `cheerio`, `sharp`, `tesseract.js`,
+`@tesseract.js-data/eng` and their closure), renames `node_modules` to `deps`
+and trims it with `pruneDeps` (`scripts/desktop/prune.mjs`): the unused
+`@tesseract.js-data/eng/4.0.0` model, the wasm fallback `@img/sharp-wasm32`,
+`better-sqlite3`'s `deps/`, `src/`, `binding.gyp`, every prebuild except
+`${platform}-${arch}.node`, and in `tesseract.js-core` every file except the
+three non-LSTM cores (`.js` and `.wasm` each), its `index.js` entry point and
+package metadata. Those three are the ones tesseract.js 7.0.0's node worker
+loads: it passes a boolean where `getCore` compares numeric OEM constants, so
+the comparison never matches and the LSTM cores are never asked for (see the
+comment in `prune.mjs` before upgrading either package). `missingRequired`
+fails the build before packing if a needed file is gone — including the `.node`
+binary and the `libvips` library under the crawl's
 `@img/sharp-<platform>-<arch>/lib` — and both electron-builder configs set
 `electronLanguages: [ru, en]`, which keeps only `ru.pak`, `en-US.pak` and
 `en-GB.pak`.
 
-After packaging, `build.mjs` checks `release/win-unpacked` (locales, the pruned
-files are absent, the traced SQLite copy keeps only the target prebuild) and
+The main process bundle uses the `better-sqlite3` shim alias, and the preload
+bundle stays plain; both are built by esbuild with `external: ["electron"]`.
+After packaging, `build.mjs` checks `release/win-unpacked` (locales, `main.cjs`,
+`preload.cjs`, `resources/web/index.html`, `resources/sync/sync.cjs`, no
+`resources/next`, the pruned files are absent, no database files in web) and
 runs the OCR smoke test: `scripts/desktop/smoke-ocr.ts` bundled as
 `smoke-ocr.cjs` into a temporary folder outside the repository (so its imports
 cannot fall back to the project's `node_modules`), executed by
 `Bobrby Vacancies.exe` with `ELECTRON_RUN_AS_NODE=1` and `NODE_PATH` pointing at
-the packaged `sync/deps` first, then `next/deps`, as the crawl gets it; the
-folder is removed afterwards. It opens an in-memory SQLite database, parses
-HTML with cheerio and recognises `tests/fixtures/ocr-samples/phone-01.png` as
-`+375296319585`.
+the packaged `sync/deps`, as the crawl gets it; the folder is removed afterwards.
+It opens an in-memory SQLite database, parses HTML with cheerio and recognises
+`tests/fixtures/ocr-samples/phone-01.png` as `+375296319585`.
 
 The icon is rendered from `app/icon.svg` with sharp at build time. The version
 comes from `package.json` and reaches the UI through
-`NEXT_PUBLIC_APP_VERSION` (see `lib/version.ts`). `build.mjs` also bundles
-`electron/preload.ts` into `build/desktop/preload.cjs`; both electron-builder
-configs list it in `files`, and `checkUnpacked` fails if either `main.cjs` or
-`preload.cjs` is missing from `resources/app/build/desktop/`. `desktop:dev`
-bundles the preload too, but development creates the window without it.
+`NEXT_PUBLIC_APP_VERSION` (see `lib/version.ts`). Neither electron-builder
+config lists `next` resources any more. `desktop:dev` bundles the preload too,
+but development creates the window without it.
 
 ## Unsigned builds
 
@@ -211,14 +224,21 @@ and pushing `main` never drops a release), `main` is not checked out in another
 worktree, and any existing tag for this version points at `HEAD` (a retry after
 a failed build resumes instead of failing on the tag); `parseVersion`,
 `checkNextVersion`, `preflightErrors`, `releaseSteps` and `run` are covered by
-`tests/release.test.ts`. It then runs `npm test` and `npm run typecheck`, and
-for a new version writes it into `package.json` (and `package-lock.json` when
-present) and commits `chore: release <version>` on `develop`. Next it moves
-`main` to that commit, tags `v<version>`, runs `npm run desktop:build` on this
-PC, checks both artifacts exist, pushes the tag `v<version>`, and creates a
-GitHub Release `Bobrby Vacancies <version>` with the release notes and the
-installer and portable zip from `build/desktop/release`. Only after the release
-is created does it push `develop` and `main` to `origin`. Any failure before
+`tests/release.test.ts`. Before any git change it checks the four
+`BOBRBY_ANDROID_*` signing variables are present (`missingAndroidSigning`
+names only the missing ones; values are never printed). It then runs `npm test`
+and `npm run typecheck`, and for a new version writes it into `package.json`
+(and `package-lock.json` when present) and commits `chore: release <version>` on
+`develop`. Next it moves `main` to that commit, tags `v<version>`, runs
+`npm run desktop:build` on this PC, checks the installer and zip exist, runs
+`npm run android:sync` and `npm run android:release`, and runs
+`scripts/android/collect-apk.mjs` to copy the signed
+`android/app/build/outputs/apk/release/app-release.apk` to
+`build/desktop/release/Bobrby-Vacancies-<version>-android.apk`. It then checks
+that artifact exists, pushes the tag `v<version>`, and creates a GitHub Release
+`Bobrby Vacancies <version>` with the release notes and the installer, portable
+zip and Android APK from `build/desktop/release`. Only after the release is
+created does it push `develop` and `main` to `origin`. Any failure before
 publishing prints the step it stopped at and leaves the remote untouched (any
 local version commit, `main` move and tag stay local); a failed push after
 publishing prints the manual `git push origin develop main v<version>`
@@ -252,10 +272,11 @@ neither button is rendered.
   `pickUpdate` reads `tag_name` (`v<major>.<minor>.<patch>`), the release body
   (plain-text notes) and the asset named for this build: installed copies need
   `Bobrby-Vacancies-Setup-<version>.exe`, portable copies
-  `Bobrby-Vacancies-<version>-win-x64.zip`. The asset's GitHub `digest` must be
-  `sha256:<64 hex>`; a release without the matching asset or digest is reported
-  as an error, never as "up to date". A check failure during the startup check
-  is silent (the previous state stays); a manual check shows the explanation.
+  `Bobrby-Vacancies-<version>-win-x64.zip`; the Android flavor is described in
+  `android.md`. The asset's GitHub `digest` must be `sha256:<64 hex>`; a release
+  without the matching asset or digest is reported as an error, never as
+  "up to date". A check failure during the startup check is silent (the
+  previous state stays); a manual check shows the explanation.
 - **State and bridge.** The main process owns `UpdateState` (`lib/update-types.ts`):
   `idle | checking | upToDate | available | downloading | preparing | installing | error`,
   plus versions, notes, bytes and a coded error. `electron/preload.ts` exposes
@@ -275,9 +296,9 @@ neither button is rendered.
   download error. `Cancel` aborts the request (or the unpacking below) and
   returns the dialog to the offer.
 - **Crawl protection.** Before a download and again before starting the helper
-  the updater asks `crawlRunning(baseUrl)` (`electron/quit.ts`); while a crawl
-  holds the lock it reports `crawl-running` and neither starts a download nor
-  closes the app.
+  the updater asks the backend's `crawlRunning()` (`electron/app-backend.ts`,
+  the current sync row judged by `holdsLock`); while a crawl holds the lock it
+  reports `crawl-running` and neither starts a download nor closes the app.
 - **Portable staging.** The zip is unpacked with PowerShell `Expand-Archive`
   (`electron/update-stage.ts`) into a sibling folder
   `bobrby-vacancies-update-<id>` next to the portable app folder;
@@ -290,7 +311,7 @@ neither button is rendered.
 - **Helper.** `writeHelperScript` writes `apply.ps1` (`electron/update-helper.ts`)
   into the attempt folder; `runHelperDetached` starts it with PowerShell hidden
   and detached, and only after that does the updater call `quitForUpdate`
-  (sets `quitting`, stops the local server, calls `app.quit()` without the
+  (sets `quitting`, closes the database handle, calls `app.quit()` without the
   crawl question). The helper waits up to 60 s for the old PID, then:
   - installed: runs the downloaded setup with `/S` (per-user, no elevation),
     removes the installer, checks the exe exists and starts it again;

@@ -3,20 +3,22 @@
 Covers: `adapters/capacitor/**` (`sql-driver`, `plugin-driver`, `bytes`,
 `repositories`, `migrations`, `database`, `storage`, `http`, `hash`,
 `ocr-preprocess`, `ocr-engine`, `ocr-key`, `sync-controller`, `client`,
-`lifecycle`, `boot`), `capacitor.config.ts`, `android/**`,
-`scripts/web-assets.mjs`, `scripts/android/gradle.mjs`, `web/src/native.ts`,
+`lifecycle`, `boot`, `updater`, `updater-native`), `adapters/shared/app-client.ts`,
+`capacitor.config.ts`, `android/**`, `scripts/web-assets.mjs`,
+`scripts/android/gradle.mjs`, `scripts/android/collect-apk.mjs`, `web/src/native.ts`,
 `web/src/client-choice.ts`, `web/src/main.tsx`, `core/use-cases/reconcile.ts`,
 `core/ports/storage.ts`, `core/domain/migrations.ts` and the sync interruption
 rule in `core/domain/sync.ts`.
 Read when: building or installing the Android APK, changing a SQLite adapter or
 migration on Android, changing OCR preprocessing or bundled assets, changing
-startup reconciliation, lifecycle or release signing, or running the phone
-acceptance checklist.
+startup reconciliation, lifecycle, in-app updates or release signing, or
+running the phone acceptance checklist.
 
-Status: **Phase 14 done** (Android milestone 4) — the Vite SPA runs in a
+Status: **Phase 15 code done** (Android milestone 5) — the Vite SPA runs in a
 Capacitor 8 shell on the owner's phone with its own SQLite database, its own
-in-process crawl and offline OCR; in-app updates and the release pipeline are
-Phase 15, stabilisation and the owner guide are Phase 16.
+in-process crawl and offline OCR; the in-app updater and the release APK
+pipeline are implemented. The Phase 15 phone and PC acceptance checks await the
+owner's release and phone; stabilisation and the owner guide are Phase 16.
 
 ## Shell and boot order
 
@@ -36,11 +38,17 @@ Phase 15, stabilisation and the owner guide are Phase 16.
 - `bootCapacitorClient` (`adapters/capacitor/boot.ts`) opens the plugin database,
   then `bootFromDriver` runs in this order: `migrateCapacitorDatabase` (closing
   the driver and rethrowing on failure) → `createCapacitorRepositories` →
-  `reconcileInterruptedRun` → sync controller and in-process client → app-state
-  listener. The UI is rendered only after this promise resolves, so it never
-  reads status before a stale `running` row is closed. A boot failure renders a
-  Russian error screen (`MigrationError` / `SchemaTooNewError` messages are
-  already Russian).
+  `reconcileInterruptedRun` → sync controller and in-process client → optional
+  updater factory (`createUpdater` receives `{ repos, syncRunning }`, where
+  `syncRunning` is the in-process controller OR the current row judged by
+  `holdsLock`) → app-state listener. The UI is rendered only after this promise
+  resolves, so it never reads status before a stale `running` row is closed. A
+  boot failure renders a Russian error screen (`MigrationError` /
+  `SchemaTooNewError` messages are already Russian). `bootCapacitorClient`
+  supplies the default updater factory: `App.getInfo().version`, the native
+  `BobrbyUpdater` bridge and `createCapacitorUpdater`; a factory failure is
+  logged and does not stop the tracker from opening. `close()` removes the
+  updater's progress listener too.
 
 ## SQLite driver and repository adapter
 
@@ -148,6 +156,72 @@ Phase 15, stabilisation and the owner guide are Phase 16.
   and the suffix names the pipeline in its real order so a different order
   never reuses old rows.
 
+## In-app updater
+
+- The Android flavor of `lib/update-release.ts` picks the asset
+  `Bobrby-Vacancies-<version>-android.apk` from GitHub's latest release and
+  requires `sha256:<64 hex>` in `digest`, like the Windows flavors. The shared
+  dialog (`app/_components/update-*`, `lib/update-view.ts`) is used on both
+  platforms; `UpdateErrorCode` includes Android's `permission` and `install`
+  cases, and the available/downloading texts are platform-neutral.
+- `adapters/capacitor/updater.ts` (`createCapacitorUpdater`) is the Android
+  state machine, shaped like `electron/updater.ts`: a silent startup check or a
+  manual check against `RELEASES_LATEST_URL` through `CapacitorHttp`
+  (`Accept: application/vnd.github+json`, `User-Agent: BobrbyVacancies-Updater`,
+  15 s timeouts); `available`/`upToDate`/`no-asset`/`network` transitions with
+  the same dismissed rule; `downloadAndInstall()` refuses while `syncRunning()`
+  is true (before the download and again before installing); `cancel()` while
+  downloading sets a cancel flag and calls native `cancelDownload()`, returning
+  to `available` with zero bytes; progress events are throttled (~100 ms) and
+  ignored after the phase leaves `downloading`.
+- A verified download is cached per offered version: after a `permission`
+  error the retry installs the same path without downloading again; a `missing`
+  result clears it so the next retry downloads again. After the installer
+  starts, the state returns to `available` (the dialog does not stay
+  unclosable behind Android's installer). Installer failures map to the
+  `install` error with retry `install`.
+- `web/src/native.ts` publishes the bridge as `window.bobrbyUpdater` before
+  React renders (`publishUpdater`) and calls `startSilentCheck()`; the shared
+  `UpdateProvider` then shows the sidebar's «Обновить программу»,
+  «Проверить обновление» and dialog without platform-specific UI.
+- `adapters/capacitor/updater-native.ts` registers the local Capacitor plugin
+  `BobrbyUpdater`. `BobrbyUpdaterPlugin.java` (registered in `MainActivity`
+  beside `BobrbyStoragePlugin`) implements:
+  - `download({ url, sha256, name, totalBytes })` on a background thread: the
+    name must match `[A-Za-z0-9._-]+\.apk`; previous files in
+    `cacheDir/updates` are removed; `HttpURLConnection` follows redirects with
+    `Accept: application/octet-stream`, `User-Agent: BobrbyVacancies-Updater`,
+    15 s connect and 60 s read timeouts; the APK streams to
+    `cacheDir/updates/<name>` while `MessageDigest("SHA-256")` hashes it;
+    `notifyListeners("progress", { received, total })` is posted to the main
+    thread (~200 ms); a digest mismatch deletes the file and resolves
+    `{ ok: false, code: "checksum" }`, network failures `code: "download"`, a
+    cancel deletes the partial file and resolves `code: "cancelled"`, success
+    resolves `{ ok: true, path, bytes }`. Replies are resolved on the main
+    thread.
+  - `cancelDownload()` sets the atomic cancel flag and disconnects the active
+    connection so a blocked read unblocks.
+  - `install({ path })` accepts only an existing `.apk` inside the canonical
+    `cacheDir/updates` folder (else `{ ok: false, code: "missing" }`). On API
+    >= 26, when `canRequestPackageInstalls()` is false, it opens
+    `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES` for this package and resolves
+    `{ ok: false, code: "permission" }`; on API < 26 it lets Android's own
+    unknown-sources flow handle it. Otherwise
+    `FileProvider.getUriForFile(context, packageName + ".fileprovider", file)`
+    grants a content URI to `Intent.ACTION_VIEW` with
+    `application/vnd.android.package-archive` and
+    `FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK`; a missing
+    activity resolves `{ ok: false, code: "launch" }`. The manifest declares
+    `android.permission.REQUEST_INSTALL_PACKAGES`; the existing `file_paths.xml`
+    cache path covers `cache/updates`.
+- `scripts/android/collect-apk.mjs` copies the signed
+  `android/app/build/outputs/apk/release/app-release.apk` to
+  `build/desktop/release/Bobrby-Vacancies-<version>-android.apk` and fails on a
+  missing or empty build; `scripts/release.mjs` runs it after
+  `npm run android:sync` and `npm run android:release`, attaches the APK as the
+  third release asset, and refuses to start when any `BOBRBY_ANDROID_*`
+  variable is missing.
+
 ## Build, toolchain and signing
 
 - Commands: `npm run web:assets`; `npm run web:build`; `npm run android:sync`
@@ -202,3 +276,20 @@ was not connected during Phase 14, so the measured WebView floor is WebView 159
 5. Signed release APK (`apksigner verify --print-certs` shows DN
    `CN=Bobrby Vacancies, O=Bobrby, C=BY`, not the debug certificate);
    `adb install -r` over the previous release keeps the database and marks.
+
+## Phone acceptance checklist (Phase 15)
+
+The in-app dialog needs a newer GitHub release carrying the Android APK; the
+release is published only on the owner's request. After the owner publishes one:
+
+1. Install the new signed APK over the older signed APK keeping the database,
+   marks, tags and notes (the `adb install -r` path); open the app and confirm
+   everything survived.
+2. Start the older APK with a newer release published: the update dialog offers
+   the new version with its Russian notes; «Обновить сейчас» downloads the APK
+   with progress, verifies its SHA-256 and opens Android's package installer
+   (the one-time «Установка неизвестных приложений» permission explains itself
+   in Russian and «Повторить» installs without downloading again).
+3. Confirm a bad digest is refused (checksum error, no installer) and the
+   dialog returns to the offer; confirming the installer updates the app over
+   the old version without losing the database.

@@ -1,11 +1,12 @@
 # UI and API
 
 Covers: `app/` (layouts, pages, components, route handlers), `app/_data/`
-(the typed client data layer and its HTTP implementation), `app/_ui/`
-(the shared runtime context and `AppLink`), `app/next-runtime.tsx`, `web/`
-(the static Vite app: shell, hash routes, loaders, `client-choice.ts`,
-`native.ts`), `adapters/capacitor/client.ts` (the in-process client and its
-matching error statuses, `android.md`) and `vite.config.mts`,
+(the typed client data layer, its HTTP and desktop IPC implementations),
+`app/_ui/` (the shared runtime context and `AppLink`), `app/next-runtime.tsx`,
+`web/` (the static Vite app: shell, hash routes, loaders, `client-choice.ts`,
+`native.ts`), `lib/desktop-bridge.ts`, `adapters/shared/app-client.ts` (the
+shared in-process client), `adapters/capacitor/client.ts` (the Android client
+and its matching error statuses, `android.md`) and `vite.config.mts`,
 `core/use-cases/` (the read models and commands behind the screens:
 `buildSidebar`, `buildSyncStatus`, `buildListPage`, `listWindow`,
 `buildDetailPage`, `applyStateCommand`, `applyTagCommand`, `undoAction`),
@@ -94,18 +95,22 @@ settings view is showing. `UpdateFooterButton` is the accented pill «Обнов
 (a newer version is on offer), shows that version in a badge
 (`updateFooterButton` in `lib/update-view.ts`), and stays after «Позже» so the
 offer can be reopened. `UpdateCheckButton` is «Проверить обновление» in the
-settings view, under the version line, in the desktop app only; it opens the
-same dialog and asks GitHub again only when no fresh answer is known
+settings view, under the version line, whenever a platform exposes
+`window.bobrbyUpdater` (the packaged Windows app and the Android app); it opens
+the same dialog and asks GitHub again only when no fresh answer is known
 (`updateNeedsCheck`). The dialog is a native `<dialog class="undo-dialog
 update-dialog">` with wording from `updateView`: the offer with the current and
 new versions, plain-text release notes, and «Обновить сейчас» / «Позже»;
 download progress with «Отменить загрузку»; «Подготовка обновления» (unpacking
 the portable archive) with «Отменить подготовку»; «Установка обновления» with
 no buttons while the app closes; or a plain explanation for each error code
-with «Проверить снова» / «Повторить» / «Закрыть». The updater in Electron opens
-the dialog by itself when its startup check finds a newer release and remembers
-«Позже» for that version. While installing the dialog cannot be dismissed and
-Escape is ignored. The dialog never renders release notes as HTML.
+with «Проверить снова» / «Повторить» / «Закрыть» (Android adds `permission`
+and `install`: the one-time unknown-sources screen and a failed installer
+launch). The updaters in Electron and Android open the dialog by themselves
+when their startup check finds a newer release and remember «Позже» for that
+version. While installing the dialog cannot be dismissed and Escape is
+ignored. The dialog never renders release notes as HTML; the Android updater
+details are in `android.md` (§In-app updater).
 
 «Настройки» swaps the column's main view for the settings view — «← Назад», a
 heading, `TextSizeControl`, the version line and, in the desktop app,
@@ -558,19 +563,27 @@ relative asset paths (`base: "./"`) and hash routes (`#/`, `#/vacancy/<id>`,
 `vite.config.mts` aliases `@` to the repository root and inlines the
 `package.json` version into `process.env.NEXT_PUBLIC_APP_VERSION`. The `web:dev`
 (port 5173) and `web:preview` (port 4173) commands proxy `/api` to the local
-server on port 3000, which stays the data source in a browser; Phase 15 switches
-Electron to IPC. `npm run build` runs `next build` followed by `npm run web:build`
-(which first runs `scripts/web-assets.mjs` to put the OCR runtime in
-`web/public/`).
+server on port 3000, which stays the data source in a plain browser. The
+packaged Electron app loads the same static build through its `app://bobrby/`
+scheme and answers screens over IPC instead of HTTP (`desktop.md`).
+`npm run build` runs `next build` followed by `npm run web:build` (which first
+runs `scripts/web-assets.mjs` to put the OCR runtime in `web/public/`).
 
-On Android (`capacitor.config.ts`, `android/`) `web/src/main.tsx` calls
-`chooseRuntime(Capacitor.isNativePlatform(), () => import("./native")…,
-httpRuntime)`, so the plugin/SQLite/OCR code is a separate chunk loaded only on
-the phone. `web/src/native.ts` boots the in-process client
-(`bootCapacitorClient`: database, migrations, reconciliation before the first
-render) and returns `{ client, subscribeResume }`; `App` passes them to
-`ViteRuntimeProvider` (which now accepts a `client` prop, defaulting to the HTTP
-client) and to `ResumeRefresh`, which uses `connectResume` to refresh the
+In the static entry (`web/src/main.tsx`) `chooseRuntime(...)` selects the data
+runtime in priority order: Capacitor native (dynamic import of `./native`),
+the packaged Electron preload bridge (`window.bobrbyApp`, via `desktopRuntime`
+and `createDesktopAppDataClient` in `app/_data/desktop-client.ts`), then the
+HTTP client. The desktop bridge types are in `lib/desktop-bridge.ts`: the
+window calls one `invoke(method, payload)`; the main process serializes screen
+clocks as ISO strings and returns `{ ok: true, value }` or
+`{ ok: false, status, error }`, which the renderer turns back into
+`AppDataError`/`TagRequestError` with the same statuses the routes used. The
+Android native boot (`web/src/native.ts`) calls `bootCapacitorClient`
+(database, migrations, reconciliation before the first render), publishes the
+updater bridge as `window.bobrbyUpdater` (`publishUpdater`) and starts its
+silent startup check, then returns `{ client, subscribeResume }`; `App` passes
+them to `ViteRuntimeProvider` (which accepts a `client` prop, defaulting to the
+HTTP client) and to `ResumeRefresh`, which uses `connectResume` to refresh the
 current screen when the app returns to the foreground. A boot failure renders a
 Russian error screen instead of the app (`android.md` §Shell and boot order).
 
