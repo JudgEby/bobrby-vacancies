@@ -14,11 +14,12 @@ migration on Android, changing OCR preprocessing or bundled assets, changing
 startup reconciliation, lifecycle, in-app updates or release signing, or
 running the phone acceptance checklist.
 
-Status: **Phase 15 code done** (Android milestone 5) — the Vite SPA runs in a
+Status: **Phase 15 done** (Android milestone 5) — the Vite SPA runs in a
 Capacitor 8 shell on the owner's phone with its own SQLite database, its own
 in-process crawl and offline OCR; the in-app updater and the release APK
-pipeline are implemented. The Phase 15 phone and PC acceptance checks await the
-owner's release and phone; stabilisation and the owner guide are Phase 16.
+pipeline are implemented and the update dialog works on the phone (manual
+check against GitHub). The full newer-release download/installer check awaits a
+published release in Phase 16, together with stabilisation and the owner guide.
 
 ## Shell and boot order
 

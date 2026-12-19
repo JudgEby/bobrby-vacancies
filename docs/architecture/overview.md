@@ -5,7 +5,7 @@ Covers: repository root, `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`, `examples/`,
 adapters in `adapters/capacitor/` are described in `android.md`).
 Read when: starting any task, checking what the project is meant to do, or deciding whether a behaviour is agreed or invented.
 
-Status: **Phase 15 code done** (Android milestone 5) — the parser, the database
+Status: **Phase 15 done** (Android milestone 5) — the parser, the database
 layer, the crawl (`lib/sync.ts` over `core/use-cases/sync.ts`), the contact
 recognition (`lib/ocr.ts` over `core/use-cases/ocr-pass.ts`), the list and
 detail screens and the sync routes with their progress bar are implemented and
@@ -16,8 +16,8 @@ packaged Electron app through its `app://` scheme and one IPC bridge
 (`desktop.md`), and run as a standalone Android app inside a Capacitor shell
 (`adapters/capacitor/`, `android/`) with its own SQLite database, in-process
 crawl, offline OCR and in-app updater (`android.md`). The phone layout is part
-of the shared CSS. The phone and PC acceptance checks for Phase 15 await the
-owner's release; stabilisation and the owner guide are Phase 16.
+of the shared CSS. The Phase 15 checks passed on the phone and the PC; the
+full newer-release update check, stabilisation and the owner guide are Phase 16.
 
 ## 1. Purpose
 

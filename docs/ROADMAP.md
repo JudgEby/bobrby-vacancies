@@ -229,7 +229,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 15 — Android milestone 5: desktop switch and releases
 
-- [ ] **Goal:** both platforms ship from one core and one release pipeline.
+- [x] **Goal:** both platforms ship from one core and one release pipeline.
 - **Build:** if milestone 3 moved the UI off Next, Electron loads the static
   build behind IPC; `scripts/release.mjs` also builds and attaches the signed APK;
   Android in-app updater checks `releases/latest`, verifies the digest and opens
