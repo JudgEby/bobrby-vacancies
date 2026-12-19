@@ -59,7 +59,7 @@ describe("capacitor pixel preprocessing", () => {
     ]);
   });
 
-  it("runs greyscale, normalise, median and x4 upscale in the desktop's order", () => {
+  it("upscales, greys, stretches and medians in the prototype's canvas order", () => {
     const rgba = new Uint8ClampedArray(3 * 3 * 4);
     for (let i = 0; i < 9; i += 1) {
       const v = i === 4 ? 250 : 40 + (i % 3) * 20;
@@ -71,12 +71,12 @@ describe("capacitor pixel preprocessing", () => {
     // Top-left pixel is the stretched minimum; the last border pixel is 80 -> 49.
     expect(result.data[0]).toBe(0);
     expect(result.data[result.data.length - 1]).toBe(49);
-    // The 250 spike sat at the centre; the source-size median already removed it.
-    for (let y = 4; y < 8; y += 1) {
-      for (let x = 4; x < 8; x += 1) {
-        expect(result.data[y * 12 + x]).toBe(24);
-      }
-    }
+    // The 250 spike is enlarged first, so the middle of its 4x4 block survives
+    // the median (a source-size median would have erased it everywhere).
+    expect(result.data[5 * 12 + 5]).toBe(255);
+    expect(result.data[6 * 12 + 6]).toBe(255);
+    // At the block's corner the 3x3 window reaches the 24-valued neighbours.
+    expect(result.data[4 * 12 + 4]).toBe(24);
   });
 });
 

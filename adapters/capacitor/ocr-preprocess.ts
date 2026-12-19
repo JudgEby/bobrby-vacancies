@@ -1,9 +1,10 @@
 /**
- * The pixels the OCR engine reads, without sharp: greyscale, contrast stretch,
- * a 3x3 median filter on the source pixels and then a nearest-neighbour x4
- * upscale — the same steps and order as the desktop prepareImage, with the
- * same goal: thin e-mail glyphs stay glyphs, and isolated noise that the engine
- * would read as an extra digit is gone before it is enlarged.
+ * The pixels the OCR engine reads, without sharp: a nearest-neighbour x4
+ * upscale, greyscale, a contrast stretch and a 3x3 median filter — the canvas
+ * order the prototype measured. The median must run AFTER the upscale: on the
+ * tiny live contact icons (140x28) a 3x3 median on source pixels erases the
+ * thin dots and `@` strokes, while on the upscaled image it matches the
+ * desktop sharp output (verified against the desktop recogniser on live cards).
  */
 export const UPSCALE = 4;
 
@@ -86,7 +87,8 @@ export function preprocessPixels(
   height: number,
 ): PreparedPixels {
   const grey = toGreyscale(rgba);
-  const stretched = normalise(grey);
-  const filtered = median3(stretched, width, height);
-  return upscaleNearest(filtered, width, height, UPSCALE);
+  const enlarged = upscaleNearest(grey, width, height, UPSCALE);
+  const stretched = normalise(enlarged.data);
+  const filtered = median3(stretched, enlarged.width, enlarged.height);
+  return { data: filtered, width: enlarged.width, height: enlarged.height };
 }
