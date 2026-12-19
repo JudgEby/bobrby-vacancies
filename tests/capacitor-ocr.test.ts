@@ -20,6 +20,9 @@ const bytes = new Uint8Array([1, 2, 3, 4]);
 describe("capacitor OCR cache key", () => {
   it("marks the phone engine as a WASM variant distinct from the desktop key", () => {
     expect(OCR_ENGINE_WASM).not.toBe(OCR_ENGINE);
+    expect(OCR_ENGINE_WASM).toBe(
+      "tesseract.js@7.0.0+4.0.0_best_int+wasm-x4-grey-normalise-median3-psm7",
+    );
     expect(OCR_ENGINE_WASM).toContain("+wasm-");
     expect(OCR_ENGINE_WASM).toContain("tesseract.js@7.0.0");
     expect(OCR_ENGINE_WASM).toContain("4.0.0_best_int");

@@ -53,6 +53,23 @@ describe("Android release signing configuration", () => {
     expect(keys).toEqual([]);
   });
 
+  it("keeps the keystore path and file name out of every tracked file", () => {
+    const tracked = spawnSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" });
+    const offenders: string[] = [];
+    for (const file of tracked.stdout.split(/\r?\n/).filter(Boolean)) {
+      if (/\.(png|webp|jpg|jks|keystore|apk)$/i.test(file)) continue;
+      if (file === "tests/android-signing.test.ts") continue;
+      let content: string;
+      try {
+        content = readFileSync(join(ROOT, file), "utf8");
+      } catch {
+        continue;
+      }
+      if (/release\.keystore|\.config[\\/]bobrby-vacancies/.test(content)) offenders.push(file);
+    }
+    expect(offenders).toEqual([]);
+  });
+
   it("ships the Android Gradle wrapper script and package scripts", () => {
     const pkg = JSON.parse(text("package.json")) as { scripts: Record<string, string> };
     expect(pkg.scripts["android:sync"]).toBe("npm run web:build && cap sync android");

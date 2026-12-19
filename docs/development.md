@@ -74,9 +74,9 @@ A release build reads `BOBRBY_ANDROID_KEYSTORE`,
 `setx`; a shell opened before `setx` can copy
 `[Environment]::GetEnvironmentVariable(name,'User')` into its process
 environment). Any missing variable stops a release task with a message naming
-it. The keystore stays outside the repository at
-`C:\Users\blood\.config\bobrby-vacancies\android\release.keystore` (alias
-`bobrby`); debug builds use the standard debug key.
+it. The keystore stays outside the repository; its location, alias and passwords
+are kept only in those environment variables, never in a committed file or the
+chat. Debug builds use the standard debug key.
 
 ## Daily use (behaviour the UI implements)
 

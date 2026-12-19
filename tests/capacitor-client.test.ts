@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { bootFromDriver } from "../adapters/capacitor/boot";
 import { createCapacitorAppDataClient } from "../adapters/capacitor/client";
 import { migrateCapacitorDatabase } from "../adapters/capacitor/migrations";
+import { OCR_ENGINE_WASM } from "../adapters/capacitor/ocr-key";
 import { createCapacitorRepositories } from "../adapters/capacitor/repositories";
 import { createSyncController, type SyncController } from "../adapters/capacitor/sync-controller";
 import { AppDataError, type AppDataClient } from "../app/_data/app-data";
@@ -280,9 +281,7 @@ describe("capacitor in-process data client", () => {
     });
 
     // The cache now knows the engine version used by the phone.
-    const cache = await repos.ocr.readCache(
-      "tesseract.js@7.0.0+4.0.0_best_int+wasm-x4-nearest-grey-normalise-median3-psm7",
-    );
+    const cache = await repos.ocr.readCache(OCR_ENGINE_WASM);
     expect(cache.length).toBeGreaterThan(0);
   });
 

@@ -143,8 +143,10 @@ Phase 15, stabilisation and the owner guide are Phase 16.
   `workerPath`/`corePath`/`langPath` pointing at the bundled assets,
   `gzip: false`, `cacheMethod: "none"`, one worker per contact kind with the
   desktop character whitelist and `PSM.SINGLE_LINE`, calls on one kind chained.
-- `ocr-key.ts`: `OCR_ENGINE_WASM` = `tesseract.js@7.0.0+4.0.0_best_int+wasm-x4-nearest-grey-normalise-median3-psm7`
-  — the `wasm` mark keeps phone cache rows apart from the desktop `sharp` key.
+- `ocr-key.ts`: `OCR_ENGINE_WASM` = `tesseract.js@7.0.0+4.0.0_best_int+wasm-x4-grey-normalise-median3-psm7`
+  — the `wasm` mark keeps phone cache rows apart from the desktop `sharp` key,
+  and the suffix names the pipeline in its real order so a different order
+  never reuses old rows.
 
 ## Build, toolchain and signing
 
@@ -164,13 +166,14 @@ Phase 15, stabilisation and the owner guide are Phase 16.
 - Signing: debug builds use the standard debug key. Release builds read
   `BOBRBY_ANDROID_KEYSTORE`, `BOBRBY_ANDROID_KEYSTORE_PASSWORD`,
   `BOBRBY_ANDROID_KEY_ALIAS`, `BOBRBY_ANDROID_KEY_PASSWORD` from the
-  environment; the keystore lives outside the repository at
-  `C:\Users\blood\.config\bobrby-vacancies\android\release.keystore` (alias
-  `bobrby`). If any variable is missing, a release assemble/bundle task fails
-  with `Release signing needs environment variables: …; missing: <names>`.
-  `setx` writes user-level variables; a shell opened earlier can load them with
+  environment; the keystore file, its path, its alias and both passwords live
+  only in the owner's environment and outside the repository. If any variable
+  is missing, a release assemble/bundle task fails with `Release signing needs
+  environment variables: …; missing: <names>`. `setx` writes user-level
+  variables; a shell opened earlier can load them with
   `[Environment]::GetEnvironmentVariable(name,'User')` before running Gradle.
-  Neither the keystore nor a password is committed or printed.
+  Neither the keystore, its location, its alias nor a password is committed or
+  printed.
 
 ## Phone acceptance checklist (Phase 14)
 
