@@ -47,7 +47,8 @@ export interface AppDataClient {
   detailPage(id: string): Promise<{ model: DetailPageState; now: Date } | null>;
   listWindow(params: URLSearchParams): Promise<{ items: VacancySummary[]; total: number }>;
   syncStatus(): Promise<SyncStatus>;
-  startSync(): Promise<{ pid: number }>;
+  /** Desktop answers with the child process id; the in-process Android crawl answers null. */
+  startSync(): Promise<{ pid: number | null }>;
   setAutoSync(enabled: boolean): Promise<{ autoSync: boolean }>;
   setTextScale(percent: number): Promise<{ textScale: number }>;
   applyState(command: StateCommand): Promise<void>;

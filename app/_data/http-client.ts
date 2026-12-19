@@ -126,7 +126,8 @@ export function createHttpAppDataClient(fetchImpl: typeof fetch = fetch): AppDat
 
     async startSync() {
       const answer = await postJson(fetchImpl, "/api/sync");
-      return { pid: (answer as { pid: number }).pid };
+      const pid = (answer as { pid?: unknown }).pid;
+      return { pid: typeof pid === "number" ? pid : null };
     },
 
     async setAutoSync(enabled) {
