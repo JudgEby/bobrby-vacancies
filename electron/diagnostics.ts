@@ -13,15 +13,14 @@ export function shortenDiagnostics(text: string, maxLines = 8): string {
   return lines.slice(start, start + maxLines).join("\n");
 }
 
-const SILENT_TIMEOUT = "the local server did not answer";
-
 /** What the error dialog shows: a plain sentence, then the reason when known. */
 export function startupDetail(text: string): string {
-  if (text.trim() === "" || text.includes(SILENT_TIMEOUT)) {
+  const short = shortenDiagnostics(text);
+  if (short === "") {
     return (
-      "Сервер программы не запустился.\n\n" +
+      "Не удалось запустить программу.\n\n" +
       "Проверьте, что папка программы распакована целиком, и нажмите «Повторить»."
     );
   }
-  return `Сервер программы не запустился.\n\n${shortenDiagnostics(text)}`;
+  return `Не удалось запустить программу.\n\n${short}`;
 }

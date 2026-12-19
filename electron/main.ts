@@ -4,22 +4,24 @@ import {
   dialog,
   ipcMain,
   Menu,
+  net,
+  protocol,
   screen,
   shell,
   type MenuItemConstructorOptions,
 } from "electron";
-import { existsSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
+import { closeDatabase, getDatabase } from "../lib/db";
+import { getRepositories } from "../lib/repositories";
+import { createDesktopBackend, type DesktopBackend } from "./app-backend";
+import { APP_INDEX_URL, APP_SCHEME, isAppUrl, resolveAppAsset } from "./app-protocol";
 import { resolveAppDataDir } from "./data-dir";
 import { startupDetail } from "./diagnostics";
-import { pickFreePort } from "./port";
-import { crawlRunning } from "./quit";
-import { startServer, stopServer, waitForServer, type ServerHandle } from "./server";
-import { splashUrl } from "./splash";
-import { startupAborted } from "./startup";
-import { cleanupUpdateFiles, createUpdater, type Updater } from "./updater";
 import { isSameOrigin } from "./url";
+import { cleanupUpdateFiles, createUpdater, type Updater } from "./updater";
 import {
   loadWindowState,
   MIN_HEIGHT,
@@ -30,20 +32,29 @@ import {
 } from "./window-state";
 
 /**
- * The desktop shell: one window, one local server behind it, one crawl child
- * at a time. The window never loads remote content — only the loopback server
- * or, during development, the dev server on localhost.
+ * The desktop shell: one window on the static UI build, the shared core in
+ * this process behind one IPC bridge, and one crawl child at a time. The
+ * window never loads remote content — only the app's own `app://` scheme or,
+ * during development, the dev server on localhost.
  */
 const DEV_URL = process.env.BOBRBY_DEV_URL;
+const isDev = DEV_URL !== undefined && DEV_URL !== "";
 
-let server: ServerHandle | null = null;
+// Must run before the app is ready; the custom scheme behaves like a secure
+// origin so ES module scripts and relative assets load from the package.
+protocol.registerSchemesAsPrivileged([
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
 let window: BrowserWindow | null = null;
-let baseUrl = DEV_URL ?? "";
+let currentUrl = "";
 let quitting = false;
 /** Where the window's last place and size are remembered; set once in `start`. */
 let windowStateFile: string | null = null;
 /** The in-app update engine; null in development, where there is nothing to update. */
 let updater: Updater | null = null;
+/** The desktop data layer this window talks to over IPC; null before a successful start. */
+let backend: DesktopBackend | null = null;
 
 function menuTemplate(): MenuItemConstructorOptions[] {
   return [
@@ -80,6 +91,12 @@ function isWebLink(url: string): boolean {
   return url.startsWith("http://") || url.startsWith("https://");
 }
 
+/** Whether a navigation target belongs to the loaded app, not a foreign page. */
+function isInternalTarget(target: string): boolean {
+  if (isDev) return isSameOrigin(target, DEV_URL as string);
+  return isAppUrl(target);
+}
+
 /** The monitor work areas, primary first, as the placement rules expect. */
 function monitorWorkAreas(): Monitor[] {
   const primary = screen.getPrimaryDisplay();
@@ -113,9 +130,9 @@ function createWindow(initialUrl: string): void {
     contextIsolation: true,
     sandbox: true,
   };
-  // The updater bridge exists only in the packaged app; development and a
-  // plain browser have no updater to talk to, so the sidebar hides its button.
-  if (updater !== null) webPreferences.preload = join(__dirname, "preload.cjs");
+  // The preload bridge exists only in the packaged app; development and a
+  // plain browser have no updater or IPC data layer to talk to.
+  if (!isDev) webPreferences.preload = join(__dirname, "preload.cjs");
 
   const window_ = new BrowserWindow({
     x: placement.x,
@@ -131,6 +148,7 @@ function createWindow(initialUrl: string): void {
     webPreferences,
   });
   window = window_;
+  currentUrl = initialUrl;
 
   window_.once("ready-to-show", () => {
     if (placement.isMaximized) window_.maximize();
@@ -148,7 +166,7 @@ function createWindow(initialUrl: string): void {
     return { action: "deny" };
   });
   window_.webContents.on("will-navigate", (event, target) => {
-    if (isSameOrigin(target, baseUrl)) return;
+    if (isInternalTarget(target)) return;
     event.preventDefault();
     if (isWebLink(target)) void shell.openExternal(target);
   });
@@ -160,18 +178,26 @@ function liveWindow(): BrowserWindow | null {
   return window !== null && !window.isDestroyed() ? window : null;
 }
 
-/** Loads a URL into the window when it still exists; the user may have closed it. */
-function loadInWindow(url: string): void {
-  const win = liveWindow();
-  if (win === null) return;
-  void win.loadURL(url);
+/** Serves the packaged static build through the app's own scheme. */
+function registerAppProtocol(): void {
+  const webRoot = join(process.resourcesPath, "web");
+  protocol.handle(APP_SCHEME, (request) => {
+    const file = resolveAppAsset(request.url, webRoot);
+    if (file === null) return new Response("Not found", { status: 404 });
+    try {
+      if (!statSync(file).isFile()) return new Response("Not found", { status: 404 });
+    } catch {
+      return new Response("Not found", { status: 404 });
+    }
+    return net.fetch(pathToFileURL(file).toString());
+  });
 }
 
 async function start(): Promise<void> {
-  if (DEV_URL !== undefined && DEV_URL !== "") {
+  if (isDev) {
     // Development has no packaged data folder: Electron's own profile keeps it.
     windowStateFile = join(app.getPath("userData"), "window.json");
-    createWindow(DEV_URL);
+    createWindow(DEV_URL as string);
     return;
   }
 
@@ -188,12 +214,26 @@ async function start(): Promise<void> {
 
   const updateTempRoot = join(app.getPath("temp"), "bobrby-vacancies-update");
   cleanupUpdateFiles(updateTempRoot, hasPortableMarker ? exeDir : undefined, dataDir);
+
+  // The database and the crawl child both live in the data folder, and the
+  // crawl bundle ships next to its own dependency tree in resources/sync.
+  process.env.BOBRBY_DATA_DIR = dataDir;
+  process.env.BOBRBY_SYNC_ENTRY = join(process.resourcesPath, "sync", "sync.cjs");
+  try {
+    const db = getDatabase();
+    backend = createDesktopBackend({ db, repos: getRepositories() });
+  } catch (error) {
+    closeDatabase();
+    backend = null;
+    throw error;
+  }
+
   updater = createUpdater({
     currentVersion: app.getVersion(),
     flavor: hasPortableMarker ? "portable" : "installed",
     tempRoot: updateTempRoot,
     exePath,
-    crawlRunning: () => crawlRunning(baseUrl),
+    crawlRunning: () => backend?.crawlRunning() ?? false,
     quit: quitForUpdate,
     onChange: (state) => {
       const win = liveWindow();
@@ -201,35 +241,7 @@ async function start(): Promise<void> {
     },
   });
 
-  // The window appears before the server starts so the user sees the splash at
-  // once; the same window swaps to the app when the server answers. A retry
-  // after a failed start reloads the splash instead of opening a second window.
-  if (liveWindow() === null) createWindow(splashUrl());
-  else loadInWindow(splashUrl());
-
-  const port = await pickFreePort();
-  // The user may have closed the splash while the port was being picked:
-  // starting a server now would leave an invisible child behind the quit.
-  if (startupAborted(quitting, liveWindow() !== null)) return;
-
-  baseUrl = `http://127.0.0.1:${port}`;
-  server = startServer({
-    appDir: join(process.resourcesPath, "next"),
-    dataDir,
-    port,
-    syncEntry: join(process.resourcesPath, "sync", "sync.cjs"),
-    // The packager's app filter strips every `node_modules` path, including
-    // extraResources, so both dependency trees are named `deps` and found
-    // through NODE_PATH. The server passes this environment on to the crawl.
-    env: {
-      NODE_PATH: [
-        join(process.resourcesPath, "next", "deps"),
-        join(process.resourcesPath, "sync", "deps"),
-      ].join(delimiter),
-    },
-  });
-  await waitForServer(port, 30_000, 200, server.stderrTail);
-  loadInWindow(baseUrl);
+  createWindow(APP_INDEX_URL);
   // Startup check is silent: offline or GitHub down looks like any other launch.
   void updater?.check({ silent: true });
 }
@@ -241,29 +253,19 @@ function showWindow(): void {
     window.focus();
     return;
   }
-  if (baseUrl !== "") createWindow(baseUrl);
-}
-
-/** Stops the crawl through the server, so its lock row closes with it. */
-async function cancelCrawl(): Promise<void> {
-  try {
-    await fetch(`${baseUrl}/api/sync/cancel`, {
-      method: "POST",
-      signal: AbortSignal.timeout(3_000),
-    });
-  } catch {
-    // The crawl may already be gone; the quit must not wait for it.
-  }
+  if (currentUrl !== "") createWindow(currentUrl);
 }
 
 /**
  * Closes the program for the update helper. The crawl was already checked
  * before the download and again before starting the helper, so no confirmation
- * dialog is needed here; stopping the local server releases the database file.
+ * dialog is needed here; closing the database handle lets the helper work on a
+ * free file as soon as this process exits.
  */
-async function quitForUpdate(): Promise<void> {
+function quitForUpdate(): void {
   quitting = true;
-  await stopServerIfRunning();
+  closeDatabase();
+  backend = null;
   app.quit();
 }
 
@@ -286,52 +288,43 @@ function registerUpdaterIpc(): void {
   ipcMain.handle("updater:dismiss", (event) => forWindow(event).dismiss());
 }
 
-async function confirmQuit(): Promise<void> {
-  if (server !== null) {
-    const running = await crawlRunning(baseUrl);
-    if (running) {
-      const answer = await dialog.showMessageBox({
-        type: "question",
-        title: "Вакансии Бобруйска",
-        message: "Идёт сбор вакансий",
-        detail:
-          "Если закрыть программу сейчас, сбор прервётся. При следующем запуске его можно начать заново кнопкой «Обновить».",
-        buttons: ["Закрыть программу", "Отмена"],
-        defaultId: 1,
-        cancelId: 1,
-        noLink: true,
-      });
-      if (answer.response !== 0) {
-        showWindow();
-        return;
-      }
-      await cancelCrawl();
+/** Wires the renderer's data requests to the desktop backend; only the app window may call them. */
+function registerAppIpc(): void {
+  ipcMain.handle("app:invoke", (event, method: string, payload?: unknown) => {
+    if (backend === null || window === null || event.sender !== window.webContents) {
+      throw new Error("app request from an unexpected sender");
     }
+    return backend.invoke(method, payload);
+  });
+}
+
+async function confirmQuit(): Promise<void> {
+  if (backend !== null && backend.crawlRunning()) {
+    const answer = await dialog.showMessageBox({
+      type: "question",
+      title: "Вакансии Бобруйска",
+      message: "Идёт сбор вакансий",
+      detail:
+        "Если закрыть программу сейчас, сбор прервётся. При следующем запуске его можно начать заново кнопкой «Обновить».",
+      buttons: ["Закрыть программу", "Отмена"],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (answer.response !== 0) {
+      showWindow();
+      return;
+    }
+    backend.cancelCrawl();
   }
 
   quitting = true;
-  if (server !== null) await stopServer(server);
+  closeDatabase();
+  backend = null;
   app.quit();
 }
 
-/** Stops the local server if one is running, and forgets its handle. */
-async function stopServerIfRunning(): Promise<void> {
-  if (server === null) return;
-  await stopServer(server);
-  server = null;
-}
-
 async function startupFailed(error: unknown): Promise<void> {
-  // The user closed the splash (or the app is already quitting): there is no
-  // window to hang a dialog on, and the failed start must not keep the app alive.
-  // Stop the server here as well: the quit path's own stop may be racing us.
-  if (startupAborted(quitting, liveWindow() !== null)) {
-    quitting = true;
-    await stopServerIfRunning();
-    app.quit();
-    return;
-  }
-
   const message = error instanceof Error ? error.message : String(error);
   const answer = await dialog.showMessageBox({
     type: "error",
@@ -348,9 +341,10 @@ async function startupFailed(error: unknown): Promise<void> {
     app.quit();
     return;
   }
-  // A retry must not leave the previous failed server running: it would keep
-  // its port and its database handle for the rest of the session.
-  await stopServerIfRunning();
+  // A retry must not keep a half-open handle or the failed backend around.
+  closeDatabase();
+  backend = null;
+  updater = null;
   try {
     await start();
   } catch (retryError) {
@@ -382,6 +376,8 @@ if (!gotLock) {
   void app.whenReady().then(async () => {
     Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate()));
     registerUpdaterIpc();
+    registerAppIpc();
+    if (!isDev) registerAppProtocol();
     try {
       await start();
     } catch (error) {

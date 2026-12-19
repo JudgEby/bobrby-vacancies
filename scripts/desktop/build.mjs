@@ -1,7 +1,7 @@
 import { execSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
@@ -10,14 +10,15 @@ import sharp from "sharp";
 import { missingRequired, pruneDeps } from "./prune.mjs";
 
 /**
- * `npm run desktop:build`: a Next.js standalone server, the crawl bundle with
- * its own dependency tree, the Electron main process and the installers.
+ * `npm run desktop:build`: the static UI build, the crawl bundle with its own
+ * dependency tree, the Electron main process and the installers.
  *
- * The crawl gets its own `node_modules` instead of sharing the server's: the
- * two are started by different Node copies (the server by Electron in its Node
- * role, the crawl the same way) and pinning a small tree per concern keeps
- * Next's file tracing from having to know about Tesseract workers and sharp
- * binaries. The price is one extra `npm install` per release build.
+ * The window loads the static UI through the app's own `app://` scheme and the
+ * main process answers its screens over IPC, using the better-sqlite3 that
+ * comes with the crawl's dependency tree. The crawl gets its own dependency
+ * tree because the two are started by different Node copies (the crawl by
+ * Electron in its Node role) and pinning a small tree per concern keeps the
+ * package explicit. The price is one `npm install` per release build.
  */
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -67,19 +68,21 @@ function checkUnpacked(unpacked) {
   }
 
   const mustExist = [
-  "resources/app/build/desktop/main.cjs",
-  "resources/app/build/desktop/preload.cjs",
-];
-for (const relativePath of mustExist) {
-  if (!existsSync(join(unpacked, ...relativePath.split("/")))) {
-    throw new Error(`the package is missing ${relativePath}`);
+    "resources/app/build/desktop/main.cjs",
+    "resources/app/build/desktop/preload.cjs",
+    "resources/web/index.html",
+    "resources/sync/sync.cjs",
+  ];
+  for (const relativePath of mustExist) {
+    if (!existsSync(join(unpacked, ...relativePath.split("/")))) {
+      throw new Error(`the package is missing ${relativePath}`);
+    }
   }
-}
 
-const mustBeGone = [
+  const mustBeGone = [
+    "resources/next",
     "resources/sync/deps/@tesseract.js-data/eng/4.0.0",
     "resources/sync/deps/@img/sharp-wasm32",
-    "resources/next/deps/@img/sharp-wasm32",
     "resources/sync/deps/tesseract.js-core/tesseract-core-lstm.wasm",
     "resources/sync/deps/better-sqlite3/prebuilds/linux-x64.node",
   ];
@@ -89,22 +92,9 @@ const mustBeGone = [
     }
   }
 
-  // Next traces better-sqlite3 into `.next/node_modules/better-sqlite3-<hash>`
-  // as well; that copy is pruned too and must keep only the target prebuild.
-  const tracedRoot = join(unpacked, "resources", "next", ".next", "node_modules");
-  const keepPrebuild = `${target.platform}-${target.arch}.node`;
-  if (existsSync(tracedRoot)) {
-    for (const entry of readdirSync(tracedRoot)) {
-      if (!entry.startsWith("better-sqlite3-")) continue;
-      const prebuilds = join(tracedRoot, entry, "prebuilds");
-      if (!existsSync(join(prebuilds, keepPrebuild))) {
-        throw new Error(`the traced ${entry} lost its ${keepPrebuild} prebuild`);
-      }
-      const others = readdirSync(prebuilds).filter((name) => name !== keepPrebuild);
-      if (others.length > 0) {
-        throw new Error(`the traced ${entry} still has other prebuilds: ${others.join(", ")}`);
-      }
-    }
+  const leaked = findDatabaseFiles(join(unpacked, "resources", "web"));
+  if (leaked.length > 0) {
+    throw new Error(`the packaged web folder contains database files: ${leaked.join(", ")}`);
   }
 }
 
@@ -161,45 +151,18 @@ function cleanDir(dir) {
 }
 cleanDir(out);
 
-console.log("desktop: next build");
-run("npm run build");
-
-console.log("desktop: copying the standalone server");
-const standalone = join(root, ".next", "standalone");
-if (!existsSync(join(standalone, "server.js"))) {
-  throw new Error("next build produced no .next/standalone/server.js");
+console.log("desktop: building the static web UI");
+run("npm run web:build");
+const webSource = join(root, "build", "web");
+if (!existsSync(join(webSource, "index.html"))) {
+  throw new Error("web:build produced no build/web/index.html");
 }
-// On Windows Next may link traced modules as junctions into the project's
-// node_modules; the packager cannot read through them and the link target is an
-// absolute path. Copying with dereference gives a plain, relocatable folder.
-const staged = join(out, "next");
-cpSync(standalone, staged, { recursive: true, dereference: true });
-// The packager's `!node_modules/**` filter also strips extraResources, so the
-// server's tree is renamed and found through NODE_PATH (see electron/main.ts).
-const stagedModules = join(staged, "node_modules");
-if (existsSync(stagedModules)) renameSync(stagedModules, join(staged, "deps"));
-cpSync(join(root, ".next", "static"), join(staged, ".next", "static"), {
-  recursive: true,
-});
-if (existsSync(join(root, "public"))) {
-  cpSync(join(root, "public"), join(staged, "public"), { recursive: true });
+const stagedWeb = join(out, "web");
+cpSync(webSource, stagedWeb, { recursive: true });
+const leakedWeb = findDatabaseFiles(stagedWeb);
+if (leakedWeb.length > 0) {
+  throw new Error(`the packaged web folder contains database files: ${leakedWeb.join(", ")}`);
 }
-
-// Next traced `data/` as a runtime file, and the owner's real database must
-// never travel into an installer; the packaged app creates an empty one on its
-// first launch. The check below turns a regression into a failed build, not a
-// leaked file.
-rmSync(join(staged, "data"), { recursive: true, force: true });
-const leaked = findDatabaseFiles(staged);
-if (leaked.length > 0) {
-  throw new Error(`the packaged tree contains database files: ${leaked.join(", ")}`);
-}
-
-const removedNext = [
-  ...pruneDeps(join(staged, "deps"), target),
-  ...pruneDeps(join(staged, ".next", "node_modules"), target),
-];
-console.log(`desktop: pruned ${removedNext.length} entries from next deps`);
 
 console.log("desktop: installing the crawl dependencies");
 mkdirSync(syncDir, { recursive: true });
@@ -225,7 +188,7 @@ run("npm install --omit=dev --no-audit --no-fund", syncDir);
 
 // The packager's `!node_modules/**` app filter also strips extraResources, so
 // the crawl's tree is renamed: Node finds it through NODE_PATH, which the main
-// process sets for the server and the crawl inherits.
+// process sets for itself and passes on to the crawl.
 renameSync(join(syncDir, "node_modules"), join(syncDir, "deps"));
 
 const removedSync = pruneDeps(join(syncDir, "deps"), target);
@@ -257,6 +220,8 @@ if (syncBundle.includes("import_meta")) {
 }
 
 console.log("desktop: bundling the Electron main process");
+// The app package has no node_modules: main resolves better-sqlite3 from the
+// crawl's dependency tree through the packaged shim.
 await build({
   entryPoints: [join(root, "electron", "main.ts")],
   outfile: join(out, "main.cjs"),
@@ -265,6 +230,7 @@ await build({
   format: "cjs",
   target: "node22",
   external: ["electron"],
+  alias: { "better-sqlite3": join(root, "electron", "packaged-better-sqlite3.ts") },
   logLevel: "info",
 });
 
@@ -303,7 +269,6 @@ if (readFileSync(join(smokeDir, "smoke-ocr.cjs"), "utf8").includes("import_meta"
   throw new Error("smoke-ocr.cjs still contains import.meta; a CommonJS bundle cannot run it");
 }
 
-assertRequired(join(staged, "deps"), "next");
 assertRequired(join(syncDir, "deps"), "sync");
 
 console.log("desktop: rendering the icon");
@@ -337,12 +302,7 @@ try {
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: "1",
-        // Same order `buildSyncSpawn()` gives the real crawl: its own tree
-        // first, then the server's traced tree.
-        NODE_PATH: [
-          join(unpacked, "resources", "sync", "deps"),
-          join(unpacked, "resources", "next", "deps"),
-        ].join(delimiter),
+        NODE_PATH: join(unpacked, "resources", "sync", "deps"),
       },
       encoding: "utf8",
       timeout: 120_000,

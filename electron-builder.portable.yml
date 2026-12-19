@@ -15,8 +15,8 @@ files:
   - package.json
   - "!node_modules/**/*"
 extraResources:
-  - from: build/desktop/next
-    to: next
+  - from: build/desktop/web
+    to: web
   - from: build/desktop/sync
     to: sync
     filter:

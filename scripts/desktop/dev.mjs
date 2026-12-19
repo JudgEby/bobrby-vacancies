@@ -25,7 +25,9 @@ await build({
   platform: "node",
   format: "cjs",
   target: "node22",
-  external: ["electron"],
+  // Development runs from inside the repository, so the main process resolves
+  // better-sqlite3 from the project's own node_modules.
+  external: ["electron", "better-sqlite3"],
   logLevel: "info",
 });
 
