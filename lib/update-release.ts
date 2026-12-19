@@ -6,8 +6,9 @@ import type { UpdateFlavor } from "./update-types";
  * code so the decision is tested directly.
  *
  * The release is published by `scripts/release.mjs` with the installer
- * `Bobrby-Vacancies-Setup-<version>.exe` and the portable archive
- * `Bobrby-Vacancies-<version>-win-x64.zip`. GitHub reports each asset's SHA-256
+ * `Bobrby-Vacancies-Setup-<version>.exe`, the portable archive
+ * `Bobrby-Vacancies-<version>-win-x64.zip` and the Android APK
+ * `Bobrby-Vacancies-<version>-android.apk`. GitHub reports each asset's SHA-256
  * in its `digest` field (`sha256:<64 hex>`); an asset without one is never
  * installed.
  */
@@ -36,9 +37,9 @@ export function compareVersions(a: string, b: string): number {
 }
 
 export function assetNameFor(flavor: UpdateFlavor, version: string): string {
-  return flavor === "installed"
-    ? `Bobrby-Vacancies-Setup-${version}.exe`
-    : `Bobrby-Vacancies-${version}-win-x64.zip`;
+  if (flavor === "installed") return `Bobrby-Vacancies-Setup-${version}.exe`;
+  if (flavor === "android") return `Bobrby-Vacancies-${version}-android.apk`;
+  return `Bobrby-Vacancies-${version}-win-x64.zip`;
 }
 
 /** The lowercase hex SHA-256 from a GitHub `digest` value, or null when unusable. */

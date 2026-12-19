@@ -5,7 +5,7 @@
  * This module has no Node or Electron imports: the browser bundle includes the
  * types and the dialog's vocabulary without pulling in the updater.
  */
-export type UpdateFlavor = "installed" | "portable";
+export type UpdateFlavor = "installed" | "portable" | "android";
 
 export type UpdatePhase =
   | "idle"
@@ -24,6 +24,8 @@ export type UpdateErrorCode =
   | "download"
   | "extract"
   | "launch"
+  | "permission"
+  | "install"
   | "crawl-running"
   | "unknown";
 

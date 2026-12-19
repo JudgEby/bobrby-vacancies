@@ -38,7 +38,7 @@ describe("updateView", () => {
       }),
     );
     expect(view.title).toBe("Доступно обновление 1.2.0");
-    expect(view.message).toContain("откроется снова");
+    expect(view.message).toContain("установит новую версию");
     expect(view.message).toContain("останутся на месте");
     expect(view.versions).toBe("Сейчас установлена версия 1.0.0. Новая версия — 1.2.0.");
     expect(view.notes).toBe("Что нового:\n- быстрее сбор");
@@ -66,6 +66,8 @@ describe("updateView", () => {
       }),
     );
     expect(view.title).toBe("Загружается обновление 1.2.0");
+    expect(view.message).toContain("проверит его и установит новую версию");
+    expect(view.message).not.toContain("закроется");
     expect(view.progress).toBeCloseTo(0.25);
     expect(view.progressText).toBe("1,0 из 4,0 МБ");
     expect(view.confirm).toBeNull();
@@ -172,6 +174,22 @@ describe("updateView", () => {
     );
     expect(launch.title).toBe("Не удалось запустить установку");
     expect(launch.confirm).toEqual({ kind: "install", label: "Повторить" });
+
+    const install = updateView(
+      state({ phase: "error", error: { code: "install", retry: "install" } }),
+    );
+    expect(install.title).toBe("Не удалось запустить установку");
+    expect(install.message).toContain("Системный установщик не открылся");
+    expect(install.confirm).toEqual({ kind: "install", label: "Повторить" });
+
+    const permission = updateView(
+      state({ phase: "error", error: { code: "permission", retry: "install" } }),
+    );
+    expect(permission.title).toBe("Нужно разрешение");
+    expect(permission.message).toContain("Разрешите этой программе установку приложений");
+    expect(permission.message).toContain("Повторить");
+    expect(permission.confirm).toEqual({ kind: "install", label: "Повторить" });
+    expect(permission.close).toEqual({ action: "close", label: "Закрыть" });
 
     const crawl = updateView(
       state({

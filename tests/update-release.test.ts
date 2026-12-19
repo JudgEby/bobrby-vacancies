@@ -10,6 +10,7 @@ import {
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const ZIP_DIGEST = `sha256:${"b".repeat(64)}`;
+const APK_DIGEST = `sha256:${"c".repeat(64)}`;
 
 function release(overrides: Record<string, unknown> = {}) {
   return {
@@ -27,6 +28,12 @@ function release(overrides: Record<string, unknown> = {}) {
         browser_download_url: "https://github.com/x/y/releases/download/v1.2.0/portable.zip",
         size: 140_000_000,
         digest: ZIP_DIGEST,
+      },
+      {
+        name: "Bobrby-Vacancies-1.2.0-android.apk",
+        browser_download_url: "https://github.com/x/y/releases/download/v1.2.0/android.apk",
+        size: 30_000_000,
+        digest: APK_DIGEST,
       },
     ],
     ...overrides,
@@ -57,6 +64,7 @@ describe("asset names", () => {
   it("matches the names scripts/release.mjs uploads", () => {
     expect(assetNameFor("installed", "1.2.0")).toBe("Bobrby-Vacancies-Setup-1.2.0.exe");
     expect(assetNameFor("portable", "1.2.0")).toBe("Bobrby-Vacancies-1.2.0-win-x64.zip");
+    expect(assetNameFor("android", "1.2.0")).toBe("Bobrby-Vacancies-1.2.0-android.apk");
   });
 });
 
@@ -107,6 +115,41 @@ describe("pickUpdate", () => {
         sha256: "b".repeat(64),
       });
     }
+  });
+
+  it("offers the android APK to the phone build", () => {
+    const result = pickUpdate("1.0.0", release(), "android");
+    expect(result).toEqual({
+      kind: "available",
+      offer: {
+        version: "1.2.0",
+        notes: "Что нового:\n- быстрее сбор",
+        asset: {
+          name: "Bobrby-Vacancies-1.2.0-android.apk",
+          url: "https://github.com/x/y/releases/download/v1.2.0/android.apk",
+          size: 30_000_000,
+          sha256: "c".repeat(64),
+        },
+      },
+    });
+  });
+
+  it("refuses an android release without the APK or its digest", () => {
+    const missingAsset = release();
+    missingAsset.assets = missingAsset.assets.slice(0, 2);
+    expect(pickUpdate("1.0.0", missingAsset, "android")).toMatchObject({
+      kind: "no-asset",
+      version: "1.2.0",
+      missing: "asset",
+    });
+
+    const missingDigest = release();
+    (missingDigest.assets[2] as { digest?: string }).digest = undefined;
+    expect(pickUpdate("1.0.0", missingDigest, "android")).toMatchObject({
+      kind: "no-asset",
+      version: "1.2.0",
+      missing: "digest",
+    });
   });
 
   it("does not offer the same or an older version", () => {
