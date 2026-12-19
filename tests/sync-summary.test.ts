@@ -71,6 +71,18 @@ describe("describeLastRun", () => {
     );
   });
 
+  it("names an interrupted run as interrupted", () => {
+    expect(
+      describeLastRun(
+        run({
+          status: "failed",
+          error: "interrupted: the app was closed while the crawl was running",
+        }),
+        NOW,
+      ),
+    ).toBe("Последний сбор: сегодня, 12:15 — прерван");
+  });
+
   it("reports a crawl that is still running", () => {
     const running = run({ status: "running", finishedAt: null, pagesDone: 7 });
     expect(describeLastRun(running, NOW)).toBe("Сбор идёт · 7 из 19 страниц");

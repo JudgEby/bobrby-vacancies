@@ -1,3 +1,4 @@
+import { isInterruptedRun } from "../core/domain/sync";
 import { formatSyncMoment } from "./format";
 import type { SyncRun, SyncRunStatus } from "./sync-runs";
 
@@ -48,7 +49,11 @@ export function describeLastRun(run: SyncRun | null, now: Date): string | null {
   }
 
   const when = run.finishedAt === null ? "время неизвестно" : formatSyncMoment(run.finishedAt, now);
-  if (run.status === "failed") return `Последний сбор: ${when} — не удался`;
+  if (run.status === "failed") {
+    return isInterruptedRun(run)
+      ? `Последний сбор: ${when} — прерван`
+      : `Последний сбор: ${when} — не удался`;
+  }
 
   const pages = run.pagesTotal === null ? "" : ` · страниц ${run.pagesDone} из ${run.pagesTotal}`;
   return `Последний сбор: ${when} — ${syncOutcomeLabel(run.status)} · найдено ${run.found}${pages}`;

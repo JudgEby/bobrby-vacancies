@@ -53,11 +53,34 @@ export function holdsLock(run: Pick<SyncRun, "heartbeatAt">, now: Date): boolean
   return (now.getTime() - Date.parse(run.heartbeatAt)) / MINUTE_MS < STALE_LOCK_MINUTES;
 }
 
+/**
+ * The mark of a run that was closed because the app went away while it was
+ * running. Such a row is `failed` like any other, but it was not a finished
+ * attempt, so the automatic rule does not wait `AUTO_SYNC_RETRY_MINUTES` after
+ * it. The reason rides in `sync_runs.error` — the schema stays unchanged.
+ */
+export const INTERRUPTED_PREFIX = "interrupted: ";
+
+/** The error text of a run closed by startup reconciliation. */
+export function interruptedError(reason: string): string {
+  return `${INTERRUPTED_PREFIX}${reason}`;
+}
+
+/** The one interruption note the Android app writes on startup. */
+export const INTERRUPTED_ERROR = interruptedError(
+  "the app was closed while the crawl was running",
+);
+
+/** Whether a run row carries the interruption marker in its error text. */
+export function isInterruptedRun(run: Pick<SyncRun, "error">): boolean {
+  return run.error !== null && run.error.startsWith(INTERRUPTED_PREFIX);
+}
+
 /** The three run rows and the switch the automatic-refresh rule looks at. */
 export interface AutoSyncInput {
   enabled: boolean;
   current: Pick<SyncRun, "heartbeatAt"> | null;
-  newest: Pick<SyncRun, "finishedAt"> | null;
+  newest: (Pick<SyncRun, "finishedAt"> & { error?: string | null }) | null;
   lastCompleted: Pick<SyncRun, "finishedAt"> | null;
 }
 
@@ -75,7 +98,12 @@ export function isAutoSyncDue(input: AutoSyncInput, now: Date): boolean {
   if (input.current !== null && holdsLock(input.current, now)) return false;
 
   const newest = input.newest;
-  if (newest !== null && newest.finishedAt !== null) {
+  // An interruption is not a finished attempt: the next launch retries at once.
+  if (
+    newest !== null &&
+    newest.finishedAt !== null &&
+    !isInterruptedRun({ error: newest.error ?? null })
+  ) {
     const silent = (now.getTime() - Date.parse(newest.finishedAt)) / MINUTE_MS;
     if (silent < AUTO_SYNC_RETRY_MINUTES) return false;
   }
