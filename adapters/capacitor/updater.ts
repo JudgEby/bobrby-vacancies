@@ -7,9 +7,14 @@ import {
   type UpdateErrorCode,
   type UpdateState,
 } from "../../lib/update-types";
-import type { BobrbyUpdaterNative, UpdaterProgressEvent } from "./updater-native";
+import type {
+  BobrbyUpdaterNative,
+  UpdaterInstallResult,
+  UpdaterProgressEvent,
+} from "./updater-native";
 
 const CHECK_TIMEOUT_MS = 15_000;
+const INSTALL_TIMEOUT_MS = 15_000;
 const PROGRESS_INTERVAL_MS = 100;
 const RELEASE_HEADERS = {
   Accept: "application/vnd.github+json",
@@ -29,6 +34,8 @@ export interface CapacitorUpdaterDeps {
   native: BobrbyUpdaterNative;
   http?: UpdateFeedHttp;
   now?: () => Date;
+  /** How long to wait for the native installer call before showing a retryable error. */
+  installTimeoutMs?: number;
 }
 
 export interface CapacitorUpdater extends BobrbyUpdaterBridge {
@@ -38,6 +45,31 @@ export interface CapacitorUpdater extends BobrbyUpdaterBridge {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+async function withInstallTimeout(
+  operation: Promise<UpdaterInstallResult>,
+  timeoutMs: number,
+): Promise<UpdaterInstallResult> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<UpdaterInstallResult>((resolve) => {
+        timer = setTimeout(
+          () =>
+            resolve({
+              ok: false,
+              code: "launch",
+              detail: "the installer did not answer in time",
+            }),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
 }
 
 function createCapacitorUpdateHttp(): UpdateFeedHttp {
@@ -202,13 +234,9 @@ export function createCapacitorUpdater(deps: CapacitorUpdaterDeps): CapacitorUpd
           };
           notify();
         } else {
-          const code =
-            error instanceof Error && (error as Error & { code?: UpdateErrorCode }).code === "network"
-              ? "network"
-              : "network";
           emit({
             phase: "error",
-            error: { code, retry: "check", detail: describe(error) },
+            error: { code: "network", retry: "check", detail: describe(error) },
           });
         }
       }
@@ -269,6 +297,7 @@ export function createCapacitorUpdater(deps: CapacitorUpdaterDeps): CapacitorUpd
             error: null,
           });
           if (cancelRequested) {
+            cancelRequested = false;
             emit({
               phase: "available",
               receivedBytes: 0,
@@ -301,6 +330,17 @@ export function createCapacitorUpdater(deps: CapacitorUpdaterDeps): CapacitorUpd
             });
             return state;
           }
+          if (cancelRequested) {
+            cancelRequested = false;
+            verified = null;
+            emit({
+              phase: "available",
+              receivedBytes: 0,
+              totalBytes: currentOffer.asset.size,
+              error: null,
+            });
+            return state;
+          }
           if (typeof result.path !== "string" || result.path === "") {
             emit({
               phase: "error",
@@ -325,6 +365,17 @@ export function createCapacitorUpdater(deps: CapacitorUpdaterDeps): CapacitorUpd
           });
           return state;
         }
+        if (cancelRequested) {
+          cancelRequested = false;
+          verified = null;
+          emit({
+            phase: "available",
+            receivedBytes: 0,
+            totalBytes: currentOffer.asset.size,
+            error: null,
+          });
+          return state;
+        }
 
         emit({
           phase: "installing",
@@ -334,7 +385,10 @@ export function createCapacitorUpdater(deps: CapacitorUpdaterDeps): CapacitorUpd
           totalBytes: currentOffer.asset.size,
           error: null,
         });
-        const installed = await native.install({ path });
+        const installed = await withInstallTimeout(
+          native.install({ path }),
+          deps.installTimeoutMs ?? INSTALL_TIMEOUT_MS,
+        );
         if (installed.ok) {
           emit({
             phase: "available",

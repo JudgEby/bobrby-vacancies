@@ -176,10 +176,14 @@ owner's release and phone; stabilisation and the owner guide are Phase 16.
   ignored after the phase leaves `downloading`.
 - A verified download is cached per offered version: after a `permission`
   error the retry installs the same path without downloading again; a `missing`
-  result clears it so the next retry downloads again. After the installer
-  starts, the state returns to `available` (the dialog does not stay
-  unclosable behind Android's installer). Installer failures map to the
-  `install` error with retry `install`.
+  result clears it so the next retry downloads again. A cancel pressed while
+  the download finishes wins: the verified file is dropped and the state
+  returns to `available`. The native install call has a 15 s backstop
+  (`installTimeoutMs` in tests) so a lost `PluginCall` becomes the retryable
+  `install` error instead of an unclosable dialog. After the installer starts,
+  the state returns to `available` (the dialog does not stay unclosable behind
+  Android's installer). Installer failures map to the `install` error with
+  retry `install`.
 - `web/src/native.ts` publishes the bridge as `window.bobrbyUpdater` before
   React renders (`publishUpdater`) and calls `startSilentCheck()`; the shared
   `UpdateProvider` then shows the sidebar's «Обновить программу»,
@@ -201,8 +205,10 @@ owner's release and phone; stabilisation and the owner guide are Phase 16.
     thread.
   - `cancelDownload()` sets the atomic cancel flag and disconnects the active
     connection so a blocked read unblocks.
-  - `install({ path })` accepts only an existing `.apk` inside the canonical
-    `cacheDir/updates` folder (else `{ ok: false, code: "missing" }`). On API
+  - `install({ path })` accepts only an existing `.apk` directly inside the
+    canonical `cacheDir/updates` folder — the canonical parent must equal the
+    updates folder, so nested paths are refused (else
+    `{ ok: false, code: "missing" }`). On API
     >= 26, when `canRequestPackageInstalls()` is false, it opens
     `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES` for this package and resolves
     `{ ok: false, code: "permission" }`; on API < 26 it lets Android's own

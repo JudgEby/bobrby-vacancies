@@ -269,6 +269,18 @@ if (readFileSync(join(smokeDir, "smoke-ocr.cjs"), "utf8").includes("import_meta"
   throw new Error("smoke-ocr.cjs still contains import.meta; a CommonJS bundle cannot run it");
 }
 
+console.log("desktop: bundling the packaged main SQLite smoke test");
+await build({
+  entryPoints: [join(root, "scripts", "desktop", "smoke-main.ts")],
+  outfile: join(smokeDir, "smoke-main.cjs"),
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node22",
+  alias: { "better-sqlite3": join(root, "electron", "packaged-better-sqlite3.ts") },
+  logLevel: "info",
+});
+
 assertRequired(join(syncDir, "deps"), "sync");
 
 console.log("desktop: rendering the icon");
@@ -289,6 +301,7 @@ checkUnpacked(unpacked);
 
 const expectedPhone = "+375296319585";
 let smoke;
+let mainSmoke;
 try {
   smoke = spawnSync(
     join(unpacked, "Bobrby Vacancies.exe"),
@@ -308,6 +321,21 @@ try {
       timeout: 120_000,
     },
   );
+  mainSmoke = spawnSync(
+    join(unpacked, "Bobrby Vacancies.exe"),
+    [join(smokeDir, "smoke-main.cjs")],
+    {
+      cwd: smokeDir,
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: "1",
+        // The shim itself must add resources/sync/deps and rebuild Node paths.
+        NODE_PATH: "",
+      },
+      encoding: "utf8",
+      timeout: 60_000,
+    },
+  );
 } finally {
   rmSync(smokeDir, { recursive: true, force: true });
 }
@@ -316,6 +344,13 @@ if (smoke.status !== 0 || !smokeOut.includes(`smoke: ok ${expectedPhone}`)) {
   throw new Error(`the packaged OCR smoke test failed (status ${smoke.status}): ${smokeOut}`);
 }
 console.log(`desktop: ${smokeOut.split(/\r?\n/).filter(Boolean).pop()}`);
+const mainSmokeOut = `${mainSmoke.stdout ?? ""}${mainSmoke.stderr ?? ""}`.trim();
+if (mainSmoke.status !== 0 || !mainSmokeOut.includes("smoke-main: ok")) {
+  throw new Error(
+    `the packaged main SQLite smoke test failed (status ${mainSmoke.status}): ${mainSmokeOut}`,
+  );
+}
+console.log(`desktop: ${mainSmokeOut.split(/\r?\n/).filter(Boolean).pop()}`);
 
 const installer = join(out, "release", `Bobrby-Vacancies-Setup-${pkg.version}.exe`);
 const zip = join(out, "release", `Bobrby-Vacancies-${pkg.version}-win-x64.zip`);

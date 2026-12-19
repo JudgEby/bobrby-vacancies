@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -59,6 +59,7 @@ interface HarnessOptions {
   releaseError?: Error;
   releaseStatus?: number;
   crawl?: () => boolean;
+  installTimeoutMs?: number;
   download?: (
     options: DownloadOptions,
     progress: (event: UpdaterProgressEvent) => void,
@@ -135,6 +136,9 @@ function createHarness(options: HarnessOptions = {}): Harness {
     native,
     http,
     now: () => NOW,
+    ...(options.installTimeoutMs === undefined
+      ? {}
+      : { installTimeoutMs: options.installTimeoutMs }),
   });
   harness.updater.onState((state) => harness.states.push(state));
   return harness;
@@ -321,6 +325,63 @@ describe("createCapacitorUpdater", () => {
     });
     expect(harness.installs).toEqual([]);
     await harness.updater.close();
+  });
+
+  it("does not install when the download finishes after the user cancelled", async () => {
+    const releaser = { fn: null as ((result: UpdaterDownloadResult) => void) | null };
+    const started = { fn: null as (() => void) | null };
+    const downloadStarted = new Promise<void>((resolve) => {
+      started.fn = resolve;
+    });
+    const harness = createHarness({
+      download: () =>
+        new Promise<UpdaterDownloadResult>((resolve) => {
+          releaser.fn = resolve;
+          started.fn?.();
+        }),
+    });
+    await harness.updater.check();
+
+    const pending = harness.updater.downloadAndInstall();
+    await downloadStarted;
+    await harness.updater.cancel();
+    releaser.fn?.({ ok: true, path: APK_PATH, bytes: APK_SIZE });
+    const final = await pending;
+
+    expect(final).toMatchObject({ phase: "available", error: null });
+    expect(harness.installs).toEqual([]);
+
+    harness.options.download = undefined;
+    const retry = await harness.updater.downloadAndInstall();
+    expect(harness.downloads).toHaveLength(2);
+    expect(harness.installs).toEqual([APK_PATH]);
+    expect(retry.phase).toBe("available");
+    await harness.updater.close();
+  });
+
+  it("ends the installing wait with a retryable error when the installer call never answers", async () => {
+    const harness = createHarness({
+      installTimeoutMs: 25,
+      install: () => new Promise<UpdaterInstallResult>(() => {}),
+    });
+    await harness.updater.check();
+
+    const final = await harness.updater.downloadAndInstall();
+
+    expect(final).toMatchObject({
+      phase: "error",
+      error: { code: "install", retry: "install" },
+    });
+    expect(final.error?.detail).toContain("did not answer");
+    await harness.updater.close();
+  });
+
+  it("has no duplicated network-error ternary left in the updater source", () => {
+    const source = readFileSync(
+      join(__dirname, "..", "adapters", "capacitor", "updater.ts"),
+      "utf8",
+    );
+    expect(source).not.toMatch(/\?\s*"network"\s*:\s*"network"/);
   });
 
   it("refuses to start while a crawl runs and retries once it has stopped", async () => {

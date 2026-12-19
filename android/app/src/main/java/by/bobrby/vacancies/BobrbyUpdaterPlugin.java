@@ -59,8 +59,8 @@ public class BobrbyUpdaterPlugin extends Plugin {
     private File fileInsideUpdates(String path) throws IOException {
         File dir = updatesDir();
         File file = new File(path).getCanonicalFile();
-        String prefix = dir.getCanonicalPath() + File.separator;
-        if (!file.getCanonicalPath().startsWith(prefix)) {
+        File parent = file.getParentFile();
+        if (parent == null || !parent.getCanonicalPath().equals(dir.getCanonicalPath())) {
             throw new IOException("path is outside the updates folder: " + path);
         }
         return file;

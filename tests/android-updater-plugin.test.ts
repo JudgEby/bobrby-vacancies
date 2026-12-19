@@ -46,6 +46,7 @@ describe("Android native updater plugin", () => {
     const plugin = text(PLUGIN_PATH);
     expect(plugin).toContain("getCanonicalFile");
     expect(plugin).toContain("getCanonicalPath");
+    expect(plugin).toContain("getParentFile");
     expect(plugin).toMatch(/matches\(|Pattern\./);
     expect(plugin).toContain('endsWith(".apk")');
   });

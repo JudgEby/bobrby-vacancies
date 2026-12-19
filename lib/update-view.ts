@@ -189,9 +189,7 @@ export function updateView(state: UpdateState): UpdateView {
     case "installing":
       return {
         title: "Установка обновления",
-        message:
-          "Программа закроется, установит новую версию и откроется снова. " +
-          "Ваши данные останутся на месте.",
+        message: "Устанавливаем новую версию. Ваши данные останутся на месте.",
         versions,
         notes: null,
         progress: null,

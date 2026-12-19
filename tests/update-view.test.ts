@@ -121,7 +121,9 @@ describe("updateView", () => {
       state({ phase: "installing", latestVersion: "1.2.0", totalBytes: 4096, receivedBytes: 4096 }),
     );
     expect(installing.title).toBe("Установка обновления");
-    expect(installing.message).toContain("закроется");
+    expect(installing.message).toContain("Устанавливаем новую версию");
+    expect(installing.message).toContain("останутся на месте");
+    expect(installing.message).not.toContain("закроется");
     expect(installing.confirm).toBeNull();
     expect(installing.close).toBeNull();
     expect(installing.busy).toBe(true);

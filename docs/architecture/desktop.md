@@ -4,7 +4,7 @@ Covers: `electron/` (`main.ts`, `app-protocol.ts`, `app-backend.ts`,
 `ipc-backend.ts`, `packaged-better-sqlite3.ts`, `data-dir.ts`, `diagnostics.ts`,
 `url.ts`, `window-state.ts`, `updater.ts`, `update-download.ts`,
 `update-stage.ts`, `update-helper.ts`, `preload.ts`), `scripts/desktop/`
-(the build, dev, prune and OCR smoke scripts), `scripts/release.mjs`,
+(the build, dev, prune and packaged smoke scripts), `scripts/release.mjs`,
 `scripts/android/collect-apk.mjs`, `electron-builder.yml`,
 `electron-builder.portable.yml`, the `NEXT_PUBLIC_APP_VERSION` entry in
 `next.config.ts`, the first-run branch in `app/page.tsx`, the version line and
@@ -192,7 +192,11 @@ cannot fall back to the project's `node_modules`), executed by
 `Bobrby Vacancies.exe` with `ELECTRON_RUN_AS_NODE=1` and `NODE_PATH` pointing at
 the packaged `sync/deps`, as the crawl gets it; the folder is removed afterwards.
 It opens an in-memory SQLite database, parses HTML with cheerio and recognises
-`tests/fixtures/ocr-samples/phone-01.png` as `+375296319585`.
+`tests/fixtures/ocr-samples/phone-01.png` as `+375296319585`. A second smoke,
+`scripts/desktop/smoke-main.ts` bundled with the same `better-sqlite3` alias and
+run as `ELECTRON_RUN_AS_NODE=1` with `NODE_PATH` cleared, opens `:memory:` and
+proves the shim itself adds `resources/sync/deps` and rebuilds Node's lookup
+paths at runtime.
 
 The icon is rendered from `app/icon.svg` with sharp at build time. The version
 comes from `package.json` and reaches the UI through

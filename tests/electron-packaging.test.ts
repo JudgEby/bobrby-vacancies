@@ -54,6 +54,19 @@ describe("desktop packaging on the static UI", () => {
     expect(dev).toContain("external");
   });
 
+  it("bundles and runs a packaged smoke test for the runtime SQLite shim", () => {
+    expect(existsSync(join(ROOT, "scripts/desktop/smoke-main.ts"))).toBe(true);
+    const smoke = text("scripts/desktop/smoke-main.ts");
+    expect(smoke).toContain('from "better-sqlite3"');
+    expect(smoke).toContain("SELECT 1");
+    expect(smoke).toContain("smoke-main: ok");
+    expect(build).toContain("smoke-main.ts");
+    expect(build).toContain("smoke-main.cjs");
+    expect(build).toContain("packaged-better-sqlite3.ts");
+    expect(build).toContain('NODE_PATH: ""');
+    expect(build).toContain("smoke-main: ok");
+  });
+
   it("no longer asks Next for a standalone build the desktop does not use", () => {
     const nextConfig = text("next.config.ts");
     expect(nextConfig).not.toContain('output: "standalone"');
