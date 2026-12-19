@@ -9,8 +9,9 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "web:assets": "node scripts/web-assets.mjs",
     "web:dev": "vite --config vite.config.mts",
-    "web:build": "vite build --config vite.config.mts",
+    "web:build": "node scripts/web-assets.mjs && vite build --config vite.config.mts",
     "web:preview": "vite preview --config vite.config.mts",
     "sync": "tsx scripts/sync.ts",
     "desktop:dev": "node scripts/desktop/dev.mjs",
@@ -18,6 +19,11 @@
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
+    "@capacitor-community/sqlite": "^8.1.1",
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/cli": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
     "@tesseract.js-data/eng": "^1.0.0",
     "better-sqlite3": "^13.2.0",
     "cheerio": "^1.2.0",

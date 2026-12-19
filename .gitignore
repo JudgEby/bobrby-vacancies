@@ -7,6 +7,13 @@ out/
 build/
 next-env.d.ts
 
+# Generated web assets (OCR runtime copied from node_modules by scripts/web-assets.mjs)
+web/public/tesseract/
+web/public/tessdata/
+
+# Local Android toolchain settings
+android/local.properties
+
 # Local database and caches
 data/*.db
 data/*.db-shm

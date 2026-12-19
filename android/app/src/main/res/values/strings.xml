@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Вакансии Бобруйска</string>
+    <string name="title_activity_main">Вакансии Бобруйска</string>
+    <string name="package_name">by.bobrby.vacancies</string>
+    <string name="custom_url_scheme">by.bobrby.vacancies</string>
+</resources>
