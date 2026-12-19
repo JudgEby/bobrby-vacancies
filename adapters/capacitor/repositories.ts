@@ -1,0 +1,1235 @@
+import {
+  ACTION_LOG_LIMIT,
+  parseBatch,
+  parseTagSnapshot,
+  type ActionChip,
+  type ActionLogEntry,
+  type LoggedAction,
+  type NewAction,
+} from "../../core/domain/action-log";
+import type { PreparedVacancy } from "../../core/domain/cards";
+import {
+  TagNameTakenError,
+  TagNotFoundError,
+  UnknownVacancyError,
+} from "../../core/domain/errors";
+import { pluralVacancies } from "../../core/domain/format";
+import type {
+  ListWindow,
+  TagRef,
+  TagSnapshot,
+  TagSummary,
+  UpsertResult,
+  VacancyContactRow,
+  VacancyDetail,
+  VacancyFacts,
+  VacancyStatus,
+  VacancySummary,
+  VacancyTab,
+} from "../../core/domain/models";
+import { STALE_LOCK_MINUTES, SyncLockedError } from "../../core/domain/sync";
+import type { SyncRun, SyncRunPatch, SyncRunStatus } from "../../core/domain/sync";
+import {
+  EMPTY_TAG_FILTER,
+  UNTAGGED_TAG_FILTER,
+  isTagFilterActive,
+  parseTagFilter,
+  type TagFilterState,
+} from "../../core/domain/tag-filter";
+import { normaliseTagName, sortTags, tagNameKey } from "../../core/domain/tags";
+import type {
+  CachedOcrRow,
+  OcrCandidate,
+  Repositories,
+} from "../../core/ports/repositories";
+import { matchesQuery } from "../../lib/search";
+import { bytesOf, bytesToBase64 } from "./bytes";
+import type { SqlDriver, SqlRow, SqlValue } from "./sql-driver";
+
+/**
+ * The Capacitor repository adapter: the same SQL and the same contracts as the
+ * desktop `adapters/desktop/repositories.ts`, written against the async
+ * `SqlDriver` so it runs over the phone's SQLite bridge.
+ *
+ * One promise queue serialises every call. A transaction holds the queue while
+ * its `begin` .. `commit` runs. The browser has no `AsyncLocalStorage`, so the
+ * "outer repositories inside transaction work" guard is a flag around the
+ * synchronous invocation of the work callback: a call made right there is
+ * rejected instead of queueing behind the open transaction; calls from outside
+ * queue as usual. The `tx` repositories passed to the work callback always run.
+ */
+export function createCapacitorRepositories(driver: SqlDriver): Repositories {
+  let queue: Promise<unknown> = Promise.resolve();
+  let insideWork = false;
+
+  function enqueue<T>(work: () => T | Promise<T>): Promise<T> {
+    const run = queue.then(work, work);
+    queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  const all = (sql: string, params: SqlValue[] = []): Promise<SqlRow[]> =>
+    driver.query(sql, params);
+
+  async function first(sql: string, params: SqlValue[] = []): Promise<SqlRow | undefined> {
+    const rows = await driver.query(sql, params);
+    return rows[0];
+  }
+
+  function isUniqueViolation(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error);
+    return message.includes("UNIQUE constraint failed");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Vacancies
+  // ---------------------------------------------------------------------------
+
+  async function writePreparedVacancy(
+    prepared: PreparedVacancy,
+    now: Date,
+  ): Promise<UpsertResult> {
+    const nowIso = now.toISOString();
+    const hash = prepared.contentHash;
+    const existing = await first(
+      "SELECT id, content_hash FROM vacancies WHERE external_id = ?",
+      [prepared.externalId],
+    );
+
+    let id: number;
+    let inserted = false;
+    let contentUpdated = false;
+
+    if (existing === undefined) {
+      const info = await driver.run(
+        `INSERT INTO vacancies (
+           external_id, url, title, description_html, description_text,
+           salary_raw, contact_name, company, company_url, unp, city,
+           published_raw, published_at, is_vip,
+           first_seen_at, last_seen_at, removed_at, content_hash
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+        [
+          prepared.externalId,
+          prepared.url,
+          prepared.title,
+          prepared.descriptionHtml,
+          prepared.descriptionText,
+          prepared.salaryRaw,
+          prepared.contactName,
+          prepared.company,
+          prepared.companyUrl,
+          prepared.unp,
+          prepared.city,
+          prepared.publishedRaw,
+          prepared.publishedAt,
+          prepared.isVip ? 1 : 0,
+          nowIso,
+          nowIso,
+          hash,
+        ],
+      );
+      id = info.lastId;
+      inserted = true;
+    } else {
+      id = Number(existing.id);
+      contentUpdated = existing.content_hash !== hash;
+      await driver.run(
+        `UPDATE vacancies SET
+           url = ?, title = ?, description_html = ?, description_text = ?,
+           salary_raw = ?, contact_name = ?, company = ?, company_url = ?,
+           unp = ?, city = ?, published_raw = ?, published_at = ?, is_vip = ?,
+           last_seen_at = ?, removed_at = NULL, content_hash = ?
+         WHERE id = ?`,
+        [
+          prepared.url,
+          prepared.title,
+          prepared.descriptionHtml,
+          prepared.descriptionText,
+          prepared.salaryRaw,
+          prepared.contactName,
+          prepared.company,
+          prepared.companyUrl,
+          prepared.unp,
+          prepared.city,
+          prepared.publishedRaw,
+          prepared.publishedAt,
+          prepared.isVip ? 1 : 0,
+          nowIso,
+          hash,
+          id,
+        ],
+      );
+    }
+
+    const rememberedRows = await all(
+      "SELECT kind, image_hash, value, value_raw, valid FROM vacancy_contacts WHERE vacancy_id = ?",
+      [id],
+    );
+    const remembered = new Map<string, SqlRow>(
+      rememberedRows.map((row) => [`${row.kind as string}\u0000${row.image_hash as string}`, row]),
+    );
+    await driver.run("DELETE FROM vacancy_contacts WHERE vacancy_id = ?", [id]);
+    for (const contact of prepared.contacts) {
+      if (contact.hasImage) {
+        await driver.run(
+          "INSERT OR IGNORE INTO contact_images (image_hash, bytes, created_at) VALUES (?, ?, ?)",
+          [contact.imageHash, contact.bytes, nowIso],
+        );
+      }
+      const key = `${contact.kind}\u0000${contact.imageHash}`;
+      const previous = remembered.get(key);
+      await driver.run(
+        `INSERT INTO vacancy_contacts
+           (vacancy_id, kind, position, operator, image_hash, value, value_raw, valid)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          contact.kind,
+          contact.position,
+          contact.operator,
+          contact.imageHash,
+          (previous?.value as string | null | undefined) ?? null,
+          (previous?.value_raw as string | null | undefined) ?? null,
+          Number(previous?.valid ?? 0),
+        ],
+      );
+    }
+
+    return { id, inserted, contentUpdated };
+  }
+
+  async function archiveMissing(runStartedAt: Date, now: Date): Promise<number> {
+    const info = await driver.run(
+      `UPDATE vacancies SET removed_at = ?
+       WHERE removed_at IS NULL AND last_seen_at < ?`,
+      [now.toISOString(), runStartedAt.toISOString()],
+    );
+    return info.changes;
+  }
+
+  async function setVacancyState(
+    vacancyId: number,
+    patch: { status?: VacancyStatus; note?: string | null },
+    now: Date,
+  ): Promise<void> {
+    const exists = await first("SELECT 1 FROM vacancies WHERE id = ?", [vacancyId]);
+    if (exists === undefined) throw new UnknownVacancyError(vacancyId);
+
+    const current = await first("SELECT status, note FROM vacancy_state WHERE vacancy_id = ?", [
+      vacancyId,
+    ]);
+    const status = patch.status ?? (current?.status as VacancyStatus | undefined) ?? "none";
+    const note =
+      patch.note !== undefined ? patch.note : ((current?.note as string | null | undefined) ?? null);
+
+    await driver.run(
+      `INSERT INTO vacancy_state (vacancy_id, status, note, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(vacancy_id) DO UPDATE SET
+         status = excluded.status,
+         note = excluded.note,
+         updated_at = excluded.updated_at`,
+      [vacancyId, status, note, now.toISOString()],
+    );
+  }
+
+  async function hideEmployer(unp: string, company: string | null, now: Date): Promise<void> {
+    await driver.run(
+      `INSERT INTO employer_hidden (unp, company, created_at) VALUES (?, ?, ?)
+       ON CONFLICT(unp) DO UPDATE SET company = excluded.company`,
+      [unp, company, now.toISOString()],
+    );
+  }
+
+  async function unhideEmployer(unp: string): Promise<number> {
+    const info = await driver.run("DELETE FROM employer_hidden WHERE unp = ?", [unp]);
+    return info.changes;
+  }
+
+  async function getHiddenEmployer(unp: string): Promise<{ company: string | null } | null> {
+    const row = await first("SELECT company FROM employer_hidden WHERE unp = ?", [unp]);
+    if (row === undefined) return null;
+    return { company: (row.company as string | null) ?? null };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tags
+  // ---------------------------------------------------------------------------
+
+  function toTagRef(row: SqlRow): TagRef {
+    return { id: Number(row.id), name: row.name as string, color: row.color as string };
+  }
+
+  async function listTags(): Promise<TagSummary[]> {
+    const rows = await all(
+      `SELECT t.id, t.name, t.color, COUNT(vt.vacancy_id) AS count
+       FROM tags t
+       LEFT JOIN vacancy_tags vt ON vt.tag_id = t.id
+       GROUP BY t.id`,
+    );
+    return sortTags(rows.map((row) => ({ ...toTagRef(row), count: Number(row.count) })));
+  }
+
+  async function getTag(id: number): Promise<TagRef | null> {
+    const row = await first("SELECT id, name, color FROM tags WHERE id = ?", [id]);
+    return row === undefined ? null : toTagRef(row);
+  }
+
+  async function knownTagIds(): Promise<number[]> {
+    const rows = await all("SELECT id FROM tags");
+    return rows.map((row) => Number(row.id));
+  }
+
+  async function createTag(name: string, color: string, now: Date): Promise<TagRef> {
+    const normalised = normaliseTagName(name);
+    if (normalised === "") throw new RangeError("tag name must not be empty");
+    try {
+      const info = await driver.run(
+        "INSERT INTO tags (name, name_key, color, created_at) VALUES (?, ?, ?, ?)",
+        [normalised, tagNameKey(normalised), color, now.toISOString()],
+      );
+      return { id: info.lastId, name: normalised, color };
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new TagNameTakenError(normalised);
+      throw error;
+    }
+  }
+
+  async function updateTag(id: number, name: string, color: string): Promise<TagRef> {
+    const existing = await first("SELECT id FROM tags WHERE id = ?", [id]);
+    if (existing === undefined) throw new TagNotFoundError(id);
+    const normalised = normaliseTagName(name);
+    if (normalised === "") throw new RangeError("tag name must not be empty");
+    try {
+      await driver.run("UPDATE tags SET name = ?, name_key = ?, color = ? WHERE id = ?", [
+        normalised,
+        tagNameKey(normalised),
+        color,
+        id,
+      ]);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new TagNameTakenError(normalised);
+      throw error;
+    }
+    return { id, name: normalised, color };
+  }
+
+  async function restoreTag(snapshot: TagSnapshot, now: Date): Promise<TagRef> {
+    try {
+      await driver.run(
+        "INSERT INTO tags (id, name, name_key, color, created_at) VALUES (?, ?, ?, ?, ?)",
+        [snapshot.id, snapshot.name, tagNameKey(snapshot.name), snapshot.color, now.toISOString()],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new TagNameTakenError(snapshot.name);
+      throw error;
+    }
+    for (const vacancyId of snapshot.vacancyIds) {
+      const exists = await first("SELECT 1 FROM vacancies WHERE id = ?", [vacancyId]);
+      if (exists === undefined) continue;
+      await driver.run(
+        "INSERT OR IGNORE INTO vacancy_tags (vacancy_id, tag_id, created_at) VALUES (?, ?, ?)",
+        [vacancyId, snapshot.id, now.toISOString()],
+      );
+    }
+    return { id: snapshot.id, name: snapshot.name, color: snapshot.color };
+  }
+
+  async function deleteTag(id: number): Promise<TagRef> {
+    const existing = await first("SELECT id, name, color FROM tags WHERE id = ?", [id]);
+    if (existing === undefined) throw new TagNotFoundError(id);
+    await driver.run("DELETE FROM tags WHERE id = ?", [id]);
+    return toTagRef(existing);
+  }
+
+  async function vacancyIdsForTag(tagId: number): Promise<number[]> {
+    const rows = await all("SELECT vacancy_id FROM vacancy_tags WHERE tag_id = ?", [tagId]);
+    return rows.map((row) => Number(row.vacancy_id));
+  }
+
+  async function setVacancyTag(
+    vacancyId: number,
+    tagId: number,
+    attached: boolean,
+    now: Date,
+  ): Promise<void> {
+    if (attached) {
+      await driver.run(
+        "INSERT OR IGNORE INTO vacancy_tags (vacancy_id, tag_id, created_at) VALUES (?, ?, ?)",
+        [vacancyId, tagId, now.toISOString()],
+      );
+    } else {
+      await driver.run("DELETE FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?", [
+        vacancyId,
+        tagId,
+      ]);
+    }
+  }
+
+  async function tagsForVacancies(vacancyIds: number[]): Promise<Map<number, TagRef[]>> {
+    const grouped = new Map<number, TagRef[]>();
+    if (vacancyIds.length === 0) return grouped;
+    const placeholders = vacancyIds.map(() => "?").join(", ");
+    const rows = await all(
+      `SELECT vt.vacancy_id, t.id, t.name, t.color
+       FROM vacancy_tags vt
+       JOIN tags t ON t.id = vt.tag_id
+       WHERE vt.vacancy_id IN (${placeholders})`,
+      vacancyIds,
+    );
+    for (const row of rows) {
+      const vacancyId = Number(row.vacancy_id);
+      const list = grouped.get(vacancyId) ?? [];
+      list.push(toTagRef(row));
+      grouped.set(vacancyId, list);
+    }
+    for (const [id, list] of grouped) grouped.set(id, sortTags(list));
+    return grouped;
+  }
+
+  async function resolveTagFilter(
+    rawTags: string | string[] | undefined,
+    rawMode: string | string[] | undefined,
+  ): Promise<TagFilterState> {
+    const parsed = parseTagFilter(rawTags, rawMode);
+    if (parsed.mode === "untagged") return UNTAGGED_TAG_FILTER;
+    if (parsed.ids.length === 0) return EMPTY_TAG_FILTER;
+    const known = new Set(await knownTagIds());
+    const ids = parsed.ids.filter((id) => known.has(id));
+    return ids.length === 0 ? EMPTY_TAG_FILTER : { ids, mode: parsed.mode };
+  }
+
+  // ---------------------------------------------------------------------------
+  // List and detail reads
+  // ---------------------------------------------------------------------------
+
+  const NEW_WINDOW_DAYS = 3;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const HIDDEN_EMPLOYER =
+    "(v.unp IS NULL OR v.unp NOT IN (SELECT unp FROM employer_hidden))";
+
+  const TAB_PREDICATE: Record<VacancyTab, string> = {
+    unmarked: `v.removed_at IS NULL AND COALESCE(s.status, 'none') = 'none' AND ${HIDDEN_EMPLOYER}`,
+    all: `v.removed_at IS NULL AND COALESCE(s.status, 'none') <> 'hidden' AND ${HIDDEN_EMPLOYER}`,
+    new: `v.removed_at IS NULL AND COALESCE(s.status, 'none') <> 'hidden' AND ${HIDDEN_EMPLOYER} AND v.first_seen_at >= ?`,
+    favorite: `COALESCE(s.status, 'none') = 'favorite'`,
+    responded: `COALESCE(s.status, 'none') = 'responded'`,
+    archived: `v.removed_at IS NOT NULL AND COALESCE(s.status, 'none') <> 'hidden'`,
+    hidden: `(COALESCE(s.status, 'none') = 'hidden' OR v.unp IN (SELECT unp FROM employer_hidden))`,
+  };
+
+  const SUMMARY_COLUMNS = `
+    v.id, v.external_id, v.url, v.title,
+    v.salary_raw, v.contact_name, v.company, v.company_url, v.unp, v.city,
+    v.description_text,
+    v.published_raw, v.published_at, v.is_vip, v.first_seen_at, v.last_seen_at,
+    v.removed_at, COALESCE(s.status, 'none') AS status, s.note
+  `;
+
+  const DETAIL_COLUMNS = `${SUMMARY_COLUMNS}, v.description_html`;
+
+  interface VacancyDbRow {
+    id: number;
+    external_id: string;
+    url: string;
+    title: string;
+    salary_raw: string | null;
+    contact_name: string | null;
+    company: string | null;
+    company_url: string | null;
+    unp: string | null;
+    city: string | null;
+    description_text: string;
+    published_raw: string;
+    published_at: string;
+    is_vip: number;
+    first_seen_at: string;
+    last_seen_at: string;
+    removed_at: string | null;
+    status: VacancyStatus;
+    note: string | null;
+  }
+
+  interface VacancyDetailDbRow extends VacancyDbRow {
+    description_html: string;
+  }
+
+  interface ContactDbRow {
+    id: number;
+    vacancy_id: number;
+    kind: "phone" | "email";
+    position: number;
+    operator: string | null;
+    image_hash: string;
+    value: string | null;
+    value_raw: string | null;
+    valid: number;
+  }
+
+  async function contactsByVacancy(
+    vacancyIds: number[],
+  ): Promise<Map<number, VacancyContactRow[]>> {
+    const grouped = new Map<number, VacancyContactRow[]>();
+    if (vacancyIds.length === 0) return grouped;
+    const placeholders = vacancyIds.map(() => "?").join(", ");
+    const rows = (await all(
+      `SELECT id, vacancy_id, kind, position, operator, image_hash, value, value_raw, valid
+       FROM vacancy_contacts
+       WHERE vacancy_id IN (${placeholders})
+       ORDER BY vacancy_id, position`,
+      vacancyIds,
+    )) as unknown as ContactDbRow[];
+    for (const row of rows) {
+      const list = grouped.get(row.vacancy_id) ?? [];
+      list.push({
+        id: row.id,
+        kind: row.kind,
+        position: row.position,
+        operator: row.operator,
+        imageHash: row.image_hash,
+        value: row.value,
+        valueRaw: row.value_raw,
+        valid: row.valid === 1,
+      });
+      grouped.set(row.vacancy_id, list);
+    }
+    return grouped;
+  }
+
+  async function readContactImages(imageHashes: string[]): Promise<Map<string, string>> {
+    const images = new Map<string, string>();
+    if (imageHashes.length === 0) return images;
+    const placeholders = imageHashes.map(() => "?").join(", ");
+    const rows = await all(
+      `SELECT image_hash, bytes FROM contact_images WHERE image_hash IN (${placeholders})`,
+      imageHashes,
+    );
+    for (const row of rows) {
+      images.set(row.image_hash as string, bytesToBase64(bytesOf(row.bytes)));
+    }
+    return images;
+  }
+
+  interface EmployerFacts {
+    hidden: Set<string>;
+    listings: Map<string, number>;
+  }
+
+  async function employerFacts(unps: string[]): Promise<EmployerFacts> {
+    if (unps.length === 0) return { hidden: new Set(), listings: new Map() };
+    const hidden = new Set(
+      (await all("SELECT unp FROM employer_hidden")).map((row) => String(row.unp)),
+    );
+    const placeholders = unps.map(() => "?").join(", ");
+    const counts = await all(
+      `SELECT v.unp AS unp, COUNT(*) AS count
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE v.unp IN (${placeholders})
+         AND v.removed_at IS NULL
+         AND COALESCE(s.status, 'none') <> 'hidden'
+         AND v.unp NOT IN (SELECT unp FROM employer_hidden)
+       GROUP BY v.unp`,
+      unps,
+    );
+    return {
+      hidden,
+      listings: new Map(counts.map((row) => [String(row.unp), Number(row.count)])),
+    };
+  }
+
+  function unpsOf(rows: VacancyDbRow[]): string[] {
+    return [...new Set(rows.map((row) => row.unp).filter((unp): unp is string => unp !== null))];
+  }
+
+  function toSummary(
+    row: VacancyDbRow,
+    contacts: VacancyContactRow[],
+    newestFirstSeen: string,
+    facts: EmployerFacts,
+    tags: TagRef[],
+  ): VacancySummary {
+    return {
+      id: row.id,
+      externalId: row.external_id,
+      url: row.url,
+      title: row.title,
+      company: row.company,
+      salaryRaw: row.salary_raw,
+      publishedAt: row.published_at,
+      publishedRaw: row.published_raw,
+      city: row.city,
+      contactName: row.contact_name,
+      descriptionText: row.description_text,
+      isVip: row.is_vip === 1,
+      isNew: row.first_seen_at >= newestFirstSeen,
+      status: row.status,
+      note: row.note,
+      removedAt: row.removed_at,
+      unp: row.unp,
+      hiddenByEmployer: row.unp !== null && facts.hidden.has(row.unp),
+      employerListings: row.unp === null ? 0 : (facts.listings.get(row.unp) ?? 0),
+      contacts,
+      tags,
+    };
+  }
+
+  function tagClause(filter: TagFilterState): { sql: string; params: SqlValue[] } | null {
+    if (!isTagFilterActive(filter)) return null;
+    if (filter.mode === "untagged") {
+      return {
+        sql: "NOT EXISTS (SELECT 1 FROM vacancy_tags WHERE vacancy_id = v.id)",
+        params: [],
+      };
+    }
+    const marks = filter.ids.map(() => "?").join(", ");
+    if (filter.mode === "none") {
+      return {
+        sql: `NOT EXISTS (SELECT 1 FROM vacancy_tags
+                           WHERE vacancy_id = v.id AND tag_id IN (${marks}))`,
+        params: [...filter.ids],
+      };
+    }
+    if (filter.mode === "any") {
+      return {
+        sql: `v.id IN (SELECT vacancy_id FROM vacancy_tags WHERE tag_id IN (${marks}))`,
+        params: [...filter.ids],
+      };
+    }
+    return {
+      sql: `v.id IN (SELECT vacancy_id FROM vacancy_tags WHERE tag_id IN (${marks})
+                    GROUP BY vacancy_id HAVING COUNT(DISTINCT tag_id) = ?)`,
+      params: [...filter.ids, filter.ids.length],
+    };
+  }
+
+  function tabWhere(
+    tab: VacancyTab,
+    now: Date,
+    filter: TagFilterState = EMPTY_TAG_FILTER,
+  ): { sql: string; params: SqlValue[] } {
+    const params: SqlValue[] = [];
+    let sql = TAB_PREDICATE[tab];
+    if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+    const clause = tagClause(filter);
+    if (clause !== null) {
+      sql = `${sql} AND ${clause.sql}`;
+      params.push(...clause.params);
+    }
+    return { sql, params };
+  }
+
+  function rowMatches(row: VacancyDbRow, search: string): boolean {
+    return matchesQuery(
+      {
+        title: row.title,
+        company: row.company,
+        contactName: row.contact_name,
+        descriptionText: row.description_text,
+      },
+      search,
+    );
+  }
+
+  async function selectTabRows(
+    tab: VacancyTab,
+    now: Date,
+    filter: TagFilterState = EMPTY_TAG_FILTER,
+  ): Promise<VacancyDbRow[]> {
+    const where = tabWhere(tab, now, filter);
+    return (await all(
+      `SELECT ${SUMMARY_COLUMNS}
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE ${where.sql}
+       ORDER BY v.published_at DESC, v.id DESC`,
+      where.params,
+    )) as unknown as VacancyDbRow[];
+  }
+
+  async function listVacancies(
+    tab: VacancyTab,
+    now: Date,
+    slice: ListWindow = {},
+  ): Promise<VacancySummary[]> {
+    const search = slice.search?.trim() ?? "";
+    const filter = slice.filter ?? EMPTY_TAG_FILTER;
+    let rows: VacancyDbRow[];
+
+    if (search === "") {
+      const where = tabWhere(tab, now, filter);
+      const params: SqlValue[] = [...where.params];
+      if (slice.limit !== undefined) params.push(slice.limit, slice.offset ?? 0);
+      const windowClause = slice.limit === undefined ? "" : " LIMIT ? OFFSET ?";
+      rows = (await all(
+        `SELECT ${SUMMARY_COLUMNS}
+         FROM vacancies v
+         LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+         WHERE ${where.sql}
+         ORDER BY v.published_at DESC, v.id DESC${windowClause}`,
+        params,
+      )) as unknown as VacancyDbRow[];
+    } else {
+      const offset = slice.offset ?? 0;
+      const matched = (await selectTabRows(tab, now, filter)).filter((row) =>
+        rowMatches(row, search),
+      );
+      rows =
+        slice.limit === undefined
+          ? matched.slice(offset)
+          : matched.slice(offset, offset + slice.limit);
+    }
+
+    const ids = rows.map((row) => row.id);
+    const contacts = await contactsByVacancy(ids);
+    const tags = await tagsForVacancies(ids);
+    const facts = await employerFacts(unpsOf(rows));
+    const newestFirstSeen = new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString();
+    return rows.map((row) =>
+      toSummary(
+        row,
+        contacts.get(row.id) ?? [],
+        newestFirstSeen,
+        facts,
+        tags.get(row.id) ?? [],
+      ),
+    );
+  }
+
+  async function countVacancies(
+    tab: VacancyTab,
+    now: Date,
+    search: string | null = null,
+    filter: TagFilterState = EMPTY_TAG_FILTER,
+  ): Promise<number> {
+    const trimmed = search?.trim() ?? "";
+    if (trimmed !== "") {
+      return (await selectTabRows(tab, now, filter)).filter((row) => rowMatches(row, trimmed))
+        .length;
+    }
+
+    const where = tabWhere(tab, now, filter);
+    const row = await first(
+      `SELECT COUNT(*) AS count
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE ${where.sql}`,
+      where.params,
+    );
+    return Number(row?.count ?? 0);
+  }
+
+  async function getVacancy(id: number, now: Date): Promise<VacancyDetail | null> {
+    const row = (await first(
+      `SELECT ${DETAIL_COLUMNS}
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE v.id = ?`,
+      [id],
+    )) as unknown as VacancyDetailDbRow | undefined;
+    if (row === undefined) return null;
+    const contacts = (await contactsByVacancy([row.id])).get(row.id) ?? [];
+    const tags = (await tagsForVacancies([row.id])).get(row.id) ?? [];
+    return {
+      ...toSummary(
+        row,
+        contacts,
+        new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString(),
+        await employerFacts(unpsOf([row])),
+        tags,
+      ),
+      descriptionHtml: row.description_html,
+      companyUrl: row.company_url,
+      firstSeenAt: row.first_seen_at,
+      lastSeenAt: row.last_seen_at,
+    };
+  }
+
+  async function countTagsInTab(tab: VacancyTab, now: Date): Promise<TagSummary[]> {
+    const params: SqlValue[] = [];
+    if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+    const rows = await all(
+      `SELECT t.id, t.name, t.color, COUNT(*) AS count
+       FROM vacancy_tags vt
+       JOIN tags t ON t.id = vt.tag_id
+       JOIN vacancies v ON v.id = vt.vacancy_id
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE ${TAB_PREDICATE[tab]}
+       GROUP BY t.id`,
+      params,
+    );
+    return sortTags(rows.map((row) => ({ ...toTagRef(row), count: Number(row.count) })));
+  }
+
+  async function countUntaggedInTab(tab: VacancyTab, now: Date): Promise<number> {
+    const params: SqlValue[] = [];
+    if (tab === "new") params.push(new Date(now.getTime() - NEW_WINDOW_DAYS * DAY_MS).toISOString());
+    const row = await first(
+      `SELECT COUNT(*) AS count
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE ${TAB_PREDICATE[tab]}
+         AND NOT EXISTS (SELECT 1 FROM vacancy_tags WHERE vacancy_id = v.id)`,
+      params,
+    );
+    return Number(row?.count ?? 0);
+  }
+
+  async function getFacts(id: number): Promise<VacancyFacts | null> {
+    const row = await first(
+      `SELECT v.title, v.company, v.unp, COALESCE(s.status, 'none') AS status
+       FROM vacancies v
+       LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+       WHERE v.id = ?`,
+      [id],
+    );
+    if (row === undefined) return null;
+    return {
+      title: String(row.title),
+      company: (row.company as string | null) ?? null,
+      unp: (row.unp as string | null) ?? null,
+      status: row.status as VacancyStatus,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Settings
+  // ---------------------------------------------------------------------------
+
+  async function getSetting(key: string): Promise<string | null> {
+    const row = await first("SELECT value FROM settings WHERE key = ?", [key]);
+    return row === undefined ? null : (row.value as string);
+  }
+
+  async function setSetting(key: string, value: string, now: Date): Promise<void> {
+    await driver.run(
+      `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [key, value, now.toISOString()],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Action log (undo chips)
+  // ---------------------------------------------------------------------------
+
+  const CHIP_COLUMNS = `id, action, vacancy_id, unp, title, company, prev_status, next_status, batch, tag_id, tag_json, created_at`;
+
+  function toChip(row: SqlRow): ActionChip {
+    return {
+      id: Number(row.id),
+      action: row.action as LoggedAction,
+      title: row.title as string,
+      company: (row.company as string | null) ?? null,
+      prevStatus: (row.prev_status as VacancyStatus | null) ?? null,
+      nextStatus: (row.next_status as VacancyStatus | null) ?? null,
+      createdAt: row.created_at as string,
+    };
+  }
+
+  async function recordAction(entry: NewAction, now: Date): Promise<void> {
+    const created = now.toISOString();
+
+    if (entry.action === "status") {
+      const vacancy = await first("SELECT title, company FROM vacancies WHERE id = ?", [
+        entry.vacancyId,
+      ]);
+      if (vacancy === undefined) throw new UnknownVacancyError(entry.vacancyId);
+      await driver.run("DELETE FROM action_log WHERE vacancy_id = ?", [entry.vacancyId]);
+      await driver.run(
+        `INSERT INTO action_log (created_at, action, vacancy_id, unp, title, company, prev_status, next_status)
+         VALUES (?, 'status', ?, NULL, ?, ?, ?, ?)`,
+        [
+          created,
+          entry.vacancyId,
+          vacancy.title as string,
+          (vacancy.company as string | null) ?? null,
+          entry.prev,
+          entry.next,
+        ],
+      );
+    } else if (entry.action === "status-batch") {
+      const ids = entry.entries.map((item) => item.vacancyId);
+      if (ids.length > 0) {
+        const marks = ids.map(() => "?").join(", ");
+        await driver.run(`DELETE FROM action_log WHERE vacancy_id IN (${marks})`, ids);
+      }
+      await driver.run(
+        `INSERT INTO action_log (created_at, action, vacancy_id, unp, title, company, prev_status, next_status, batch)
+         VALUES (?, 'status-batch', NULL, NULL, ?, NULL, NULL, ?, ?)`,
+        [
+          created,
+          pluralVacancies(entry.entries.length),
+          entry.status,
+          JSON.stringify(entry.entries.map((item) => [item.vacancyId, item.prev])),
+        ],
+      );
+    } else if (entry.action === "tag-delete") {
+      await driver.run("DELETE FROM action_log WHERE tag_id = ?", [entry.tag.id]);
+      await driver.run(
+        `INSERT INTO action_log (created_at, action, vacancy_id, unp, title, company, prev_status, next_status, batch, tag_id, tag_json)
+         VALUES (?, 'tag-delete', NULL, NULL, ?, NULL, NULL, NULL, NULL, ?, ?)`,
+        [
+          created,
+          entry.tag.name,
+          entry.tag.id,
+          JSON.stringify({ ...entry.tag, vacancyIds: entry.vacancyIds }),
+        ],
+      );
+    } else {
+      await driver.run("DELETE FROM action_log WHERE unp = ?", [entry.unp]);
+      await driver.run(
+        `INSERT INTO action_log (created_at, action, vacancy_id, unp, title, company, prev_status, next_status)
+         VALUES (?, ?, NULL, ?, ?, ?, NULL, NULL)`,
+        [created, entry.action, entry.unp, entry.company ?? "", entry.company ?? null],
+      );
+    }
+
+    await driver.run(
+      `DELETE FROM action_log WHERE id NOT IN (
+         SELECT id FROM action_log ORDER BY created_at DESC, id DESC LIMIT ${ACTION_LOG_LIMIT}
+       )`,
+    );
+  }
+
+  async function readRecentActions(limit = ACTION_LOG_LIMIT): Promise<ActionChip[]> {
+    const rows = await all(
+      `SELECT ${CHIP_COLUMNS}
+       FROM action_log
+       ORDER BY created_at DESC, id DESC
+       LIMIT ?`,
+      [Math.min(Math.max(limit, 0), ACTION_LOG_LIMIT)],
+    );
+    return rows.map(toChip);
+  }
+
+  async function getEntry(id: number): Promise<ActionLogEntry | null> {
+    const row = await first(`SELECT ${CHIP_COLUMNS} FROM action_log WHERE id = ?`, [id]);
+    if (row === undefined) return null;
+    return {
+      id: Number(row.id),
+      action: row.action as LoggedAction,
+      title: row.title as string,
+      company: (row.company as string | null) ?? null,
+      prevStatus: (row.prev_status as VacancyStatus | null) ?? null,
+      nextStatus: (row.next_status as VacancyStatus | null) ?? null,
+      createdAt: row.created_at as string,
+      vacancyId: (row.vacancy_id as number | null) ?? null,
+      unp: (row.unp as string | null) ?? null,
+      batch: parseBatch(row.batch as string | null),
+      tag: parseTagSnapshot(row.tag_json as string | null),
+    };
+  }
+
+  async function removeAction(id: number): Promise<void> {
+    await driver.run("DELETE FROM action_log WHERE id = ?", [id]);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sync runs
+  // ---------------------------------------------------------------------------
+
+  const RUN_COLUMNS = `
+    id, pid, started_at, heartbeat_at, finished_at, status, pages_total, pages_done,
+    found, inserted, updated, archived, ocr_done, ocr_total, error
+  `;
+
+  function toSyncRun(row: SqlRow): SyncRun {
+    return {
+      id: Number(row.id),
+      pid: row.pid === null || row.pid === undefined ? null : Number(row.pid),
+      startedAt: row.started_at as string,
+      heartbeatAt: row.heartbeat_at as string,
+      finishedAt: (row.finished_at as string | null) ?? null,
+      status: row.status as SyncRunStatus,
+      pagesTotal: row.pages_total === null || row.pages_total === undefined ? null : Number(row.pages_total),
+      pagesDone: Number(row.pages_done),
+      found: Number(row.found),
+      inserted: Number(row.inserted),
+      updated: Number(row.updated),
+      archived: Number(row.archived),
+      ocrDone: Number(row.ocr_done),
+      ocrTotal: Number(row.ocr_total),
+      error: (row.error as string | null) ?? null,
+    };
+  }
+
+  async function getCurrentSyncRun(): Promise<SyncRun | null> {
+    const row = await first(
+      `SELECT ${RUN_COLUMNS} FROM sync_runs WHERE status = 'running'
+       ORDER BY started_at DESC, id DESC LIMIT 1`,
+    );
+    return row === undefined ? null : toSyncRun(row);
+  }
+
+  async function getLastSyncRun(): Promise<SyncRun | null> {
+    const row = await first(
+      `SELECT ${RUN_COLUMNS} FROM sync_runs ORDER BY started_at DESC, id DESC LIMIT 1`,
+    );
+    return row === undefined ? null : toSyncRun(row);
+  }
+
+  async function getLastCompletedSyncRun(): Promise<SyncRun | null> {
+    const row = await first(
+      `SELECT ${RUN_COLUMNS} FROM sync_runs WHERE status IN ('ok', 'partial')
+       ORDER BY started_at DESC, id DESC LIMIT 1`,
+    );
+    return row === undefined ? null : toSyncRun(row);
+  }
+
+  async function startSyncRun(pid: number | null, now: Date): Promise<SyncRun> {
+    const nowIso = now.toISOString();
+    const current = await getCurrentSyncRun();
+    if (current !== null) {
+      const silentMinutes = (now.getTime() - Date.parse(current.heartbeatAt)) / 60000;
+      if (silentMinutes < STALE_LOCK_MINUTES) throw new SyncLockedError(current.id);
+      await driver.run(
+        "UPDATE sync_runs SET status = 'failed', finished_at = ?, error = ? WHERE id = ?",
+        [
+          nowIso,
+          `stale lock taken over (no progress for ${Math.round(silentMinutes)} minutes, pid ${current.pid ?? "unknown"})`,
+          current.id,
+        ],
+      );
+    }
+    const info = await driver.run(
+      "INSERT INTO sync_runs (pid, started_at, heartbeat_at, status) VALUES (?, ?, ?, 'running')",
+      [pid, nowIso, nowIso],
+    );
+    const created = await first(`SELECT ${RUN_COLUMNS} FROM sync_runs WHERE id = ?`, [
+      info.lastId,
+    ]);
+    if (created === undefined) throw new Error("sync run row was not written");
+    return toSyncRun(created);
+  }
+
+  const RUN_PATCH_COLUMNS: Record<keyof SyncRunPatch, string> = {
+    pagesTotal: "pages_total",
+    pagesDone: "pages_done",
+    found: "found",
+    inserted: "inserted",
+    updated: "updated",
+    archived: "archived",
+    ocrDone: "ocr_done",
+    ocrTotal: "ocr_total",
+    error: "error",
+  };
+
+  async function updateSyncRun(id: number, patch: SyncRunPatch, now: Date): Promise<void> {
+    const entries = Object.entries(patch).filter(([, value]) => value !== undefined) as [
+      keyof SyncRunPatch,
+      SqlValue,
+    ][];
+    const assignments = entries.map(([key]) => `${RUN_PATCH_COLUMNS[key]} = ?`);
+    const values = entries.map(([, value]) => value);
+    await driver.run(
+      `UPDATE sync_runs SET ${[...assignments, "heartbeat_at = ?"].join(", ")} WHERE id = ?`,
+      [...values, now.toISOString(), id],
+    );
+  }
+
+  async function finishSyncRun(
+    id: number,
+    status: Exclude<SyncRunStatus, "running">,
+    patch: SyncRunPatch | undefined,
+    now: Date,
+  ): Promise<void> {
+    // Mirrors lib/sync-runs.ts: a finish patch updates the row with the live clock.
+    if (patch !== undefined) await updateSyncRun(id, patch, new Date());
+    await driver.run("UPDATE sync_runs SET status = ?, finished_at = ? WHERE id = ?", [
+      status,
+      now.toISOString(),
+      id,
+    ]);
+  }
+
+  // ---------------------------------------------------------------------------
+  // OCR cache
+  // ---------------------------------------------------------------------------
+
+  async function readOcrCache(engineVersion: string): Promise<CachedOcrRow[]> {
+    const rows = await all(
+      "SELECT image_hash AS imageHash, kind, text FROM ocr_cache WHERE engine = ?",
+      [engineVersion],
+    );
+    return rows.map((row) => ({
+      imageHash: row.imageHash as string,
+      kind: row.kind as CachedOcrRow["kind"],
+      text: row.text as string,
+    }));
+  }
+
+  async function findOcrCandidates(
+    engineVersion: string,
+    maxAttempts: number,
+  ): Promise<OcrCandidate[]> {
+    const rows = await all(
+      `SELECT DISTINCT c.image_hash AS imageHash, c.kind AS kind
+       FROM vacancy_contacts c
+       LEFT JOIN ocr_cache k ON k.image_hash = c.image_hash AND k.engine = ?
+       WHERE k.image_hash IS NULL OR (k.valid = 0 AND k.attempts < ?)
+       ORDER BY c.image_hash`,
+      [engineVersion, maxAttempts],
+    );
+    return rows.map((row) => ({
+      imageHash: row.imageHash as string,
+      kind: row.kind as OcrCandidate["kind"],
+    }));
+  }
+
+  async function upsertOcrCache(entry: {
+    imageHash: string;
+    engine: string;
+    kind: CachedOcrRow["kind"];
+    text: string;
+    valid: boolean;
+    createdAt: string;
+  }): Promise<void> {
+    await driver.run(
+      `INSERT INTO ocr_cache (image_hash, engine, kind, text, valid, attempts, created_at)
+       VALUES (?, ?, ?, ?, ?, 1, ?)
+       ON CONFLICT(image_hash, engine) DO UPDATE SET
+         kind = excluded.kind,
+         text = excluded.text,
+         valid = excluded.valid,
+         attempts = attempts + 1,
+         created_at = excluded.created_at`,
+      [
+        entry.imageHash,
+        entry.engine,
+        entry.kind,
+        entry.text,
+        entry.valid ? 1 : 0,
+        entry.createdAt,
+      ],
+    );
+  }
+
+  async function applyContactText(
+    imageHash: string,
+    value: string | null,
+    valueRaw: string,
+    valid: boolean,
+  ): Promise<void> {
+    const validFlag = valid ? 1 : 0;
+    await driver.run(
+      `UPDATE vacancy_contacts SET value = ?, value_raw = ?, valid = ?
+       WHERE image_hash = ?
+         AND (value IS NOT ? OR value_raw IS NOT ? OR valid IS NOT ?)`,
+      [value, valueRaw, validFlag, imageHash, value, valueRaw, validFlag],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Repository assembly
+  // ---------------------------------------------------------------------------
+
+  function build(txScoped: boolean): Repositories {
+    const run = <T>(work: () => T | Promise<T>): Promise<T> => {
+      if (txScoped) return Promise.resolve().then(work);
+      if (insideWork) {
+        return Promise.reject(
+          new Error("use the tx repositories passed to transaction work, not the outer ones"),
+        );
+      }
+      return enqueue(work);
+    };
+
+    const repositories: Repositories = {
+      vacancies: {
+        upsert: (prepared, now) => run(() => writePreparedVacancy(prepared, now)),
+        archiveMissing: (runStartedAt, now) => run(() => archiveMissing(runStartedAt, now)),
+        list: (tab, now, window) => run(() => listVacancies(tab, now, window)),
+        count: (tab, now, search = null, filter) =>
+          run(() => countVacancies(tab, now, search, filter)),
+        get: (id, now) => run(() => getVacancy(id, now)),
+        getFacts: (id) => run(() => getFacts(id)),
+        readContactImages: (imageHashes) => run(() => readContactImages(imageHashes)),
+        countTagsInTab: (tab, now) => run(() => countTagsInTab(tab, now)),
+        countUntaggedInTab: (tab, now) => run(() => countUntaggedInTab(tab, now)),
+        resolveTagFilter: (rawTags, rawMode) => run(() => resolveTagFilter(rawTags, rawMode)),
+      },
+      state: {
+        setVacancyState: (vacancyId, patch, now) =>
+          run(() => setVacancyState(vacancyId, patch, now)),
+        hideEmployer: (unp, company, now) => run(() => hideEmployer(unp, company, now)),
+        unhideEmployer: (unp) => run(() => unhideEmployer(unp)),
+        getHiddenEmployer: (unp) => run(() => getHiddenEmployer(unp)),
+      },
+      tags: {
+        list: () => run(() => listTags()),
+        get: (id) => run(() => getTag(id)),
+        knownIds: () => run(() => knownTagIds()),
+        create: (name, color, now) => run(() => createTag(name, color, now)),
+        update: (id, name, color) => run(() => updateTag(id, name, color)),
+        delete: (id) => run(() => deleteTag(id)),
+        restore: (snapshot: TagSnapshot, now) => run(() => restoreTag(snapshot, now)),
+        vacancyIdsFor: (tagId) => run(() => vacancyIdsForTag(tagId)),
+        setVacancyTag: (vacancyId, tagId, attached, now) =>
+          run(() => setVacancyTag(vacancyId, tagId, attached, now)),
+      },
+      settings: {
+        get: (key) => run(() => getSetting(key)),
+        set: (key, value, now) => run(() => setSetting(key, value, now)),
+      },
+      actions: {
+        record: (entry, now) => run(() => recordAction(entry, now)),
+        readRecent: (limit) => run(() => readRecentActions(limit)),
+        getEntry: (id) => run(() => getEntry(id)),
+        remove: (id) => run(() => removeAction(id)),
+      },
+      syncRuns: {
+        start: (pid, now) => run(() => startSyncRun(pid, now)),
+        update: (id, patch, now) => run(() => updateSyncRun(id, patch, now)),
+        finish: (id, status, patch, now) => run(() => finishSyncRun(id, status, patch, now)),
+        getCurrent: () => run(() => getCurrentSyncRun()),
+        getLast: () => run(() => getLastSyncRun()),
+        getLastCompleted: () => run(() => getLastCompletedSyncRun()),
+      },
+      ocr: {
+        readCache: (engineVersion) => run(() => readOcrCache(engineVersion)),
+        findCandidates: (engineVersion, maxAttempts) =>
+          run(() => findOcrCandidates(engineVersion, maxAttempts)),
+        upsertCache: (entry) => run(() => upsertOcrCache(entry)),
+        applyContactText: (imageHash, value, valueRaw, valid) =>
+          run(() => applyContactText(imageHash, value, valueRaw, valid)),
+      },
+      transaction<T>(work: (tx: Repositories) => Promise<T>): Promise<T> {
+        if (txScoped) {
+          return Promise.reject(new Error("nested transactions are not supported"));
+        }
+        return enqueue(async () => {
+          await driver.begin();
+          try {
+            const pending = (() => {
+              insideWork = true;
+              try {
+                return Promise.resolve(work(txRepositories));
+              } finally {
+                insideWork = false;
+              }
+            })();
+            const result = await pending;
+            await driver.commit();
+            return result;
+          } catch (error) {
+            try {
+              await driver.rollback();
+            } catch {
+              // A failed rollback must not hide the original error.
+            }
+            throw error;
+          }
+        });
+      },
+    };
+
+    return repositories;
+  }
+
+  const txRepositories = build(true);
+  return build(false);
+}
