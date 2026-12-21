@@ -1,9 +1,12 @@
 import {
   DEVICE_SYNC_PROTOCOL,
+  IMAGE_BATCH_LIMIT,
   type ApplySummary,
+  type ContactImageRow,
   type DeviceInfo,
   type OwnerPackage,
   type SyncInventory,
+  type SyncProgress,
 } from "../../core/domain/device-sync";
 import type { PairedDevice } from "../../core/ports/device-sync";
 import type { Repositories } from "../../core/ports/repositories";
@@ -16,6 +19,9 @@ import type {
 import {
   deviceSyncProtocolMismatch,
   missingIds,
+  missingImageHashes,
+  missingOcrKeys,
+  missingVacancyIds,
   resolveDeviceInfo,
 } from "../../core/use-cases/device-sync";
 import { CAPACITOR_SCHEMA_VERSION } from "./migrations";
@@ -73,6 +79,120 @@ export interface DeviceSyncClientDeps {
   sleep?: (ms: number) => Promise<void>;
   makeId?: () => string;
   schemaVersion?: number;
+  onProgress?: (progress: SyncProgress) => void;
+}
+
+function parseInventory(value: unknown): SyncInventory {
+  const source = asObject(value);
+  const vacancies = Array.isArray(source.vacancies)
+    ? source.vacancies.map((entry) => {
+        const row = asObject(entry);
+        return {
+          externalId: typeof row.externalId === "string" ? row.externalId : "",
+          lastSeenAt: typeof row.lastSeenAt === "string" ? row.lastSeenAt : "",
+          contentHash: typeof row.contentHash === "string" ? row.contentHash : "",
+          removedAt: typeof row.removedAt === "string" ? row.removedAt : null,
+        };
+      })
+    : [];
+  const images = Array.isArray(source.images)
+    ? source.images.filter((hash): hash is string => typeof hash === "string")
+    : [];
+  const ocr = Array.isArray(source.ocr)
+    ? source.ocr.map((entry) => {
+        const row = asObject(entry);
+        return {
+          imageHash: typeof row.imageHash === "string" ? row.imageHash : "",
+          engine: typeof row.engine === "string" ? row.engine : "",
+          valid: row.valid === true,
+          attempts: typeof row.attempts === "number" ? row.attempts : 0,
+        };
+      })
+    : [];
+  return {
+    vacancies,
+    images,
+    ocr,
+    ownerUpdatedAt: typeof source.ownerUpdatedAt === "string" ? source.ownerUpdatedAt : null,
+  };
+}
+
+function parseImages(value: unknown): ContactImageRow[] {
+  const source = asObject(value);
+  if (!Array.isArray(source.images)) return [];
+  return source.images
+    .map((entry) => {
+      const row = asObject(entry);
+      return {
+        hash: typeof row.hash === "string" ? row.hash : "",
+        bytesBase64: typeof row.bytesBase64 === "string" ? row.bytesBase64 : "",
+      };
+    })
+    .filter((row) => row.hash !== "" && row.bytesBase64 !== "");
+}
+
+async function uploadImages(
+  http: DeviceSyncHttp,
+  base: string,
+  token: string,
+  images: ContactImageRow[],
+  onProgress: (progress: SyncProgress) => void,
+): Promise<void> {
+  const total = images.length;
+  let done = 0;
+  for (let index = 0; index < images.length; index += IMAGE_BATCH_LIMIT) {
+    const batch = images.slice(index, index + IMAGE_BATCH_LIMIT);
+    const answer = await call(
+      http,
+      base,
+      "POST",
+      "/images",
+      { images: batch, total },
+      token,
+      60_000,
+    );
+    const body = asObject(answer.data);
+    if (answer.status !== 200) {
+      throw new DeviceSyncRequestError(answer.status, errorMessage(answer.status, body));
+    }
+    done += batch.length;
+    onProgress({ stage: "images", done, total });
+  }
+}
+
+async function downloadImages(
+  http: DeviceSyncHttp,
+  base: string,
+  token: string,
+  hashes: string[],
+  onProgress: (progress: SyncProgress) => void,
+): Promise<ContactImageRow[]> {
+  const unique = [...new Set(hashes)];
+  const total = unique.length;
+  const images: ContactImageRow[] = [];
+  let done = 0;
+  for (let index = 0; index < unique.length; index += IMAGE_BATCH_LIMIT) {
+    const batch = unique.slice(index, index + IMAGE_BATCH_LIMIT);
+    const answer = await call(
+      http,
+      base,
+      "GET",
+      `/images?hashes=${encodeURIComponent(batch.join(","))}`,
+      undefined,
+      token,
+      60_000,
+    );
+    const body = asObject(answer.data);
+    if (answer.status !== 200) {
+      throw new DeviceSyncRequestError(answer.status, errorMessage(answer.status, body));
+    }
+    for (const image of parseImages(body)) {
+      if (batch.includes(image.hash)) images.push(image);
+    }
+    done += batch.length;
+    onProgress({ stage: "images", done, total });
+  }
+  return images;
 }
 
 function defaultSleep(ms: number): Promise<void> {
@@ -230,7 +350,9 @@ export async function syncWithComputer(
   const base = normalizeAddress(options.address);
   const token = peer.tokenHash;
   const device = await localDevice(deps);
+  const report = deps.onProgress ?? ((): void => {});
 
+  report({ stage: "inventory", done: 0, total: 1 });
   const inventoryReply = await call(
     deps.http,
     base,
@@ -244,17 +366,16 @@ export async function syncWithComputer(
   if (inventoryReply.status !== 200) {
     throw new DeviceSyncRequestError(inventoryReply.status, errorMessage(inventoryReply.status, inventoryBody));
   }
-  const peerInventoryRaw = asObject(inventoryBody.inventory);
-  const peerInventory: SyncInventory = {
-    vacancies: Array.isArray(peerInventoryRaw.vacancies)
-      ? (peerInventoryRaw.vacancies as { externalId: string; lastSeenAt: string }[])
-      : [],
-    ownerUpdatedAt: typeof peerInventoryRaw.ownerUpdatedAt === "string" ? peerInventoryRaw.ownerUpdatedAt : null,
-  };
+  report({ stage: "inventory", done: 1, total: 1 });
+  const peerInventory = parseInventory(inventoryBody.inventory);
   const myInventory = await deps.repositories.deviceSync.readInventory();
+  const full = mode === "client-source";
   const ownPackage: OwnerPackage = await deps.repositories.deviceSync.buildOwnerPackage({
     device,
-    onlyStubs: missingIds(peerInventory, myInventory),
+    onlyStubs: full ? [] : missingIds(peerInventory, myInventory),
+    vacancyIds: full ? [] : missingVacancyIds(peerInventory, myInventory),
+    ocrKeys: full ? [] : missingOcrKeys(peerInventory, myInventory),
+    full,
     now: now(),
   });
 
@@ -266,6 +387,7 @@ export async function syncWithComputer(
     package: ownPackage,
   };
 
+  report({ stage: "exchange", done: 0, total: 1 });
   let exchange = await postExchange(deps.http, base, token, requestBody);
   if (mode === "client-source") {
     let waited = 0;
@@ -286,15 +408,67 @@ export async function syncWithComputer(
   if (exchange.status !== 200) {
     throw new DeviceSyncRequestError(exchange.status, errorMessage(exchange.status, exchangeBody));
   }
+  report({ stage: "exchange", done: 1, total: 1 });
   const incoming = asObject(exchangeBody.package);
   if (!Array.isArray(incoming.stubs) || !Array.isArray(incoming.state)) {
     throw new DeviceSyncRequestError(exchange.status, "Компьютер прислал непонятные данные");
   }
+  const incomingPackage: OwnerPackage = {
+    ...(incoming as unknown as OwnerPackage),
+    vacancies: Array.isArray(incoming.vacancies)
+      ? (incoming.vacancies as OwnerPackage["vacancies"])
+      : [],
+    contacts: Array.isArray(incoming.contacts)
+      ? (incoming.contacts as OwnerPackage["contacts"])
+      : [],
+    ocrCache: Array.isArray(incoming.ocrCache)
+      ? (incoming.ocrCache as OwnerPackage["ocrCache"])
+      : [],
+  };
+
+  // A replace of the phone wipes its images too, so it fetches every image of
+  // the computer. When the computer is replaced it receives the phone's full
+  // package and every phone image; a merge moves only the hashes one lacks.
+  if (mode !== "server-source") {
+    const ownImageHashes = full
+      ? myInventory.images
+      : missingImageHashes(peerInventory, myInventory);
+    if (ownImageHashes.length > 0) {
+      const ownImages = await deps.repositories.deviceSync.getImages(ownImageHashes);
+      if (ownImages.length > 0) {
+        await uploadImages(deps.http, base, token, ownImages, report);
+      }
+    }
+  }
+
+  report({ stage: "apply", done: 0, total: 1 });
   const applied = await deps.repositories.deviceSync.applyOwnerPackage(
-    incoming as unknown as OwnerPackage,
+    incomingPackage,
     now(),
     mode === "server-source" ? { replace: true } : undefined,
   );
+  report({ stage: "apply", done: 1, total: 1 });
+
+  const wantedHashes = [
+    ...new Set(
+      incomingPackage.contacts
+        .map((row) => row.imageHash)
+        .filter((hash) => typeof hash === "string" && hash !== ""),
+    ),
+  ].sort();
+  const hadImages = new Set(myInventory.images);
+  const toFetch =
+    mode === "server-source"
+      ? wantedHashes
+      : wantedHashes.filter((hash) => !hadImages.has(hash));
+  if (toFetch.length > 0) {
+    const fetched = await downloadImages(deps.http, base, token, toFetch, report);
+    const inserted =
+      fetched.length > 0
+        ? await deps.repositories.deviceSync.applyImages(fetched, now())
+        : 0;
+    applied.images += inserted;
+  }
   await deps.repositories.deviceSync.touchDevice(peer.id, now());
 
   let clockSkewMinutes: number | null = null;
@@ -327,6 +501,7 @@ export function createDeviceSyncGuestBridge(deps: {
   let searching = false;
   let syncing = false;
   let waitingForConfirm = false;
+  let progress: SyncProgress | null = null;
   let result: ApplySummary | null = null;
   let warning: string | null = null;
   let message: string | null = null;
@@ -348,6 +523,7 @@ export function createDeviceSyncGuestBridge(deps: {
       searching,
       syncing,
       waitingForConfirm,
+      progress,
       result,
       warning,
       message,
@@ -418,11 +594,16 @@ export function createDeviceSyncGuestBridge(deps: {
       if (paired === undefined) throw new DeviceSyncRequestError(0, "Телефон не подключён к компьютеру");
       syncing = true;
       waitingForConfirm = mode === "client-source";
+      progress = null;
       message = null;
       warning = null;
       try {
         const address = await currentAddress();
-        const outcome = await syncWithComputer(deps, paired, { address, mode });
+        const outcome = await syncWithComputer(
+          { ...deps, onProgress: (next) => { progress = next; } },
+          paired,
+          { address, mode },
+        );
         result = outcome.applied;
         warning = outcome.warning;
       } catch (error) {
@@ -432,6 +613,7 @@ export function createDeviceSyncGuestBridge(deps: {
       } finally {
         syncing = false;
         waitingForConfirm = false;
+        progress = null;
       }
       return state();
     },

@@ -15,7 +15,12 @@ import {
 import { createCapacitorRepositories } from "../adapters/capacitor/repositories";
 import {
   DEVICE_SYNC_PROTOCOL,
+  type ApplySummary,
+  type ContactRow,
+  type OcrCacheRow,
   type OwnerPackage,
+  type SyncProgress,
+  type VacancyRow,
 } from "../core/domain/device-sync";
 import { SCHEMA_VERSION } from "../lib/migrations";
 import { createNodeDriver, type NodeDriver } from "./helpers/sqlite-node-driver";
@@ -80,12 +85,33 @@ const stub = (externalId: string) => ({
   lastSeenAt: "2026-12-10T10:00:00.000Z",
 });
 
+const EMPTY_SUMMARY: ApplySummary = {
+  stubs: 0,
+  vacancies: 0,
+  contacts: 0,
+  images: 0,
+  ocr: 0,
+  state: 0,
+  hidden: 0,
+  tags: 0,
+  links: 0,
+  dropped: 0,
+};
+
+const summary = (overrides: Partial<ApplySummary> = {}): ApplySummary => ({
+  ...EMPTY_SUMMARY,
+  ...overrides,
+});
+
 function pkg(parts: Partial<OwnerPackage>): OwnerPackage {
   return {
     protocol: DEVICE_SYNC_PROTOCOL,
     device: PC,
     generatedAt: NOW.toISOString(),
     stubs: [],
+    vacancies: [],
+    contacts: [],
+    ocrCache: [],
     state: [],
     hidden: [],
     tags: [],
@@ -95,7 +121,69 @@ function pkg(parts: Partial<OwnerPackage>): OwnerPackage {
   };
 }
 
-function deps(repos: Awaited<ReturnType<typeof openPhone>>["repos"], http: DeviceSyncHttp, extra: { sleep?: (ms: number) => Promise<void> } = {}) {
+function vacancyRow(externalId: string, overrides: Partial<VacancyRow> = {}): VacancyRow {
+  return {
+    externalId,
+    url: `https://bobr.by/job/vacancy/${externalId}.html`,
+    title: "Продавец",
+    descriptionHtml: "<p>Описание</p>",
+    descriptionText: "Описание",
+    salaryRaw: "1000 BYN",
+    contactName: "Анна",
+    company: "ООО Тест",
+    companyUrl: null,
+    unp: "100000000",
+    city: "Бобруйск",
+    publishedRaw: "9 декабря 15:26",
+    publishedAt: "2026-12-09T12:26:00.000Z",
+    isVip: false,
+    firstSeenAt: "2026-12-10T10:00:00.000Z",
+    lastSeenAt: "2026-12-10T10:00:00.000Z",
+    removedAt: null,
+    contentHash: `hash-${externalId}`,
+    ...overrides,
+  };
+}
+
+function contactRow(externalId: string, imageHash: string): ContactRow {
+  return {
+    externalId,
+    kind: "phone",
+    position: 0,
+    operator: "velcom",
+    imageHash,
+    value: "80291234567",
+    valueRaw: "8 029 123-45-67",
+    valid: true,
+  };
+}
+
+function ocrRow(imageHash: string): OcrCacheRow {
+  return {
+    imageHash,
+    engine: "engine-a",
+    kind: "phone",
+    text: "8 029 123-45-67",
+    valid: true,
+    attempts: 1,
+    createdAt: NOW.toISOString(),
+  };
+}
+
+function imageRow(hash: string, bytes: string) {
+  return { hash, bytesBase64: Buffer.from(bytes).toString("base64") };
+}
+
+const emptyInventory = { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null };
+
+function deps(
+  repos: Awaited<ReturnType<typeof openPhone>>["repos"],
+  http: DeviceSyncHttp,
+  extra: {
+    sleep?: (ms: number) => Promise<void>;
+    onProgress?: (progress: SyncProgress) => void;
+  } = {},
+) {
   return { repositories: repos, http, now: () => NOW, makeId: () => "phone-uuid", ...extra };
 }
 
@@ -183,7 +271,7 @@ describe("syncWithComputer", () => {
           data: {
             protocol: DEVICE_SYNC_PROTOCOL,
             schemaVersion: SCHEMA_VERSION,
-            inventory: { vacancies: [], ownerUpdatedAt: null },
+            inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
             serverTime: NOW.toISOString(),
           },
         };
@@ -196,7 +284,7 @@ describe("syncWithComputer", () => {
       expect(sent.stubs.map((row) => row.externalId)).toEqual(["15_2002"]);
       return {
         status: 200,
-        data: { status: "ok", package: serverReply, summary: { stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 }, serverTime: NOW.toISOString() },
+        data: { status: "ok", package: serverReply, summary: summary({ stubs: 1, state: 1 }), serverTime: NOW.toISOString() },
       };
     });
     const outcome = await syncWithComputer(deps(repos, http), peerRow, {
@@ -206,7 +294,7 @@ describe("syncWithComputer", () => {
       "http://192.168.1.5:51823/device-sync/v1/inventory",
       "http://192.168.1.5:51823/device-sync/v1/exchange",
     ]);
-    expect(outcome.applied).toEqual({ stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 });
+    expect(outcome.applied).toEqual(summary({ stubs: 1, state: 1 }));
     expect(outcome.warning).toBeNull();
     const own = await repos.deviceSync.buildOwnerPackage({ device: PHONE, onlyStubs: [], now: NOW });
     expect(own.state.map((row) => row.externalId).sort()).toEqual(["15_1001", "15_2002"]);
@@ -268,10 +356,10 @@ describe("syncWithComputer", () => {
     });
     const { http, calls } = fakeHttp((options) => {
       if (options.url.endsWith("/inventory")) {
-        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
       }
       expect((options.data as Record<string, unknown>).mode).toBe("server-source");
-      return { status: 200, data: { status: "ok", package: serverReply, summary: { stubs: 0, state: 0, hidden: 0, tags: 0, links: 0, dropped: 0 }, serverTime: NOW.toISOString() } };
+      return { status: 200, data: { status: "ok", package: serverReply, summary: summary(), serverTime: NOW.toISOString() } };
     });
     await syncWithComputer(deps(repos, http), peerRow, {
       address: "192.168.1.5:51823",
@@ -292,11 +380,11 @@ describe("syncWithComputer", () => {
     let exchanges = 0;
     const { http } = fakeHttp((options) => {
       if (options.url.endsWith("/inventory")) {
-        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
       }
       exchanges += 1;
       if (exchanges < 3) return { status: 202, data: { status: "awaiting-confirmation" } };
-      return { status: 200, data: { status: "ok", package: serverReply, summary: { stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 }, serverTime: NOW.toISOString() } };
+      return { status: 200, data: { status: "ok", package: serverReply, summary: summary({ stubs: 1, state: 1 }), serverTime: NOW.toISOString() } };
     });
     const sleeps: number[] = [];
     const outcome = await syncWithComputer(
@@ -318,7 +406,7 @@ describe("syncWithComputer", () => {
     const peerRow = peer();
     const { http } = fakeHttp((options) => {
       if (options.url.endsWith("/inventory")) {
-        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
       }
       return { status: 403, data: { error: "Замена данных на компьютере отклонена" } };
     });
@@ -337,7 +425,7 @@ describe("syncWithComputer", () => {
     const peerRow = peer();
     const { http } = fakeHttp((options) => {
       if (options.url.endsWith("/inventory")) {
-        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
       }
       return { status: 202, data: { status: "awaiting-confirmation" } };
     });
@@ -358,7 +446,7 @@ describe("syncWithComputer", () => {
         return { status: 200, data: { token: "secret-token", device: PC, serverTime: NOW.toISOString() } };
       }
       if (options.url.endsWith("/inventory")) {
-        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
       }
       return {
         status: 200,
@@ -368,7 +456,7 @@ describe("syncWithComputer", () => {
             stubs: [stub("15_1001")],
             state: [{ externalId: "15_1001", status: "favorite", note: null, updatedAt: "2026-12-21T10:00:00.000Z" }],
           }),
-          summary: { stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 },
+          summary: summary({ stubs: 1, state: 1 }),
           serverTime: NOW.toISOString(),
         },
       };
@@ -390,7 +478,7 @@ describe("syncWithComputer", () => {
 
     const synced = await bridge.sync("merge");
     expect(synced.paired).toMatchObject({ id: "pc-1", lastSyncAt: NOW.toISOString(), firstSync: false });
-    expect(synced.result).toEqual({ stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 });
+    expect(synced.result).toEqual(summary({ stubs: 1, state: 1 }));
 
     const forgotten = await bridge.forget();
     expect(forgotten.paired).toBeNull();
@@ -419,7 +507,7 @@ describe("syncWithComputer", () => {
     await repos.settings.set("sync-address:pc-1", "http://192.168.1.5:51823", NOW);
     const { http } = fakeHttp((options) => {
       if (options.url.endsWith("/inventory")) {
-        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
       }
       return { status: 500, data: { error: "Сбой на компьютере" } };
     });
@@ -441,12 +529,312 @@ describe("syncWithComputer", () => {
     const serverTime = new Date(NOW.getTime() - 10 * 60_000).toISOString();
     const { http } = fakeHttp((options) => {
       if (options.url.endsWith("/inventory")) {
-        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime } };
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, serverTime } };
       }
-      return { status: 200, data: { status: "ok", package: pkg({}), summary: { stubs: 0, state: 0, hidden: 0, tags: 0, links: 0, dropped: 0 }, serverTime } };
+      return { status: 200, data: { status: "ok", package: pkg({}), summary: summary(), serverTime } };
     });
     const outcome = await syncWithComputer(deps(repos, http), peerRow, { address: "192.168.1.5:51823" });
     expect(outcome.clockSkewMinutes).toBe(10);
     expect(outcome.warning).toMatch(/Часы на телефоне спешат на 10 мин/);
+  });
+
+  it("sends its missing catalogue, uploads its images and downloads the server's", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.deviceSync.applyOwnerPackage(
+      pkg({
+        device: PHONE,
+        vacancies: [vacancyRow("15_2002")],
+        contacts: [contactRow("15_2002", "phone-img")],
+        ocrCache: [ocrRow("phone-img")],
+      }),
+      NOW,
+    );
+    await repos.deviceSync.applyImages([imageRow("phone-img", "phone-bytes")], NOW);
+
+    const serverReply = pkg({
+      vacancies: [vacancyRow("15_1001")],
+      contacts: [contactRow("15_1001", "pc-img")],
+      ocrCache: [ocrRow("pc-img")],
+    });
+    const peerInventory = {
+      vacancies: [
+        {
+          externalId: "15_1001",
+          lastSeenAt: "2026-12-10T10:00:00.000Z",
+          contentHash: "hash-15_1001",
+          removedAt: null,
+        },
+      ],
+      images: ["pc-img"],
+      ocr: [{ imageHash: "pc-img", engine: "engine-a", valid: true, attempts: 1 }],
+      ownerUpdatedAt: null,
+    };
+    let uploaded: unknown = null;
+    const { http, calls } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            inventory: peerInventory,
+            serverTime: NOW.toISOString(),
+          },
+        };
+      }
+      if (options.url.endsWith("/exchange")) {
+        const body = options.data as Record<string, unknown>;
+        const sent = body.package as OwnerPackage;
+        expect(sent.vacancies.map((row) => row.externalId)).toEqual(["15_2002"]);
+        expect(sent.contacts).toEqual([contactRow("15_2002", "phone-img")]);
+        expect(sent.ocrCache).toEqual([ocrRow("phone-img")]);
+        return {
+          status: 200,
+          data: { status: "ok", package: serverReply, summary: summary(), serverTime: NOW.toISOString() },
+        };
+      }
+      if (options.method === "POST" && options.url.endsWith("/images")) {
+        uploaded = options.data;
+        return { status: 200, data: { status: "ok", stored: 1 } };
+      }
+      if (options.method === "GET" && options.url.includes("/images?hashes=")) {
+        expect(decodeURIComponent(options.url.split("hashes=")[1] ?? "")).toBe("pc-img");
+        return { status: 200, data: { images: [imageRow("pc-img", "pc-bytes")] } };
+      }
+      throw new Error(`unexpected ${options.method} ${options.url}`);
+    });
+    const progress: SyncProgress[] = [];
+    const outcome = await syncWithComputer(
+      deps(repos, http, { onProgress: (next) => progress.push(next) }),
+      peerRow,
+      { address: "192.168.1.5:51823" },
+    );
+    expect(uploaded).toEqual({ images: [imageRow("phone-img", "phone-bytes")], total: 1 });
+    expect(outcome.applied).toMatchObject({ vacancies: 1, contacts: 1, ocr: 1, images: 1 });
+    const inventory = await repos.deviceSync.readInventory();
+    expect(inventory.vacancies.map((row) => row.externalId).sort()).toEqual(["15_1001", "15_2002"]);
+    expect(inventory.images).toEqual(["pc-img", "phone-img"]);
+    const own = await repos.deviceSync.buildOwnerPackage({
+      device: PHONE,
+      onlyStubs: [],
+      full: true,
+      now: NOW,
+    });
+    expect(own.vacancies.map((row) => row.externalId).sort()).toEqual(["15_1001", "15_2002"]);
+    expect(own.contacts.map((row) => row.imageHash).sort()).toEqual(["pc-img", "phone-img"]);
+    const stages = progress
+      .map((step) => step.stage)
+      .filter((stage, index, all) => index === 0 || all[index - 1] !== stage);
+    expect(stages).toEqual(["inventory", "exchange", "images", "apply", "images"]);
+    expect(progress).toContainEqual({ stage: "images", done: 1, total: 1 });
+    expect(
+      calls.filter((entry) => entry.method === "GET" && entry.url.includes("/images")),
+    ).toHaveLength(1);
+  });
+
+  it("sends no catalogue rows and fetches no images when the inventories match", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.deviceSync.applyOwnerPackage(
+      pkg({
+        device: PHONE,
+        vacancies: [vacancyRow("15_2002")],
+        contacts: [contactRow("15_2002", "phone-img")],
+        ocrCache: [ocrRow("phone-img")],
+      }),
+      NOW,
+    );
+    await repos.deviceSync.applyImages([imageRow("phone-img", "phone-bytes")], NOW);
+    const myInventory = await repos.deviceSync.readInventory();
+    const { http, calls } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            inventory: myInventory,
+            serverTime: NOW.toISOString(),
+          },
+        };
+      }
+      if (options.url.endsWith("/exchange")) {
+        const sent = (options.data as Record<string, unknown>).package as OwnerPackage;
+        expect(sent.vacancies).toEqual([]);
+        expect(sent.contacts).toEqual([]);
+        expect(sent.ocrCache).toEqual([]);
+        expect(sent.stubs).toEqual([]);
+        return {
+          status: 200,
+          data: { status: "ok", package: pkg({}), summary: summary(), serverTime: NOW.toISOString() },
+        };
+      }
+      throw new Error(`unexpected ${options.url}`);
+    });
+    const outcome = await syncWithComputer(deps(repos, http), peerRow, {
+      address: "192.168.1.5:51823",
+    });
+    expect(outcome.applied).toEqual(summary());
+    expect(calls.map((entry) => entry.url)).toEqual([
+      "http://192.168.1.5:51823/device-sync/v1/inventory",
+      "http://192.168.1.5:51823/device-sync/v1/exchange",
+    ]);
+  });
+
+  it("server-source replaces the catalogue and downloads every referenced image", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.deviceSync.applyOwnerPackage(
+      pkg({
+        device: PHONE,
+        vacancies: [vacancyRow("15_2002")],
+        contacts: [contactRow("15_2002", "old-img")],
+      }),
+      NOW,
+    );
+    await repos.deviceSync.applyImages([imageRow("old-img", "old")], NOW);
+    const serverReply = pkg({
+      vacancies: [vacancyRow("15_1001")],
+      contacts: [contactRow("15_1001", "pc-img")],
+      ocrCache: [ocrRow("pc-img")],
+    });
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            inventory: emptyInventory,
+            serverTime: NOW.toISOString(),
+          },
+        };
+      }
+      if (options.url.endsWith("/exchange")) {
+        return {
+          status: 200,
+          data: { status: "ok", package: serverReply, summary: summary(), serverTime: NOW.toISOString() },
+        };
+      }
+      if (options.method === "GET" && options.url.includes("/images")) {
+        return { status: 200, data: { images: [imageRow("pc-img", "pc-bytes")] } };
+      }
+      throw new Error(`unexpected ${options.url}`);
+    });
+    const outcome = await syncWithComputer(deps(repos, http), peerRow, {
+      address: "192.168.1.5:51823",
+      mode: "server-source",
+    });
+    expect(outcome.applied).toMatchObject({ vacancies: 1, contacts: 1, ocr: 1, images: 1 });
+    const inventory = await repos.deviceSync.readInventory();
+    expect(inventory.vacancies.map((row) => row.externalId)).toEqual(["15_1001"]);
+    expect(inventory.images).toEqual(["pc-img"]);
+    expect(await repos.deviceSync.getImages(["old-img"])).toEqual([]);
+  });
+
+  it("client-source sends the full catalogue and uploads all phone images", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.deviceSync.applyOwnerPackage(
+      pkg({
+        device: PHONE,
+        vacancies: [vacancyRow("15_2002")],
+        contacts: [contactRow("15_2002", "phone-img")],
+        ocrCache: [ocrRow("phone-img")],
+      }),
+      NOW,
+    );
+    await repos.deviceSync.applyImages([imageRow("phone-img", "phone-bytes")], NOW);
+    let uploaded: unknown = null;
+    const { http, calls } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            inventory: emptyInventory,
+            serverTime: NOW.toISOString(),
+          },
+        };
+      }
+      if (options.url.endsWith("/exchange")) {
+        expect((options.data as Record<string, unknown>).mode).toBe("client-source");
+        const sent = (options.data as Record<string, unknown>).package as OwnerPackage;
+        expect(sent.vacancies.map((row) => row.externalId)).toEqual(["15_2002"]);
+        expect(sent.contacts).toHaveLength(1);
+        expect(sent.ocrCache).toHaveLength(1);
+        return {
+          status: 200,
+          data: { status: "ok", package: pkg({}), summary: summary(), serverTime: NOW.toISOString() },
+        };
+      }
+      if (options.method === "POST" && options.url.endsWith("/images")) {
+        uploaded = options.data;
+        return { status: 200, data: { status: "ok", stored: 1 } };
+      }
+      throw new Error(`unexpected ${options.url}`);
+    });
+    await syncWithComputer(deps(repos, http), peerRow, {
+      address: "192.168.1.5:51823",
+      mode: "client-source",
+    });
+    expect(uploaded).toEqual({ images: [imageRow("phone-img", "phone-bytes")], total: 1 });
+    expect(
+      calls.some((entry) => entry.method === "GET" && entry.url.includes("/images")),
+    ).toBe(false);
+  });
+
+  it("asks for server images in batches of a hundred", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    const contacts = Array.from({ length: 101 }, (_, index) =>
+      contactRow("15_1001", `img-${index}`),
+    );
+    contacts.forEach((row, index) => {
+      row.position = index;
+    });
+    const serverReply = pkg({ vacancies: [vacancyRow("15_1001")], contacts });
+    const requested: string[][] = [];
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            inventory: emptyInventory,
+            serverTime: NOW.toISOString(),
+          },
+        };
+      }
+      if (options.url.endsWith("/exchange")) {
+        return {
+          status: 200,
+          data: { status: "ok", package: serverReply, summary: summary(), serverTime: NOW.toISOString() },
+        };
+      }
+      if (options.method === "GET" && options.url.includes("/images?hashes=")) {
+        const hashes = decodeURIComponent(options.url.split("hashes=")[1] ?? "").split(",");
+        requested.push(hashes);
+        return {
+          status: 200,
+          data: { images: hashes.map((hash) => imageRow(hash, `bytes-${hash}`)) },
+        };
+      }
+      throw new Error(`unexpected ${options.url}`);
+    });
+    const outcome = await syncWithComputer(deps(repos, http), peerRow, {
+      address: "192.168.1.5:51823",
+    });
+    expect(requested.map((batch) => batch.length)).toEqual([100, 1]);
+    expect(outcome.applied.images).toBe(101);
+    expect((await repos.deviceSync.readInventory()).images).toHaveLength(101);
   });
 });
