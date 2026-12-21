@@ -22,7 +22,12 @@ export type DesktopMethod =
   | "tags.update"
   | "tags.remove"
   | "tags.attach"
-  | "tags.detach";
+  | "tags.detach"
+  | "deviceSync.state"
+  | "deviceSync.open"
+  | "deviceSync.close"
+  | "deviceSync.forget"
+  | "deviceSync.answerReplace";
 
 export type DesktopReply =
   | { ok: true; value: unknown }

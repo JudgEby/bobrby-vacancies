@@ -13,6 +13,9 @@ import {
   type TombstoneEntity,
 } from "../domain/device-sync";
 
+import type { DevicePlatform } from "../domain/device-sync";
+import type { SettingsRepository } from "../ports/repositories";
+
 export interface PackageParts {
   stubs: StubVacancy[];
   state: StateRow[];
@@ -20,6 +23,30 @@ export interface PackageParts {
   tags: TagRow[];
   links: LinkRow[];
   tombstones: TombstoneRow[];
+}
+
+/**
+ * This device's identity for sync: a random id and a display name kept in
+ * `settings`, created on first use so both platforms follow the same rule.
+ */
+export async function resolveDeviceInfo(
+  settings: SettingsRepository,
+  platform: DevicePlatform,
+  defaultName: string,
+  makeId: () => string,
+  now: Date,
+): Promise<DeviceInfo> {
+  let id = await settings.get("device-id");
+  if (id === null || id === "") {
+    id = makeId();
+    await settings.set("device-id", id, now);
+  }
+  let name = await settings.get("device-name");
+  if (name === null || name === "") {
+    name = defaultName;
+    await settings.set("device-name", name, now);
+  }
+  return { id, name, platform };
 }
 
 /** External ids present in `mine` and absent from `peer`. */

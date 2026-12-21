@@ -19,7 +19,9 @@ import { getRepositories } from "../lib/repositories";
 import { createDesktopBackend, type DesktopBackend } from "./app-backend";
 import { APP_INDEX_URL, APP_SCHEME, isAppUrl, resolveAppAsset } from "./app-protocol";
 import { resolveAppDataDir } from "./data-dir";
+import { createDeviceSyncController } from "./device-sync-controller";
 import { startupDetail } from "./diagnostics";
+import type { DesktopDeviceSyncController } from "../lib/device-sync-types";
 import { isSameOrigin } from "./url";
 import { cleanupUpdateFiles, createUpdater, type Updater } from "./updater";
 import {
@@ -55,6 +57,8 @@ let windowStateFile: string | null = null;
 let updater: Updater | null = null;
 /** The desktop data layer this window talks to over IPC; null before a successful start. */
 let backend: DesktopBackend | null = null;
+/** Starts and stops the phone receiver; lives as long as this process's database. */
+let deviceSyncController: DesktopDeviceSyncController | null = null;
 
 function menuTemplate(): MenuItemConstructorOptions[] {
   return [
@@ -221,10 +225,13 @@ async function start(): Promise<void> {
   process.env.BOBRBY_SYNC_ENTRY = join(process.resourcesPath, "sync", "sync.cjs");
   try {
     const db = getDatabase();
-    backend = createDesktopBackend({ db, repos: getRepositories() });
+    const repos = getRepositories();
+    deviceSyncController = createDeviceSyncController({ repositories: repos });
+    backend = createDesktopBackend({ db, repos, deviceSync: deviceSyncController });
   } catch (error) {
     closeDatabase();
     backend = null;
+    deviceSyncController = null;
     throw error;
   }
 
@@ -264,6 +271,8 @@ function showWindow(): void {
  */
 function quitForUpdate(): void {
   quitting = true;
+  void deviceSyncController?.closeServer();
+  deviceSyncController = null;
   closeDatabase();
   backend = null;
   app.quit();
@@ -319,6 +328,8 @@ async function confirmQuit(): Promise<void> {
   }
 
   quitting = true;
+  await deviceSyncController?.closeServer();
+  deviceSyncController = null;
   closeDatabase();
   backend = null;
   app.quit();
@@ -342,6 +353,8 @@ async function startupFailed(error: unknown): Promise<void> {
     return;
   }
   // A retry must not keep a half-open handle or the failed backend around.
+  void deviceSyncController?.closeServer();
+  deviceSyncController = null;
   closeDatabase();
   backend = null;
   updater = null;

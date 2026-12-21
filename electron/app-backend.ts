@@ -5,6 +5,7 @@ import { AppDataError } from "../app/_data/app-data";
 import { holdsLock } from "../core/domain/sync";
 import type { Repositories } from "../core/ports/repositories";
 import type { DesktopReply } from "../lib/desktop-bridge";
+import type { DesktopDeviceSyncController } from "../lib/device-sync-types";
 import { cancelSync, startSync, type SyncLauncher } from "../lib/sync-control";
 import { getCurrentSyncRun } from "../lib/sync-runs";
 import { createDesktopIpcHandler } from "./ipc-backend";
@@ -15,6 +16,7 @@ export interface DesktopBackendDeps {
   launchSync?: SyncLauncher;
   kill?: (pid: number) => boolean;
   now?: () => Date;
+  deviceSync?: DesktopDeviceSyncController;
 }
 
 /** Everything the Electron main process needs from the data layer without a server. */
@@ -44,7 +46,7 @@ export function createDesktopBackend(deps: DesktopBackendDeps): DesktopBackend {
       throw new AppDataError(500, result.error);
     },
   });
-  const handler = createDesktopIpcHandler(client);
+  const handler = createDesktopIpcHandler(client, deps.deviceSync);
 
   return {
     invoke: (method, payload) => handler(method, payload),

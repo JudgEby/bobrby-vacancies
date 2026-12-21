@@ -2,6 +2,7 @@ import { AppDataError, type AppDataClient, type ListScreenParams } from "../app/
 import type { TagColor } from "../core/domain/tags";
 import type { StateCommand } from "../core/use-cases/state-commands";
 import type { DesktopReply } from "../lib/desktop-bridge";
+import type { DesktopDeviceSyncController } from "../lib/device-sync-types";
 import { TagRequestError } from "../lib/tag-client";
 
 const LIST_WINDOW_KEYS = ["tab", "q", "tags", "tagsMode", "offset", "limit"] as const;
@@ -58,7 +59,12 @@ function listParams(value: unknown): ListScreenParams | null {
  */
 export function createDesktopIpcHandler(
   client: AppDataClient,
+  deviceSync?: DesktopDeviceSyncController,
 ): (method: string, payload: unknown) => Promise<DesktopReply> {
+  const sync = (): DesktopDeviceSyncController => {
+    if (deviceSync === undefined) throw new Error("device sync is not available");
+    return deviceSync;
+  };
   return async (method, payload) => {
     try {
       switch (method) {
@@ -180,6 +186,27 @@ export function createDesktopIpcHandler(
             await client.tags.detach(source.vacancyId, source.tagId);
           }
           return ok({ ok: true });
+        }
+
+        case "deviceSync.state":
+          return ok(await sync().state());
+
+        case "deviceSync.open":
+          return ok(await sync().open());
+
+        case "deviceSync.close":
+          return ok(await sync().close());
+
+        case "deviceSync.forget": {
+          const source = record(payload);
+          if (source === null || typeof source.id !== "string") return invalidPayload();
+          return ok(await sync().forget(source.id));
+        }
+
+        case "deviceSync.answerReplace": {
+          const source = record(payload);
+          if (source === null || typeof source.accept !== "boolean") return invalidPayload();
+          return ok(await sync().answerReplace(source.accept));
         }
 
         default:
