@@ -8,6 +8,7 @@ import {
   type NewAction,
 } from "../../core/domain/action-log";
 import type { PreparedVacancy } from "../../core/domain/cards";
+import { encodeTagAlias } from "../../core/domain/device-sync";
 import {
   TagNameTakenError,
   TagNotFoundError,
@@ -239,7 +240,7 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
   }
 
   async function writeTombstone(
-    entity: "employer" | "tag" | "vacancy-tag",
+    entity: "employer" | "tag" | "vacancy-tag" | "tag-alias",
     key: string,
     deletedAt: string,
   ): Promise<void> {
@@ -252,7 +253,7 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
   }
 
   async function clearTombstone(
-    entity: "employer" | "tag" | "vacancy-tag",
+    entity: "employer" | "tag" | "vacancy-tag" | "tag-alias",
     key: string,
   ): Promise<void> {
     await driver.run("DELETE FROM sync_tombstones WHERE entity = ? AND key = ?", [entity, key]);
@@ -261,7 +262,7 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
   async function hideEmployer(unp: string, company: string | null, now: Date): Promise<void> {
     await driver.run(
       `INSERT INTO employer_hidden (unp, company, created_at) VALUES (?, ?, ?)
-       ON CONFLICT(unp) DO UPDATE SET company = excluded.company`,
+       ON CONFLICT(unp) DO UPDATE SET company = excluded.company, created_at = excluded.created_at`,
       [unp, company, now.toISOString()],
     );
     await clearTombstone("employer", unp);
@@ -346,6 +347,11 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
       );
       if (nextKey !== String(existing.name_key)) {
         await writeTombstone("tag", String(existing.name_key), stamp);
+        await writeTombstone(
+          "tag-alias",
+          encodeTagAlias(String(existing.name_key), nextKey),
+          stamp,
+        );
       }
       await clearTombstone("tag", nextKey);
     } catch (error) {

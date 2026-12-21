@@ -50,15 +50,15 @@ function ping(
 }
 
 describe("device-sync discovery responder", () => {
-  it("answers the ping with the HTTP port, name and protocol", async () => {
-    const responder = await startDiscoveryResponder({ port: 51823, name: "Мой ПК", udpPort: 47812 });
+  it("answers the ping with the HTTP port, name, protocol and device id", async () => {
+    const responder = await startDiscoveryResponder({ port: 51823, name: "Мой ПК", id: "pc-1", udpPort: 47812 });
     responders.push(responder);
     const socket = client();
     const answer = await ping(socket, "bobrby-sync:ping", 47812);
     expect(answer).not.toBeNull();
     expect(answer?.startsWith("bobrby-sync:pong:")).toBe(true);
     const parsed = JSON.parse((answer as string).slice("bobrby-sync:pong:".length)) as Record<string, unknown>;
-    expect(parsed).toEqual({ port: 51823, name: "Мой ПК", protocol: 1 });
+    expect(parsed).toEqual({ port: 51823, name: "Мой ПК", protocol: 1, id: "pc-1" });
   });
 
   it("ignores a foreign packet", async () => {

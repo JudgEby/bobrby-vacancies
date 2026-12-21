@@ -1,10 +1,12 @@
 import type Database from "better-sqlite3";
 
 import {
+  decodeTagAlias,
   pickHidden,
   pickLink,
   pickState,
   pickTag,
+  tagAliasGroup,
   type ApplySummary,
   type DeviceInfo,
   type HiddenRow,
@@ -13,6 +15,7 @@ import {
   type StateRow,
   type StubVacancy,
   type SyncInventory,
+  type TagAliasPair,
   type TagRow,
   type TombstoneEntity,
   type TombstoneRow,
@@ -107,7 +110,64 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
     ).run(row.entity, row.key, row.deletedAt);
   }
 
+  /** Rename pairs oldest first, so resolving a chain picks the latest name. */
+  function aliasPairs(): TagAliasPair[] {
+    const rows = db
+      .prepare(
+        "SELECT key FROM sync_tombstones WHERE entity = 'tag-alias' ORDER BY deleted_at, key",
+      )
+      .all() as { key: string }[];
+    const pairs: TagAliasPair[] = [];
+    for (const row of rows) {
+      const pair = decodeTagAlias(row.key);
+      if (pair !== null) pairs.push(pair);
+    }
+    return pairs;
+  }
+
+  /** The newest tag tombstone under any name this tag ever carried. */
+  function getTagTombstone(nameKey: string): TombstoneRow | null {
+    let newest: TombstoneRow | null = null;
+    for (const name of tagAliasGroup(nameKey, aliasPairs())) {
+      const tomb = getTombstone("tag", name);
+      if (tomb !== null && (newest === null || tomb.deletedAt > newest.deletedAt)) newest = tomb;
+    }
+    return newest;
+  }
+
+  function getLinkTombstone(externalId: string, nameKey: string): TombstoneRow | null {
+    let newest: TombstoneRow | null = null;
+    for (const name of tagAliasGroup(nameKey, aliasPairs())) {
+      const tomb = getTombstone("vacancy-tag", `${externalId}:${name}`);
+      if (tomb !== null && (newest === null || tomb.deletedAt > newest.deletedAt)) newest = tomb;
+    }
+    return newest;
+  }
+
+  function deleteLinkIfOlder(row: TombstoneRow, externalId: string, nameKey: string): void {
+    const vacancy = db.prepare("SELECT id FROM vacancies WHERE external_id = ?").get(externalId) as
+      | { id: number }
+      | undefined;
+    const tag = db.prepare("SELECT id FROM tags WHERE name_key = ?").get(nameKey) as
+      | { id: number }
+      | undefined;
+    if (vacancy === undefined || tag === undefined) return;
+    const link = db
+      .prepare("SELECT created_at FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?")
+      .get(vacancy.id, tag.id) as { created_at: string } | undefined;
+    if (link !== undefined && row.deletedAt > link.created_at) {
+      db.prepare("DELETE FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?").run(
+        vacancy.id,
+        tag.id,
+      );
+    }
+  }
+
   function applyTombstone(row: TombstoneRow): void {
+    if (row.entity === "tag-alias") {
+      recordTombstone(row);
+      return;
+    }
     recordTombstone(row);
     const tomb = getTombstone(row.entity, row.key);
     if (tomb === null) return;
@@ -121,11 +181,16 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
       return;
     }
     if (row.entity === "tag") {
-      const local = db
-        .prepare("SELECT updated_at FROM tags WHERE name_key = ?")
-        .get(row.key) as { updated_at: string } | undefined;
-      if (local !== undefined && tomb.deletedAt > local.updated_at) {
-        db.prepare("DELETE FROM tags WHERE name_key = ?").run(row.key);
+      for (const name of tagAliasGroup(row.key, aliasPairs())) {
+        if (name !== row.key) {
+          recordTombstone({ entity: "tag", key: name, deletedAt: tomb.deletedAt });
+        }
+        const local = db
+          .prepare("SELECT updated_at FROM tags WHERE name_key = ?")
+          .get(name) as { updated_at: string } | undefined;
+        if (local !== undefined && tomb.deletedAt > local.updated_at) {
+          db.prepare("DELETE FROM tags WHERE name_key = ?").run(name);
+        }
       }
       return;
     }
@@ -133,21 +198,12 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
     if (sep < 0) return;
     const externalId = row.key.slice(0, sep);
     const nameKey = row.key.slice(sep + 1);
-    const vacancy = db.prepare("SELECT id FROM vacancies WHERE external_id = ?").get(externalId) as
-      | { id: number }
-      | undefined;
-    const tag = db.prepare("SELECT id FROM tags WHERE name_key = ?").get(nameKey) as
-      | { id: number }
-      | undefined;
-    if (vacancy === undefined || tag === undefined) return;
-    const link = db
-      .prepare("SELECT created_at FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?")
-      .get(vacancy.id, tag.id) as { created_at: string } | undefined;
-    if (link !== undefined && tomb.deletedAt > link.created_at) {
-      db.prepare("DELETE FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?").run(
-        vacancy.id,
-        tag.id,
-      );
+    for (const name of tagAliasGroup(nameKey, aliasPairs())) {
+      const full = `${externalId}:${name}`;
+      if (full !== row.key) {
+        recordTombstone({ entity: "vacancy-tag", key: full, deletedAt: tomb.deletedAt });
+      }
+      deleteLinkIfOlder(tomb, externalId, name);
     }
   }
 
@@ -331,7 +387,14 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
           if (findVacancy(stub.externalId) === null) insertStub(stub);
         }
 
-        for (const tombstone of pkg.tombstones) applyTombstone(tombstone);
+        // Renames first, so a deletion arriving under an old name is mapped
+        // to the tag's current name before it is applied.
+        for (const tombstone of pkg.tombstones) {
+          if (tombstone.entity === "tag-alias") applyTombstone(tombstone);
+        }
+        for (const tombstone of pkg.tombstones) {
+          if (tombstone.entity !== "tag-alias") applyTombstone(tombstone);
+        }
 
         for (const remote of pkg.state) {
           const vacancy = findVacancy(remote.externalId);
@@ -411,7 +474,7 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
                   createdAt: local.created_at,
                   updatedAt: local.updated_at,
                 };
-          const picked = pickTag(localRow, remote, getTombstone("tag", remote.nameKey));
+          const picked = pickTag(localRow, remote, getTagTombstone(remote.nameKey));
           if (picked === null) {
             if (local !== undefined) {
               db.prepare("DELETE FROM tags WHERE id = ?").run(local.id);
@@ -452,8 +515,11 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
                   tagNameKey: remote.tagNameKey,
                   createdAt: local.created_at,
                 };
-          const key = `${remote.externalId}:${remote.tagNameKey}`;
-          const picked = pickLink(localRow, remote, getTombstone("vacancy-tag", key));
+          const picked = pickLink(
+            localRow,
+            remote,
+            getLinkTombstone(remote.externalId, remote.tagNameKey),
+          );
           if (picked === null) {
             if (local !== undefined) {
               db.prepare("DELETE FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?").run(

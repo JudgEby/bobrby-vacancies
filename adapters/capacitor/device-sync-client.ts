@@ -374,6 +374,27 @@ export function createDeviceSyncGuestBridge(deps: {
       } finally {
         searching = false;
       }
+      // A paired phone's saved address may be stale after the PC changed IP:
+      // a pong carrying the same device id refreshes it without re-pairing.
+      const devices = await deps.repositories.deviceSync.listDevices();
+      const paired = devices.find((row) => row.platform === "desktop");
+      if (paired !== undefined) {
+        const match = discovered.find((computer) => computer.id === paired.id) ?? null;
+        if (match !== null) {
+          const next = normalizeAddress(`${match.address}:${match.port}`);
+          const saved = await deps.repositories.settings.get(`sync-address:${paired.id}`);
+          if (saved !== next) {
+            await deps.repositories.settings.set(
+              `sync-address:${paired.id}`,
+              next,
+              (deps.now ?? ((): Date => new Date()))(),
+            );
+            message = "Адрес компьютера обновлён";
+          }
+        } else if (discovered.length === 0) {
+          message = "Компьютер не найден в сети";
+        }
+      }
       return state();
     },
 
@@ -405,8 +426,9 @@ export function createDeviceSyncGuestBridge(deps: {
         result = outcome.applied;
         warning = outcome.warning;
       } catch (error) {
+        // The failure stays in the state message; the screen shows it once
+        // without a second copy from a thrown error.
         message = error instanceof Error ? error.message : String(error);
-        throw error;
       } finally {
         syncing = false;
         waitingForConfirm = false;

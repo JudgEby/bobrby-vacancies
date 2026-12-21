@@ -8,6 +8,7 @@ import {
   type PreparedContact,
   type PreparedVacancy,
 } from "../core/domain/cards";
+import { encodeTagAlias } from "../core/domain/device-sync";
 import {
   TagNameTakenError,
   TagNotFoundError,
@@ -301,7 +302,7 @@ export function setVacancyState(
 /** Records that an entity was deleted at `deletedAt`, so the other device deletes its copy. */
 function writeTombstone(
   db: Database.Database,
-  entity: "employer" | "tag" | "vacancy-tag",
+  entity: "employer" | "tag" | "vacancy-tag" | "tag-alias",
   key: string,
   deletedAt: string,
 ): void {
@@ -328,7 +329,7 @@ export function hideEmployer(
 ): void {
   db.prepare(
     `INSERT INTO employer_hidden (unp, company, created_at) VALUES (?, ?, ?)
-     ON CONFLICT(unp) DO UPDATE SET company = excluded.company`,
+     ON CONFLICT(unp) DO UPDATE SET company = excluded.company, created_at = excluded.created_at`,
   ).run(unp, company, now.toISOString());
   clearTombstone(db, "employer", unp);
 }
@@ -432,6 +433,7 @@ export function updateTag(
       ).run(normalised, nextKey, color, stamp, id);
       if (nextKey !== existing.name_key) {
         writeTombstone(db, "tag", existing.name_key, stamp);
+        writeTombstone(db, "tag-alias", encodeTagAlias(existing.name_key, nextKey), stamp);
       }
       clearTombstone(db, "tag", nextKey);
     })();

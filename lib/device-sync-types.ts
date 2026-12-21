@@ -35,6 +35,8 @@ export interface DiscoveredComputer {
   port: number;
   name: string;
   protocol: number;
+  /** The desktop's device id, when the pong carries it. */
+  id?: string;
 }
 
 export interface DeviceSyncGuestState {

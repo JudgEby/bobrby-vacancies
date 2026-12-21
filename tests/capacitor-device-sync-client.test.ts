@@ -396,6 +396,45 @@ describe("syncWithComputer", () => {
     expect(forgotten.paired).toBeNull();
   });
 
+  it("guest bridge refreshes a stale address when discovery names the paired computer", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.settings.set("sync-address:pc-1", "http://192.168.0.50:51000", NOW);
+    const bridge = createDeviceSyncGuestBridge({
+      repositories: repos,
+      http: fakeHttp(() => ({ status: 200, data: {} })).http,
+      discover: async () => [{ address: "192.168.0.101", port: 63360, name: "PC", protocol: 1, id: "pc-1" }],
+      now: () => NOW,
+    });
+    const after = await bridge.discover();
+    expect(after.message).toBe("Адрес компьютера обновлён");
+    expect(await repos.settings.get("sync-address:pc-1")).toBe("http://192.168.0.101:63360");
+  });
+
+  it("keeps a failed sync in the state message instead of throwing", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.settings.set("sync-address:pc-1", "http://192.168.1.5:51823", NOW);
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+      }
+      return { status: 500, data: { error: "Сбой на компьютере" } };
+    });
+    const bridge = createDeviceSyncGuestBridge({
+      repositories: repos,
+      http,
+      discover: async () => [],
+      now: () => NOW,
+    });
+    const after = await bridge.sync("merge");
+    expect(after.message).toBe("Сбой на компьютере");
+    expect(after.syncing).toBe(false);
+    expect(after.result).toBeNull();
+  });
+
   it("warns about a clock skew above five minutes", async () => {
     const { repos } = await openPhone();
     const peerRow = peer();

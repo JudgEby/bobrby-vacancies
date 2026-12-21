@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { desktopDeviceSyncBridge, type DeviceSyncUiBridge } from "@/app/_ui/device-sync";
 import type {
@@ -83,6 +83,16 @@ function HostSyncScreen({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const clock = now ?? new Date();
+  const bridgeRef = useRef(resolvedBridge);
+
+  // The receiver listens only while this screen is open: leaving «Синхронизация»
+  // for any other screen closes it.
+  useEffect(() => {
+    const active = bridgeRef.current;
+    return () => {
+      if (active !== null) void active.close().catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
     if (resolvedBridge === null) return;
@@ -365,7 +375,7 @@ function GuestSyncScreen({
           должны быть в одной сети Wi-Fi.
         </p>
 
-        {error !== null && (
+        {error !== null && error !== state.message && (
           <p className="device-sync-error" role="alert">
             {error}
           </p>
@@ -427,7 +437,7 @@ function GuestSyncScreen({
             Подключить
           </button>
         </form>
-        {state.message !== null && <p className="device-sync-message">{state.message}</p>}
+        {state.message !== null && <p className="device-sync-error">{state.message}</p>}
       </main>
     );
   }
@@ -443,7 +453,7 @@ function GuestSyncScreen({
           : `Последняя синхронизация: ${formatPublished(paired.lastSyncAt, clock)}`}
       </p>
 
-      {error !== null && (
+      {error !== null && error !== state.message && (
         <p className="device-sync-error" role="alert">
           {error}
         </p>
@@ -516,6 +526,16 @@ function GuestSyncScreen({
               onClick={() => setChoiceOpen(true)}
             >
               Заменить данные…
+            </button>
+          </p>
+          <p>
+            <button
+              type="button"
+              className="device-sync-stop"
+              disabled={busy || state.syncing}
+              onClick={() => run((active) => active.discover())}
+            >
+              Найти компьютер заново
             </button>
           </p>
           <p>

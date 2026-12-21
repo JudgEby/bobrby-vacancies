@@ -282,6 +282,30 @@ describe("device sync receiver", () => {
     expect(badExchange.status).toBe(409);
   });
 
+  it("refuses a malformed package row with 400 instead of a server error", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos);
+    const token = await pair(server);
+    const broken = phonePackage({
+      state: [{ externalId: "15_1001", status: "favorite", note: null } as never],
+    });
+    const reply = await request(server, "POST", "/exchange", {
+      token,
+      body: { ...meta, mode: "merge", inventory: { vacancies: [], ownerUpdatedAt: null }, package: broken },
+    });
+    expect(reply.status).toBe(400);
+    expect(String(reply.body.error)).toMatch(/state\.updatedAt/);
+
+    const badEntity = phonePackage({
+      tombstones: [{ entity: "nonsense", key: "x", deletedAt: "2026-12-21T10:00:00.000Z" } as never],
+    });
+    const second = await request(server, "POST", "/exchange", {
+      token,
+      body: { ...meta, mode: "merge", inventory: { vacancies: [], ownerUpdatedAt: null }, package: badEntity },
+    });
+    expect(second.status).toBe(400);
+  });
+
   it("server-source returns the desktop package and ignores the phone's rows", async () => {
     const now = new Date("2026-12-21T12:00:00.000Z");
     const { repos } = freshDesktop();

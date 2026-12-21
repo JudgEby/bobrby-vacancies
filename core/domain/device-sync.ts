@@ -59,7 +59,60 @@ export interface LinkRow {
   createdAt: string;
 }
 
-export type TombstoneEntity = "employer" | "tag" | "vacancy-tag";
+export type TombstoneEntity = "employer" | "tag" | "vacancy-tag" | "tag-alias";
+
+export interface TagAliasPair {
+  from: string;
+  to: string;
+}
+
+/** A rename recorded as a tombstone row: `tag-alias` with key `JSON.stringify([oldKey, newKey])`. */
+export function encodeTagAlias(from: string, to: string): string {
+  return JSON.stringify([from, to]);
+}
+
+export function decodeTagAlias(key: string): TagAliasPair | null {
+  try {
+    const parsed: unknown = JSON.parse(key);
+    if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === "string" && typeof parsed[1] === "string") {
+      return { from: parsed[0], to: parsed[1] };
+    }
+  } catch {
+    // Not an alias row; ignore.
+  }
+  return null;
+}
+
+/** Follows rename pairs (oldest first, so the latest rename wins) to the current name key. */
+export function resolveTagAlias(nameKey: string, pairs: TagAliasPair[]): string {
+  let current = nameKey;
+  for (let hop = 0; hop < 20; hop += 1) {
+    let next: string | null = null;
+    for (const pair of pairs) {
+      if (pair.from === current) next = pair.to;
+    }
+    if (next === null || next === current) return current;
+    current = next;
+  }
+  return current;
+}
+
+/** Every name key equivalent to `nameKey` through renames, in both directions. */
+export function tagAliasGroup(nameKey: string, pairs: TagAliasPair[]): string[] {
+  const seen = new Set<string>([nameKey]);
+  const queue = [nameKey];
+  while (queue.length > 0) {
+    const current = queue.shift() as string;
+    for (const pair of pairs) {
+      const next = pair.from === current ? pair.to : pair.to === current ? pair.from : null;
+      if (next !== null && !seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return [...seen];
+}
 
 export interface TombstoneRow {
   entity: TombstoneEntity;

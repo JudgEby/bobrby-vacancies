@@ -10,6 +10,8 @@ export interface DiscoveryResponderOptions {
   /** The HTTP port the receiver listens on. */
   port: number;
   name: string;
+  /** The desktop's device id, so a paired phone can refresh a changed address. */
+  id?: string;
   protocol?: number;
   udpPort?: number;
   bind?: string;
@@ -32,6 +34,7 @@ export async function startDiscoveryResponder(
     port: options.port,
     name: options.name,
     protocol: options.protocol ?? DEVICE_SYNC_PROTOCOL,
+    ...(options.id === undefined ? {} : { id: options.id }),
   })}`;
   let closed = false;
 

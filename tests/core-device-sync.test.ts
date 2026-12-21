@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  decodeTagAlias,
+  encodeTagAlias,
   isNewer,
   pickHidden,
   pickLink,
   pickState,
   pickTag,
+  resolveTagAlias,
+  tagAliasGroup,
   tombstoneKey,
   type HiddenRow,
   type LinkRow,
@@ -141,6 +145,35 @@ describe("pickLink", () => {
     const again = { ...link, createdAt: "2026-12-05T10:00:00.000Z" };
     const key = tombstoneKey("vacancy-tag", "15_1001", "доставка");
     expect(pickLink(null, again, grave("vacancy-tag", key, "2026-12-04T10:00:00.000Z"))).toEqual(again);
+  });
+});
+
+describe("tag rename aliases", () => {
+  it("round-trips an alias and rejects foreign keys", () => {
+    const key = encodeTagAlias("доставка", "курьер");
+    expect(decodeTagAlias(key)).toEqual({ from: "доставка", to: "курьер" });
+    expect(decodeTagAlias("plain-key")).toBeNull();
+    expect(decodeTagAlias('["only-one"]')).toBeNull();
+  });
+
+  it("follows a chain of renames to the current name", () => {
+    const pairs = [
+      { from: "доставка", to: "курьер" },
+      { from: "курьер", to: "развозка" },
+    ];
+    expect(resolveTagAlias("доставка", pairs)).toBe("развозка");
+    expect(resolveTagAlias("развозка", pairs)).toBe("развозка");
+    expect(resolveTagAlias("склад", pairs)).toBe("склад");
+  });
+
+  it("collects every equivalent name in both directions", () => {
+    const pairs = [
+      { from: "доставка", to: "курьер" },
+      { from: "курьер", to: "развозка" },
+      { from: "склад", to: "склад-2" },
+    ];
+    expect(tagAliasGroup("курьер", pairs).sort()).toEqual(["доставка", "курьер", "развозка"].sort());
+    expect(tagAliasGroup("склад", pairs).sort()).toEqual(["склад", "склад-2"].sort());
   });
 });
 

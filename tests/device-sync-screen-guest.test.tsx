@@ -80,6 +80,7 @@ describe("DeviceSyncScreen (Android guest)", () => {
     expect(html).toContain("Последняя синхронизация");
     expect(html).toContain("Синхронизировать");
     expect(html).toContain("Заменить данные…");
+    expect(html).toContain("Найти компьютер заново");
     expect(html).toContain("Забыть компьютер");
     expect(html).not.toContain("Что сделать с данными?");
   });
@@ -120,6 +121,16 @@ describe("DeviceSyncScreen (Android guest)", () => {
     expect(html).toContain("Готово:");
     expect(html).toContain("Метки: 12, теги: 3, скрытые работодатели: 1, вакансии: 87");
     expect(html).toContain("Часы на телефоне спешат на 10 мин");
+  });
+
+  it("shows a failure message exactly once", () => {
+    const html = render(
+      guestState({
+        paired: { id: "pc-1", name: "Мой ПК", lastSyncAt: "2026-12-21T12:00:00.000Z", firstSync: false },
+        message: "Компьютер недоступен: ECONNREFUSED",
+      }),
+    );
+    expect(html.split("Компьютер недоступен: ECONNREFUSED").length - 1).toBe(1);
   });
 
   it("says sync is available in the apps when there is no guest bridge", () => {

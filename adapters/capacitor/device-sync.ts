@@ -1,8 +1,10 @@
 import {
+  decodeTagAlias,
   pickHidden,
   pickLink,
   pickState,
   pickTag,
+  tagAliasGroup,
   type ApplySummary,
   type DeviceInfo,
   type HiddenRow,
@@ -11,6 +13,7 @@ import {
   type StateRow,
   type StubVacancy,
   type SyncInventory,
+  type TagAliasPair,
   type TagRow,
   type TombstoneEntity,
   type TombstoneRow,
@@ -59,28 +62,44 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
     );
   }
 
-  async function applyTombstone(row: TombstoneRow): Promise<void> {
-    await recordTombstone(row);
-    const tomb = await getTombstone(row.entity, row.key);
-    if (tomb === null) return;
-    if (row.entity === "employer") {
-      const local = await first("SELECT created_at FROM employer_hidden WHERE unp = ?", [row.key]);
-      if (local !== undefined && tomb.deletedAt > text(local.created_at)) {
-        await driver.run("DELETE FROM employer_hidden WHERE unp = ?", [row.key]);
-      }
-      return;
+  async function aliasPairs(): Promise<TagAliasPair[]> {
+    const rows = await all(
+      "SELECT key FROM sync_tombstones WHERE entity = 'tag-alias' ORDER BY deleted_at, key",
+    );
+    const pairs: TagAliasPair[] = [];
+    for (const row of rows) {
+      const pair = decodeTagAlias(text(row.key));
+      if (pair !== null) pairs.push(pair);
     }
-    if (row.entity === "tag") {
-      const local = await first("SELECT updated_at FROM tags WHERE name_key = ?", [row.key]);
-      if (local !== undefined && tomb.deletedAt > text(local.updated_at)) {
-        await driver.run("DELETE FROM tags WHERE name_key = ?", [row.key]);
-      }
-      return;
+    return pairs;
+  }
+
+  async function getTagTombstone(nameKey: string): Promise<TombstoneRow | null> {
+    let newest: TombstoneRow | null = null;
+    for (const name of tagAliasGroup(nameKey, await aliasPairs())) {
+      const tomb = await getTombstone("tag", name);
+      if (tomb !== null && (newest === null || tomb.deletedAt > newest.deletedAt)) newest = tomb;
     }
-    const sep = row.key.indexOf(":");
-    if (sep < 0) return;
-    const externalId = row.key.slice(0, sep);
-    const nameKey = row.key.slice(sep + 1);
+    return newest;
+  }
+
+  async function getLinkTombstone(
+    externalId: string,
+    nameKey: string,
+  ): Promise<TombstoneRow | null> {
+    let newest: TombstoneRow | null = null;
+    for (const name of tagAliasGroup(nameKey, await aliasPairs())) {
+      const tomb = await getTombstone("vacancy-tag", `${externalId}:${name}`);
+      if (tomb !== null && (newest === null || tomb.deletedAt > newest.deletedAt)) newest = tomb;
+    }
+    return newest;
+  }
+
+  async function deleteLinkIfOlder(
+    tomb: TombstoneRow,
+    externalId: string,
+    nameKey: string,
+  ): Promise<void> {
     const vacancy = await first("SELECT id FROM vacancies WHERE external_id = ?", [externalId]);
     const tag = await first("SELECT id FROM tags WHERE name_key = ?", [nameKey]);
     if (vacancy === undefined || tag === undefined) return;
@@ -93,6 +112,46 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
         Number(vacancy.id),
         Number(tag.id),
       ]);
+    }
+  }
+
+  async function applyTombstone(row: TombstoneRow): Promise<void> {
+    if (row.entity === "tag-alias") {
+      await recordTombstone(row);
+      return;
+    }
+    await recordTombstone(row);
+    const tomb = await getTombstone(row.entity, row.key);
+    if (tomb === null) return;
+    if (row.entity === "employer") {
+      const local = await first("SELECT created_at FROM employer_hidden WHERE unp = ?", [row.key]);
+      if (local !== undefined && tomb.deletedAt > text(local.created_at)) {
+        await driver.run("DELETE FROM employer_hidden WHERE unp = ?", [row.key]);
+      }
+      return;
+    }
+    if (row.entity === "tag") {
+      for (const name of tagAliasGroup(row.key, await aliasPairs())) {
+        if (name !== row.key) {
+          await recordTombstone({ entity: "tag", key: name, deletedAt: tomb.deletedAt });
+        }
+        const local = await first("SELECT updated_at FROM tags WHERE name_key = ?", [name]);
+        if (local !== undefined && tomb.deletedAt > text(local.updated_at)) {
+          await driver.run("DELETE FROM tags WHERE name_key = ?", [name]);
+        }
+      }
+      return;
+    }
+    const sep = row.key.indexOf(":");
+    if (sep < 0) return;
+    const externalId = row.key.slice(0, sep);
+    const nameKey = row.key.slice(sep + 1);
+    for (const name of tagAliasGroup(nameKey, await aliasPairs())) {
+      const full = `${externalId}:${name}`;
+      if (full !== row.key) {
+        await recordTombstone({ entity: "vacancy-tag", key: full, deletedAt: tomb.deletedAt });
+      }
+      await deleteLinkIfOlder(tomb, externalId, name);
     }
   }
 
@@ -291,7 +350,12 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
           if ((await findVacancy(stub.externalId)) === null) await insertStub(stub);
         }
 
-        for (const tombstone of pkg.tombstones) await applyTombstone(tombstone);
+        for (const tombstone of pkg.tombstones) {
+          if (tombstone.entity === "tag-alias") await applyTombstone(tombstone);
+        }
+        for (const tombstone of pkg.tombstones) {
+          if (tombstone.entity !== "tag-alias") await applyTombstone(tombstone);
+        }
 
         for (const remote of pkg.state) {
           const vacancy = await findVacancy(remote.externalId);
@@ -378,7 +442,7 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
                   createdAt: text(local.created_at),
                   updatedAt: text(local.updated_at),
                 };
-          const picked = pickTag(localRow, remote, await getTombstone("tag", remote.nameKey));
+          const picked = pickTag(localRow, remote, await getTagTombstone(remote.nameKey));
           if (picked === null) {
             if (local !== undefined) {
               await driver.run("DELETE FROM tags WHERE id = ?", [Number(local.id)]);
@@ -418,8 +482,11 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
                   tagNameKey: remote.tagNameKey,
                   createdAt: text(local.created_at),
                 };
-          const key = `${remote.externalId}:${remote.tagNameKey}`;
-          const picked = pickLink(localRow, remote, await getTombstone("vacancy-tag", key));
+          const picked = pickLink(
+            localRow,
+            remote,
+            await getLinkTombstone(remote.externalId, remote.tagNameKey),
+          );
           if (picked === null) {
             if (local !== undefined) {
               await driver.run("DELETE FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?", [

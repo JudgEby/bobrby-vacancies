@@ -17,21 +17,20 @@ Owner decisions (2026-12-09):
   approval, execute, tick; next phase starts a new session.
 - **No pull requests.** Commit to `develop` (push after tests, typecheck, review);
   `main` takes releases only; never force-push.
-- **Releases** only on request: propose version and notes with
-  install/update steps (`desktop.md` §Releases). Never bump version while
-  working.
+- **Releases** only on request: propose version, notes and install/update
+  steps (`desktop.md` §Releases); never bump the version while working.
 - Commits: English, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`), no ticket keys.
 - Replies in Russian; code, comments, docs in English; `README.md` is Russian.
 
 ## Commands
 
-Verified on Node.js 22.15.0, npm 10.9.2:
+Node 22.15.0, npm 10.9.2:
 
 | Command | What it does |
 |---|---|
-| `npm install` | install dependencies |
+| `npm install` | install deps |
 | `npm run dev` | start the app on http://localhost:3000 |
-| `npm run build` | production build (also type-checks) |
+| `npm run build` | production build (type-checks) |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | `vitest run`: units, crawl, screens |
 | `npm run sync [-- --no-ocr]` | crawl and read contacts (`--no-ocr` skips OCR); exit 0 ok, 1 partial/failed, 2 locked |
@@ -40,7 +39,7 @@ Verified on Node.js 22.15.0, npm 10.9.2:
 | `npm run web:dev` / `web:preview` / `web:build` | static UI :5173/:4173 (`/api` -> :3000); build `build/web` |
 | `npm run android:sync` / `android:debug` / `android:release` | Android: assets, Cap sync, Gradle APK (release reads `BOBRBY_ANDROID_*`) |
 
-Tests use their own temp SQLite files, never `data/app.db`.
+Tests use temp SQLite files, never `data/app.db`.
 
 ## Structure
 
@@ -50,15 +49,15 @@ Tests use their own temp SQLite files, never `data/app.db`.
 | `web/` | static Vite SPA; `vite.config.mts` -> `build/web`; native boot `native.ts` |
 | `core/` | shared platform-neutral code: `domain/`, `ports/`, `use-cases/` |
 | `adapters/desktop/` | desktop ports: `repositories.ts`, `hash.ts`, `http.ts`, `ocr-engine.ts` |
-| `adapters/capacitor/` | Android ports: SQLite, HTTP, hash, WASM OCR, storage, updater, boot/lifecycle; shared client in `adapters/shared/` |
-| `lib/` | facades over core, SQLite/bridge tables, helpers (`search`, `settings`, `sync-*`, `update-*`) |
+| `adapters/capacitor/` | Android ports: SQLite, HTTP, hash, OCR, storage, updater, boot, device sync; shared client `adapters/shared/` |
+| `lib/` | facades over core, SQLite/bridge tables, helpers (`search`, `settings`, `sync-*`, `update-*`, `desktop-bridge`) |
 | `scripts/` | `sync.ts`, `release.mjs`, `web-assets.mjs`, `desktop/` and `android/` launchers/`collect-apk.mjs` |
 | `android/` | Capacitor project: Gradle build/signing, `BobrbyStoragePlugin`, `BobrbyUpdaterPlugin`; config in `capacitor.config.ts` |
-| `electron/` | desktop shell: `main.ts`, `app-*.ts`, `ipc-backend.ts`, `preload.ts`, `updater.ts`, `device-sync-*`; `electron-builder*.yml` |
+| `electron/` | desktop shell: `main.ts`, `app-*.ts`, `ipc-backend.ts`, `preload.ts`, `packaged-better-sqlite3.ts`, `updater.ts`, `update-*.ts`, `device-sync-*`; `electron-builder*.yml` |
 | `instrumentation.ts` | opens the database on server boot |
 | `tests/` | `vitest` tests, `helpers/`, frozen pages in `fixtures/` |
 | `README.md` | Russian user landing (screenshots in `docs/images/`) |
-| `docs/development.md` | English developer guide (setup, commands, crawl) |
+| `docs/development.md` | developer guide (setup, commands, crawl) |
 | `docs/architecture/` | what the code does, per topic |
 | `docs/ROADMAP.md` | build order: one phase per session, with checks |
 | `docs/desktop/` | Russian user guide |
@@ -84,8 +83,8 @@ Rules say WHAT and WHEN; skills say HOW.
 - **`examples/` holds the owner's browser saves** — leave them; tests use `tests/fixtures/`.
 - **The site's traps are in `parser.md` §Fields.**
 - **The site hides contacts on purpose.** OCR is best-effort; recognised contacts
-  sit next to their image, labelled automatic.
-- **The OCR model ships in `node_modules`**: no network after `npm install`.
+  sit by their image, labelled automatic.
+- **The OCR model ships in `node_modules`**: no network after install.
 - **`robots.txt`** allows listing pagination only (`sync-pipeline.md` §Politeness).
 - `data/` is git-ignored: never commit the database, a WAL file or OCR weights.
 

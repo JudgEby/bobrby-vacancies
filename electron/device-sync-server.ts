@@ -88,15 +88,81 @@ function readInventory(value: unknown): SyncInventory {
   return { vacancies: list, ownerUpdatedAt: ownerUpdatedAt as string | null };
 }
 
+const VACANCY_STATUSES = new Set(["none", "favorite", "responded", "hidden"]);
+const TOMBSTONE_ENTITIES = new Set(["employer", "tag", "vacancy-tag", "tag-alias"]);
+
+function requiredString(value: unknown, field: string): string {
+  if (typeof value !== "string") throw new HttpError(400, `Некорректное поле ${field}`);
+  return value;
+}
+
+function nullableString(value: unknown, field: string): string | null {
+  if (value === null) return null;
+  return requiredString(value, field);
+}
+
+function recordArray(value: unknown, field: string): Record<string, unknown>[] {
+  if (!Array.isArray(value)) throw new HttpError(400, `Некорректное поле ${field}`);
+  return value.map((entry) => asRecord(entry));
+}
+
 function readPackage(value: unknown): OwnerPackage {
   const source = asRecord(value);
   const device = asRecord(source.device);
   if (typeof device.id !== "string" || typeof device.name !== "string") {
     throw new HttpError(400, "Некорректные данные устройства");
   }
-  for (const field of ["stubs", "state", "hidden", "tags", "links", "tombstones"] as const) {
-    if (!Array.isArray(source[field])) throw new HttpError(400, `Некорректное поле ${field}`);
-  }
+  const stubs = recordArray(source.stubs, "stubs").map((row) => ({
+    externalId: requiredString(row.externalId, "stubs.externalId"),
+    url: requiredString(row.url, "stubs.url"),
+    title: requiredString(row.title, "stubs.title"),
+    company: nullableString(row.company, "stubs.company"),
+    unp: nullableString(row.unp, "stubs.unp"),
+    salaryRaw: nullableString(row.salaryRaw, "stubs.salaryRaw"),
+    city: nullableString(row.city, "stubs.city"),
+    publishedRaw: requiredString(row.publishedRaw, "stubs.publishedRaw"),
+    publishedAt: requiredString(row.publishedAt, "stubs.publishedAt"),
+    firstSeenAt: requiredString(row.firstSeenAt, "stubs.firstSeenAt"),
+    lastSeenAt: requiredString(row.lastSeenAt, "stubs.lastSeenAt"),
+  }));
+  const state = recordArray(source.state, "state").map((row) => {
+    const status = requiredString(row.status, "state.status");
+    if (!VACANCY_STATUSES.has(status)) throw new HttpError(400, "Некорректное поле state.status");
+    return {
+      externalId: requiredString(row.externalId, "state.externalId"),
+      status: status as OwnerPackage["state"][number]["status"],
+      note: nullableString(row.note, "state.note"),
+      updatedAt: requiredString(row.updatedAt, "state.updatedAt"),
+    };
+  });
+  const hidden = recordArray(source.hidden, "hidden").map((row) => ({
+    unp: requiredString(row.unp, "hidden.unp"),
+    company: nullableString(row.company, "hidden.company"),
+    createdAt: requiredString(row.createdAt, "hidden.createdAt"),
+  }));
+  const tags = recordArray(source.tags, "tags").map((row) => ({
+    name: requiredString(row.name, "tags.name"),
+    nameKey: requiredString(row.nameKey, "tags.nameKey"),
+    color: requiredString(row.color, "tags.color"),
+    createdAt: requiredString(row.createdAt, "tags.createdAt"),
+    updatedAt: requiredString(row.updatedAt, "tags.updatedAt"),
+  }));
+  const links = recordArray(source.links, "links").map((row) => ({
+    externalId: requiredString(row.externalId, "links.externalId"),
+    tagNameKey: requiredString(row.tagNameKey, "links.tagNameKey"),
+    createdAt: requiredString(row.createdAt, "links.createdAt"),
+  }));
+  const tombstones = recordArray(source.tombstones, "tombstones").map((row) => {
+    const entity = requiredString(row.entity, "tombstones.entity");
+    if (!TOMBSTONE_ENTITIES.has(entity)) {
+      throw new HttpError(400, "Некорректное поле tombstones.entity");
+    }
+    return {
+      entity: entity as OwnerPackage["tombstones"][number]["entity"],
+      key: requiredString(row.key, "tombstones.key"),
+      deletedAt: requiredString(row.deletedAt, "tombstones.deletedAt"),
+    };
+  });
   return {
     protocol: Number(source.protocol),
     device: {
@@ -105,12 +171,12 @@ function readPackage(value: unknown): OwnerPackage {
       platform: device.platform === "desktop" ? "desktop" : "android",
     },
     generatedAt: typeof source.generatedAt === "string" ? source.generatedAt : "",
-    stubs: source.stubs as OwnerPackage["stubs"],
-    state: source.state as OwnerPackage["state"],
-    hidden: source.hidden as OwnerPackage["hidden"],
-    tags: source.tags as OwnerPackage["tags"],
-    links: source.links as OwnerPackage["links"],
-    tombstones: source.tombstones as OwnerPackage["tombstones"],
+    stubs,
+    state,
+    hidden,
+    tags,
+    links,
+    tombstones,
   };
 }
 

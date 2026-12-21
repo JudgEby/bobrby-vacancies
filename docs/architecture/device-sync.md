@@ -45,10 +45,13 @@ lacks and that appear in its state or tag links.
 - Pairing a device a second time replaces its row; "Забыть" (`forget` /
   `deviceSync.forget`) deletes the row on that side.
 - Discovery: the desktop answers `bobrby-sync:ping` on UDP port 47812 with
-  `bobrby-sync:pong:{port,name,protocol}` (`startDiscoveryResponder`). The
+  `bobrby-sync:pong:{port,name,protocol,id}` (`startDiscoveryResponder`). The
   phone's `BobrbyDiscoveryPlugin` broadcasts the ping to `255.255.255.255` and
   every interface broadcast address; if the network blocks broadcast, the
-  owner types `host:port` by hand.
+  owner types `host:port` by hand. When a pong carries the id of the paired
+  computer, the phone refreshes its saved `sync-address:<id>` and the paired
+  screen's «Найти компьютер заново» re-runs discovery, so a new DHCP address
+  does not need a new pairing.
 
 ## Protocol (v1, prefix `/device-sync/v1`)
 
@@ -93,10 +96,21 @@ ISO 8601 UTC strings compared as text. The pure rules live in
 - `vacancy_tags` — match `(external_id, tag name_key)`; the newer
   `created_at` wins; a tombstone `(vacancy-tag, externalId:nameKey)` detaches.
 - `sync_tombstones` — `(entity, key, deleted_at)`, entity in `employer`, `tag`,
-  `vacancy-tag`; the newest `deleted_at` per key is kept. Owner actions write
-  them in the same step as the delete (`deleteTag`, `unhideEmployer`,
-  detaching `setVacancyTag`, the old key of `updateTag`), and the inverse
-  action clears it.
+  `vacancy-tag`, `tag-alias`; the newest `deleted_at` per key is kept. Owner
+  actions write them in the same step as the delete (`deleteTag`,
+  `unhideEmployer`, detaching `setVacancyTag`, the old key of `updateTag`), and
+  the inverse action clears it.
+- **Tag renames and aliases.** `updateTag` writes a `tag` tombstone for the old
+  `name_key` and a `tag-alias` tombstone whose key is
+  `JSON.stringify([oldKey, newKey])`. `tagAliasGroup` treats every name joined
+  by aliases as one identity: a `tag` or `vacancy-tag` tombstone arriving under
+  an old name is mapped to the current name (and stored under it too), and
+  lookups of tombstone or link for a name consider all its aliases. So a
+  detach or a tag deletion sent by a device that still knows the old name
+  reaches the renamed tag, and a tag created anew after a deletion is newer
+  than the old tombstone.
+- A repeated `hideEmployer` refreshes `created_at`, so the later edit wins as
+  everywhere else.
 - A state row whose vacancy is neither local nor stubbed is skipped and
   counted in `summary.dropped`.
 - `summary` counts rows written: `{stubs, state, hidden, tags, links, dropped}`.
@@ -146,7 +160,11 @@ phone's clock (or reverse, on the desktop) raises a warning in the outcome
 - `electron/ipc-backend.ts` commands: `deviceSync.state`, `deviceSync.open`,
   `deviceSync.close`, `deviceSync.forget`, `deviceSync.answerReplace`. The
   controller (`createDeviceSyncController`) owns the receiver and the UDP
-  responder and closes both on «Отменить», on window close and before quit.
+  responder and closes both on «Отменить», when the host screen unmounts (the
+  owner left `/sync`), on window close and before quit.
+- A failed guest sync stays in `DeviceSyncGuestState.message` (the bridge
+  does not also throw it), so the screen renders the error once; the pairing
+  form still reports its own errors through the local `error` banner.
 
 ## Security
 
@@ -170,6 +188,8 @@ test), `tests/device-sync-server.test.ts`,
 `tests/capacitor-device-sync-client.test.ts`,
 `tests/android-discovery-plugin.test.ts`,
 `tests/device-sync-screen.test.tsx`,
-`tests/device-sync-screen-guest.test.tsx`. Verify with `npm test`,
+`tests/device-sync-screen-guest.test.tsx`. The contract suite also covers
+rename aliases (a detach or tag deletion sent under the old name), the
+refreshed hide timestamp and the refreshed discovery address. Verify with `npm test`,
 `npm run typecheck`, `npm run build`, `npm run android:sync`,
 `npm run android:debug` and the phone checklist in the Phase 17 plan.

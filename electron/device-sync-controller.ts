@@ -158,7 +158,12 @@ export function createDeviceSyncController(
       });
       if (options.discovery !== false) {
         try {
-          discovery = await startDiscoveryResponder({ port: started.port, name: device.name, bind });
+          discovery = await startDiscoveryResponder({
+            port: started.port,
+            name: device.name,
+            id: device.id,
+            bind,
+          });
         } catch {
           // Another program may hold the UDP port; the manual address still works.
           discovery = null;

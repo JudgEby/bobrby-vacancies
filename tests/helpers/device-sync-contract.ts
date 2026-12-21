@@ -307,6 +307,66 @@ export function runDeviceSyncContractTests(label: string, make: DeviceSyncContra
       expect(own.links).toEqual([linkRow("15_1001", "курьер", "2026-12-21T10:00:00.000Z")]);
     });
 
+    it("maps a detach sent under the old name to the renamed tag", async () => {
+      const t1 = "2026-12-20T10:00:00.000Z";
+      const t2 = "2026-12-21T10:00:00.000Z";
+      const t3 = "2026-12-21T11:00:00.000Z";
+      const vacancy = await repos.vacancies.upsert(await prepare({ externalId: "15_1001" }), new Date(t1));
+      const tag = await repos.tags.create("Доставка", "blue", new Date(t1));
+      await repos.tags.setVacancyTag(vacancy.id, tag.id, true, new Date(t1));
+      await repos.tags.update(tag.id, "Курьер", "blue", new Date(t2));
+
+      // The other device still knows the old name and detaches the link later.
+      const summary = await deviceSync.applyOwnerPackage(
+        pkg({
+          stubs: [stub("15_1001")],
+          tags: [tagRow("Доставка", t1)],
+          links: [linkRow("15_1001", "доставка", t1)],
+          tombstones: [tombstoneRow("vacancy-tag", "15_1001:доставка", t3)],
+        }),
+        NOW,
+      );
+      expect(summary.links).toBe(0);
+      const own = await readBack();
+      expect(own.tags.map((row) => row.nameKey)).toEqual(["курьер"]);
+      expect(own.links).toEqual([]);
+    });
+
+    it("maps a tag deleted under the old name to the renamed tag", async () => {
+      const t1 = "2026-12-20T10:00:00.000Z";
+      const t2 = "2026-12-21T10:00:00.000Z";
+      const t3 = "2026-12-21T11:00:00.000Z";
+      const vacancy = await repos.vacancies.upsert(await prepare({ externalId: "15_1001" }), new Date(t1));
+      const tag = await repos.tags.create("Доставка", "blue", new Date(t1));
+      await repos.tags.setVacancyTag(vacancy.id, tag.id, true, new Date(t1));
+      await repos.tags.update(tag.id, "Курьер", "blue", new Date(t2));
+
+      await deviceSync.applyOwnerPackage(
+        pkg({
+          stubs: [stub("15_1001")],
+          tags: [tagRow("Доставка", t1)],
+          links: [linkRow("15_1001", "доставка", t1)],
+          tombstones: [tombstoneRow("tag", "доставка", t3)],
+        }),
+        NOW,
+      );
+      const own = await readBack();
+      expect(own.tags).toEqual([]);
+      expect(own.links).toEqual([]);
+      expect(own.tombstones).toEqual(
+        expect.arrayContaining([tombstoneRow("tag", "курьер", t3)]),
+      );
+    });
+
+    it("updates the hidden employer's time on a repeated hide", async () => {
+      await repos.state.hideEmployer("190000000", "ООО Ромашка", new Date("2026-12-20T10:00:00.000Z"));
+      await repos.state.hideEmployer("190000000", "ООО Ромашка-2", new Date("2026-12-21T10:00:00.000Z"));
+      const own = await readBack();
+      expect(own.hidden).toEqual([
+        { unp: "190000000", company: "ООО Ромашка-2", createdAt: "2026-12-21T10:00:00.000Z" },
+      ]);
+    });
+
     it("takes a tag off with a vacancy-tag tombstone and lets a newer attach survive it", async () => {
       await deviceSync.applyOwnerPackage(
         pkg({
