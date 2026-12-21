@@ -40,6 +40,20 @@ describe("Capacitor Android configuration", () => {
     expect(plugins?.CapacitorSQLite?.androidIsEncryption).toBe(false);
   });
 
+  it("opts out of Android backup and device transfer so the local database never leaves the phone", () => {
+    const manifest = text("android/app/src/main/AndroidManifest.xml");
+    expect(manifest).toMatch(/android:allowBackup="false"/);
+    expect(manifest).toMatch(/android:fullBackupContent="false"/);
+    expect(manifest).toMatch(/android:dataExtractionRules="@xml\/data_extraction_rules"/);
+    const rules = text("android/app/src/main/res/xml/data_extraction_rules.xml");
+    const keepOut = ["root", "file", "database", "sharedpref"];
+    for (const domain of keepOut) {
+      expect(rules).toContain(`<exclude domain="${domain}" path="." />`);
+    }
+    expect(rules).toContain("<cloud-backup>");
+    expect(rules).toContain("<device-transfer>");
+  });
+
   it("wires the asset copy into the web build", () => {
     const pkg = JSON.parse(text("package.json")) as { scripts: Record<string, string> };
     expect(pkg.scripts["web:assets"]).toBe("node scripts/web-assets.mjs");
