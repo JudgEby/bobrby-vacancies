@@ -16,6 +16,7 @@ function guestState(overrides: Partial<DeviceSyncGuestState> = {}): DeviceSyncGu
     searching: false,
     syncing: false,
     waitingForConfirm: false,
+    progress: null,
     result: null,
     warning: null,
     message: null,
@@ -114,13 +115,38 @@ describe("DeviceSyncScreen (Android guest)", () => {
     const html = render(
       guestState({
         paired: { id: "pc-1", name: "Мой ПК", lastSyncAt: "2026-12-21T12:00:00.000Z", firstSync: false },
-        result: { stubs: 87, state: 12, hidden: 1, tags: 3, links: 4, dropped: 0 },
+        result: {
+          stubs: 87,
+          vacancies: 0,
+          contacts: 2,
+          images: 5,
+          ocr: 9,
+          state: 12,
+          hidden: 1,
+          tags: 3,
+          links: 4,
+          dropped: 0,
+        },
         warning: "Часы на телефоне спешат на 10 мин по сравнению с компьютером — порядок правок может нарушиться.",
       }),
     );
     expect(html).toContain("Готово:");
-    expect(html).toContain("Метки: 12, теги: 3, скрытые работодатели: 1, вакансии: 87");
+    expect(html).toContain(
+      "Метки: 12, теги: 3, скрытые работодатели: 1, вакансии: 87, контакты: 2, картинки: 5, OCR: 9",
+    );
     expect(html).toContain("Часы на телефоне спешат на 10 мин");
+  });
+
+  it("shows the catalogue progress while syncing", () => {
+    const html = render(
+      guestState({
+        paired: { id: "pc-1", name: "Мой ПК", lastSyncAt: "2026-12-20T10:00:00.000Z", firstSync: false },
+        syncing: true,
+        progress: { stage: "images", done: 200, total: 895 },
+      }),
+    );
+    expect(html).toContain("Картинки: 200 из 895");
+    expect(html).not.toContain("Синхронизирую…");
   });
 
   it("shows a failure message exactly once", () => {

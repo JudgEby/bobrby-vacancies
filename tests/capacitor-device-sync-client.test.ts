@@ -702,6 +702,7 @@ describe("syncWithComputer", () => {
       contacts: [contactRow("15_1001", "pc-img")],
       ocrCache: [ocrRow("pc-img")],
     });
+    const serverInventory = { ...emptyInventory, images: ["pc-img"] };
     const { http } = fakeHttp((options) => {
       if (options.url.endsWith("/inventory")) {
         return {
@@ -709,7 +710,7 @@ describe("syncWithComputer", () => {
           data: {
             protocol: DEVICE_SYNC_PROTOCOL,
             schemaVersion: SCHEMA_VERSION,
-            inventory: emptyInventory,
+            inventory: serverInventory,
             serverTime: NOW.toISOString(),
           },
         };
@@ -790,6 +791,65 @@ describe("syncWithComputer", () => {
     ).toBe(false);
   });
 
+  it("finishes missing image downloads on a retry after a failed image batch", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    const serverInventory = {
+      vacancies: [
+        {
+          externalId: "15_1001",
+          lastSeenAt: "2026-12-10T10:00:00.000Z",
+          contentHash: "hash-15_1001",
+          removedAt: null,
+        },
+      ],
+      images: ["pc-img"],
+      ocr: [{ imageHash: "pc-img", engine: "engine-a", valid: true, attempts: 1 }],
+      ownerUpdatedAt: null,
+    };
+    const serverReply = pkg({
+      vacancies: [vacancyRow("15_1001")],
+      contacts: [contactRow("15_1001", "pc-img")],
+      ocrCache: [ocrRow("pc-img")],
+    });
+    let failImages = true;
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            inventory: serverInventory,
+            serverTime: NOW.toISOString(),
+          },
+        };
+      }
+      if (options.url.endsWith("/exchange")) {
+        return {
+          status: 200,
+          data: { status: "ok", package: serverReply, summary: summary(), serverTime: NOW.toISOString() },
+        };
+      }
+      if (options.url.includes("/images?hashes=")) {
+        if (failImages) throw new Error("connection reset");
+        return { status: 200, data: { images: [imageRow("pc-img", "pc-bytes")] } };
+      }
+      throw new Error(`unexpected ${options.url}`);
+    });
+
+    await expect(
+      syncWithComputer(deps(repos, http), peerRow, { address: "192.168.1.5:51823" }),
+    ).rejects.toThrow(/Компьютер недоступен/);
+    expect((await repos.deviceSync.readInventory()).images).toEqual([]);
+    expect((await repos.deviceSync.listDevices())[0]?.lastSyncAt).toBeNull();
+
+    failImages = false;
+    await syncWithComputer(deps(repos, http), peerRow, { address: "192.168.1.5:51823" });
+    expect((await repos.deviceSync.readInventory()).images).toEqual(["pc-img"]);
+  });
+
   it("asks for server images in batches of a hundred", async () => {
     const { repos } = await openPhone();
     const peerRow = peer();
@@ -801,6 +861,10 @@ describe("syncWithComputer", () => {
       row.position = index;
     });
     const serverReply = pkg({ vacancies: [vacancyRow("15_1001")], contacts });
+    const serverInventory = {
+      ...emptyInventory,
+      images: contacts.map((row) => row.imageHash),
+    };
     const requested: string[][] = [];
     const { http } = fakeHttp((options) => {
       if (options.url.endsWith("/inventory")) {
@@ -809,7 +873,7 @@ describe("syncWithComputer", () => {
           data: {
             protocol: DEVICE_SYNC_PROTOCOL,
             schemaVersion: SCHEMA_VERSION,
-            inventory: emptyInventory,
+            inventory: serverInventory,
             serverTime: NOW.toISOString(),
           },
         };

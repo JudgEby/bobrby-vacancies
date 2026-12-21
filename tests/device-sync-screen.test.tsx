@@ -30,6 +30,7 @@ function idleState(overrides: Partial<DeviceSyncState> = {}): DeviceSyncState {
     result: null,
     lastSyncAt: null,
     pendingReplace: null,
+    progress: null,
     ...overrides,
   };
 }
@@ -117,12 +118,47 @@ describe("DeviceSyncScreen (desktop host)", () => {
         phase: "done",
         code: "482913",
         message: "Замена данных подтверждена",
-        result: { stubs: 87, state: 12, hidden: 1, tags: 3, links: 4, dropped: 0 },
+        result: {
+          stubs: 87,
+          vacancies: 0,
+          contacts: 2,
+          images: 5,
+          ocr: 9,
+          state: 12,
+          hidden: 1,
+          tags: 3,
+          links: 4,
+          dropped: 0,
+        },
       }),
     );
     expect(html).toContain("Готово:");
-    expect(html).toContain("Метки: 12, теги: 3, скрытые работодатели: 1, вакансии: 87");
+    expect(html).toContain(
+      "Метки: 12, теги: 3, скрытые работодатели: 1, вакансии: 87, контакты: 2, картинки: 5, OCR: 9",
+    );
     expect(html).toContain("Замена данных подтверждена");
     expect(html).toContain("Закрыть");
+  });
+
+  it("shows the catalogue progress while a sync is running", () => {
+    const html = render(
+      idleState({
+        open: true,
+        phase: "syncing",
+        code: "482913",
+        progress: { stage: "images", done: 200, total: 895 },
+      }),
+    );
+    expect(html).toContain("Картинки: 200 из 895");
+
+    const exchange = render(
+      idleState({
+        open: true,
+        phase: "syncing",
+        code: "482913",
+        progress: { stage: "exchange", done: 0, total: 1 },
+      }),
+    );
+    expect(exchange).toContain("Обмен данными…");
   });
 });

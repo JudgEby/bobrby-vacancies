@@ -449,18 +449,12 @@ export async function syncWithComputer(
   );
   report({ stage: "apply", done: 1, total: 1 });
 
-  const wantedHashes = [
-    ...new Set(
-      incomingPackage.contacts
-        .map((row) => row.imageHash)
-        .filter((hash) => typeof hash === "string" && hash !== ""),
-    ),
-  ].sort();
-  const hadImages = new Set(myInventory.images);
+  // The inventory says which images the phone lacks, so a retry after a
+  // dropped image batch still fetches the images the exchange already named.
   const toFetch =
     mode === "server-source"
-      ? wantedHashes
-      : wantedHashes.filter((hash) => !hadImages.has(hash));
+      ? [...new Set(peerInventory.images)].sort()
+      : missingImageHashes(myInventory, peerInventory);
   if (toFetch.length > 0) {
     const fetched = await downloadImages(deps.http, base, token, toFetch, report);
     const inserted =

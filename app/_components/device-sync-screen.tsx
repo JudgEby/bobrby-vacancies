@@ -8,11 +8,18 @@ import type {
   DeviceSyncGuestState,
   SyncMode,
 } from "@/lib/device-sync-types";
-import type { ApplySummary } from "@/core/domain/device-sync";
+import type { ApplySummary, SyncProgress } from "@/core/domain/device-sync";
 import type { DeviceSyncState } from "@/lib/device-sync-types";
 import { formatPublished } from "@/lib/format";
 
 const POLL_MS = 1000;
+
+function progressLine(progress: SyncProgress): string {
+  if (progress.stage === "inventory") return "Сверка данных…";
+  if (progress.stage === "exchange") return "Обмен данными…";
+  if (progress.stage === "images") return `Картинки: ${progress.done} из ${progress.total}`;
+  return "Сохранение данных…";
+}
 
 export interface DeviceSyncScreenProps {
   /** "host" on the desktop PC the phone connects to; "guest" on the phone. */
@@ -27,7 +34,8 @@ export interface DeviceSyncScreenProps {
 }
 
 function summaryLine(result: ApplySummary): string {
-  return `Метки: ${result.state}, теги: ${result.tags}, скрытые работодатели: ${result.hidden}, вакансии: ${result.stubs}`;
+  const vacancies = result.vacancies + result.stubs;
+  return `Метки: ${result.state}, теги: ${result.tags}, скрытые работодатели: ${result.hidden}, вакансии: ${vacancies}, контакты: ${result.contacts}, картинки: ${result.images}, OCR: ${result.ocr}`;
 }
 
 function errorText(error: unknown): string {
@@ -175,8 +183,9 @@ function HostSyncScreen({
     <main className="shell device-sync">
       <h1>Синхронизация с телефоном</h1>
       <p className="device-sync-lead">
-        Метки, заметки, тэги и скрытые работодатели переезжают между этим компьютером и
-        телефоном по домашней сети Wi-Fi. Интернет и аккаунты не нужны.
+        Метки, заметки, тэги, скрытые работодатели, вакансии, контакты и картинки переезжают
+        между этим компьютером и телефоном по домашней сети Wi-Fi. Интернет и аккаунты не
+        нужны.
       </p>
 
       {error !== null && (
@@ -224,11 +233,18 @@ function HostSyncScreen({
             </p>
           )}
 
+          {state.progress !== null && (
+            <p className="device-sync-message" role="status">
+              {progressLine(state.progress)}
+            </p>
+          )}
+
           {state.pendingReplace !== null && (
             <div className="device-sync-confirm" role="alertdialog" aria-label="Подтверждение замены">
               <p>
                 Телефон «{state.pendingReplace.deviceName}» просит заменить данные на
-                компьютере своими. Ваши метки, заметки и тэги на компьютере будут заменены.
+                компьютере своими. Ваши метки, заметки, тэги, вакансии и картинки на
+                компьютере будут заменены.
               </p>
               <div className="device-sync-confirm-buttons">
                 <button
@@ -277,17 +293,17 @@ const CHOICE_LABELS: { mode: SyncMode; label: string; note: string }[] = [
   {
     mode: "merge",
     label: "Объединить данные",
-    note: "Метки, заметки и тэги с обоих устройств сложатся вместе; более поздняя правка побеждает.",
+    note: "Метки, заметки и тэги с обоих устройств сложатся вместе; недостающие вакансии и картинки приедут с другой стороны; более поздняя правка побеждает.",
   },
   {
     mode: "server-source",
     label: "Заменить данные на телефоне данными с компьютера",
-    note: "Всё, что вы отметили на телефоне, будет удалено; на компьютере ничего не изменится.",
+    note: "Вакансии, контакты и картинки на телефоне станут как на компьютере; всё, что вы отметили на телефоне, будет удалено.",
   },
   {
     mode: "client-source",
     label: "Заменить данные на компьютере данными с телефона",
-    note: "Компьютер попросит подтверждение; после него его метки, заметки и тэги станут как на телефоне.",
+    note: "Компьютер попросит подтверждение; после него его вакансии, метки, заметки и тэги станут как на телефоне.",
   },
 ];
 
@@ -468,7 +484,7 @@ function GuestSyncScreen({
       )}
       {state.syncing && !state.waitingForConfirm && (
         <p className="device-sync-message" role="status">
-          Синхронизирую…
+          {state.progress !== null ? progressLine(state.progress) : "Синхронизирую…"}
         </p>
       )}
       {state.result !== null && (

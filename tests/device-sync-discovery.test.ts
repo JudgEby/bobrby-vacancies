@@ -1,6 +1,7 @@
 import { createSocket, type Socket } from "node:dgram";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { DEVICE_SYNC_PROTOCOL } from "../core/domain/device-sync";
 import {
   startDiscoveryResponder,
   type DiscoveryResponder,
@@ -58,7 +59,12 @@ describe("device-sync discovery responder", () => {
     expect(answer).not.toBeNull();
     expect(answer?.startsWith("bobrby-sync:pong:")).toBe(true);
     const parsed = JSON.parse((answer as string).slice("bobrby-sync:pong:".length)) as Record<string, unknown>;
-    expect(parsed).toEqual({ port: 51823, name: "Мой ПК", protocol: 1, id: "pc-1" });
+    expect(parsed).toEqual({
+      port: 51823,
+      name: "Мой ПК",
+      protocol: DEVICE_SYNC_PROTOCOL,
+      id: "pc-1",
+    });
   });
 
   it("ignores a foreign packet", async () => {
