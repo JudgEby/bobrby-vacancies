@@ -288,8 +288,8 @@ was not connected during Phase 14, so the measured WebView floor is WebView 159
 
 ## Phone acceptance checklist (Phase 15)
 
-The in-app dialog needs a newer GitHub release carrying the Android APK; the
-release is published only on the owner's request. After the owner publishes one:
+These checks passed on the realme phone against release `v1.2.0` on
+2026-12-21; the evidence is in Acceptance results (Phase 16) below.
 
 1. Install the new signed APK over the older signed APK keeping the database,
    marks, tags and notes (the `adb install -r` path); open the app and confirm
@@ -301,7 +301,8 @@ release is published only on the owner's request. After the owner publishes one:
    in Russian and «Повторить» installs without downloading again).
 3. Confirm a bad digest is refused (checksum error, no installer) and the
    dialog returns to the offer; confirming the installer updates the app over
-   the old version without losing the database.
+   the old version without losing the database. (The refusal is pinned by the
+   updater and plugin tests; no tampered release is published.)
 
 ## Acceptance results (Phase 16)
 
