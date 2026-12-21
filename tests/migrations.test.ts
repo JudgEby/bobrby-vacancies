@@ -100,7 +100,7 @@ describe("fresh and current databases", () => {
 });
 
 describe("legacy databases", () => {
-  it("brings a pre-versioning database to version 1 with a backup of the original", () => {
+  it("brings a pre-versioning database to the current version with a backup of the original", () => {
     createLegacyDatabase();
     const db = openDatabase(file);
 
@@ -114,7 +114,7 @@ describe("legacy databases", () => {
 
     const names = backupNames();
     expect(names).toHaveLength(1);
-    expect(names[0]).toMatch(/^app-v0-to-v1-.*\.db$/);
+    expect(names[0]).toMatch(new RegExp(`^app-v0-to-v${SCHEMA_VERSION}-.*\\.db$`));
 
     const backup = new Database(join(backups, names[0]), { readonly: true });
     const oldColumns = backup.prepare("PRAGMA table_info(action_log)").all() as { name: string }[];
@@ -306,5 +306,59 @@ describe("future migration chains", () => {
     for (let index = 1; index < MIGRATIONS.length; index += 1) {
       expect(MIGRATIONS[index].version).toBe(MIGRATIONS[index - 1].version + 1);
     }
+  });
+});
+
+describe("device-sync schema (version 2)", () => {
+  function tableNames(db: Database.Database): string[] {
+    const rows = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all() as { name: string }[];
+    return rows.map((row) => row.name);
+  }
+
+  it("version 2 adds the sync tables and fills tags.updated_at from created_at", () => {
+    const db = openDatabase(file, { migrations: MIGRATIONS.slice(0, 1) });
+    db.prepare(
+      "INSERT INTO tags (name, name_key, color, created_at) VALUES ('Доставка','доставка','blue','2026-12-01T10:00:00.000Z')",
+    ).run();
+    const result = migrateDatabase(db, file);
+    expect(result.from).toBe(1);
+    expect(result.to).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(2);
+    expect(db.pragma("user_version", { simple: true })).toBe(2);
+    expect(
+      db.prepare("SELECT updated_at FROM tags WHERE name_key = 'доставка'").get(),
+    ).toEqual({ updated_at: "2026-12-01T10:00:00.000Z" });
+    expect(tableNames(db)).toEqual(expect.arrayContaining(["sync_tombstones", "sync_devices"]));
+    const deviceColumns = (db.prepare("PRAGMA table_info(sync_devices)").all() as { name: string }[]).map(
+      (column) => column.name,
+    );
+    expect(deviceColumns).toEqual([
+      "id",
+      "name",
+      "platform",
+      "token_hash",
+      "created_at",
+      "last_sync_at",
+    ]);
+    const tombstoneColumns = (
+      db.prepare("PRAGMA table_info(sync_tombstones)").all() as { name: string }[]
+    ).map((column) => column.name);
+    expect(tombstoneColumns).toEqual(["entity", "key", "deleted_at"]);
+    db.close();
+  });
+
+  it("a fresh database walks to version 2 with no backup and a filled tag timestamp default", () => {
+    const db = openDatabase(file);
+    expect(db.pragma("user_version", { simple: true })).toBe(2);
+    db.prepare(
+      "INSERT INTO tags (name, name_key, color, created_at) VALUES ('Склад','склад','green','2026-12-02T10:00:00.000Z')",
+    ).run();
+    expect(db.prepare("SELECT updated_at FROM tags WHERE name_key = 'склад'").get()).toEqual({
+      updated_at: "",
+    });
+    db.close();
+    expect(existsSync(backups)).toBe(false);
   });
 });

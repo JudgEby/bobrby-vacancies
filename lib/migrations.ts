@@ -64,6 +64,20 @@ export const MIGRATIONS: Migration[] = [
       migrateLegacySchema(db);
     },
   },
+  {
+    version: 2,
+    name: "device-sync",
+    up(db) {
+      db.exec("ALTER TABLE tags ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''");
+      db.exec("UPDATE tags SET updated_at = created_at WHERE updated_at = ''");
+      db.exec(`CREATE TABLE sync_tombstones (
+        entity TEXT NOT NULL, key TEXT NOT NULL, deleted_at TEXT NOT NULL,
+        PRIMARY KEY (entity, key))`);
+      db.exec(`CREATE TABLE sync_devices (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL,
+        token_hash TEXT, created_at TEXT NOT NULL, last_sync_at TEXT)`);
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

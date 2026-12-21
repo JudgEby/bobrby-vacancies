@@ -57,8 +57,8 @@ describe("capacitor migrations", () => {
     const storage = createTempStorage(file);
     const result = await migrateCapacitorDatabase(driver, storage, { now: NOW });
 
-    expect(result).toEqual({ from: 0, to: 1, backup: null });
-    expect(await userVersion(driver)).toBe(1);
+    expect(result).toEqual({ from: 0, to: 2, backup: null });
+    expect(await userVersion(driver)).toBe(2);
     expect(CAPACITOR_MIGRATIONS.at(-1)?.version).toBe(SCHEMA_VERSION);
     expect(existsSync(join(dir, "databases", "backups"))).toBe(false);
 
@@ -92,10 +92,10 @@ describe("capacitor migrations", () => {
     const storage = createTempStorage(file);
     const result = await migrateCapacitorDatabase(driver, storage, { now: NOW });
 
-    const expectedName = backupFileName(file, 0, 1, NOW);
+    const expectedName = backupFileName(file, 0, SCHEMA_VERSION, NOW);
     expect(result.backup).toBe(join(dir, "databases", "backups", expectedName));
     expect(readdirSync(join(dir, "databases", "backups"))).toEqual([expectedName]);
-    expect(await userVersion(driver)).toBe(1);
+    expect(await userVersion(driver)).toBe(2);
 
     const columns = (await driver.query("PRAGMA table_info(action_log)")).map((row) => row.name);
     expect(columns).toEqual(expect.arrayContaining(["batch", "tag_id", "tag_json"]));
@@ -155,7 +155,7 @@ describe("capacitor migrations", () => {
 
   it("refuses a database newer than the code without touching it", async () => {
     const { driver, file } = open();
-    driver.raw.exec("PRAGMA user_version = 2");
+    driver.raw.exec("PRAGMA user_version = 99");
     driver.raw.exec("CREATE TABLE future_table (id INTEGER PRIMARY KEY)");
 
     const error = await migrateCapacitorDatabase(driver, createTempStorage(file), {
@@ -163,7 +163,7 @@ describe("capacitor migrations", () => {
     }).catch((thrown: unknown) => thrown);
 
     expect(error).toBeInstanceOf(SchemaTooNewError);
-    expect(await userVersion(driver)).toBe(2);
+    expect(await userVersion(driver)).toBe(99);
     expect(await driver.query("SELECT name FROM sqlite_master WHERE name = 'future_table'")).toEqual(
       [{ name: "future_table" }],
     );
@@ -187,6 +187,30 @@ describe("capacitor migrations", () => {
     opened.push(reopened);
     expect(await userVersion(reopened)).toBe(0);
     expect(await reopened.query("SELECT id FROM placeholder")).toEqual([{ id: 4 }]);
+  });
+
+  it("version 2 adds the sync tables and fills tags.updated_at from created_at", async () => {
+    const { driver, file } = open();
+    const storage = createTempStorage(file);
+    const first = await migrateCapacitorDatabase(driver, storage, {
+      migrations: CAPACITOR_MIGRATIONS.slice(0, 1),
+      now: NOW,
+    });
+    expect(first.to).toBe(1);
+    await driver.run(
+      "INSERT INTO tags (name, name_key, color, created_at) VALUES ('Доставка','доставка','blue','2026-12-01T10:00:00.000Z')",
+    );
+    const second = await migrateCapacitorDatabase(driver, storage, { now: NOW });
+    expect(second.from).toBe(1);
+    expect(second.to).toBe(SCHEMA_VERSION);
+    expect(await userVersion(driver)).toBe(2);
+    expect(await driver.query("SELECT updated_at FROM tags WHERE name_key = 'доставка'")).toEqual([
+      { updated_at: "2026-12-01T10:00:00.000Z" },
+    ]);
+    const tables = (await driver.query("SELECT name FROM sqlite_master WHERE type = 'table'")).map(
+      (row) => row.name,
+    );
+    expect(tables).toEqual(expect.arrayContaining(["sync_tombstones", "sync_devices"]));
   });
 
   it("rejects a gap in the migration list", async () => {

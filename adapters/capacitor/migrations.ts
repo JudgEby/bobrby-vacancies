@@ -50,6 +50,20 @@ export const CAPACITOR_MIGRATIONS: CapacitorMigration[] = [
       await migrateLegacyColumns(driver);
     },
   },
+  {
+    version: 2,
+    name: "device-sync",
+    async up(driver) {
+      await driver.exec("ALTER TABLE tags ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''");
+      await driver.exec("UPDATE tags SET updated_at = created_at WHERE updated_at = ''");
+      await driver.exec(`CREATE TABLE sync_tombstones (
+        entity TEXT NOT NULL, key TEXT NOT NULL, deleted_at TEXT NOT NULL,
+        PRIMARY KEY (entity, key))`);
+      await driver.exec(`CREATE TABLE sync_devices (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL,
+        token_hash TEXT, created_at TEXT NOT NULL, last_sync_at TEXT)`);
+    },
+  },
 ];
 
 /** Same number as the desktop `SCHEMA_VERSION`; a test pins the two together. */
