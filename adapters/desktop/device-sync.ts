@@ -1,17 +1,25 @@
 import type Database from "better-sqlite3";
 
 import {
+  STUB_HASH,
   activeTagAliases,
   decodeTagAlias,
+  isStubRow,
+  pickContact,
   pickHidden,
   pickLink,
+  pickOcrCache,
   pickState,
   pickTag,
+  pickVacancy,
   tagAliasGroup,
   type ApplySummary,
+  type ContactImageRow,
+  type ContactRow,
   type DeviceInfo,
   type HiddenRow,
   type LinkRow,
+  type OcrCacheRow,
   type OwnerPackage,
   type StateRow,
   type StubVacancy,
@@ -21,12 +29,16 @@ import {
   type TagRow,
   type TombstoneEntity,
   type TombstoneRow,
+  type VacancyRow,
 } from "../../core/domain/device-sync";
+import type { ContactKind } from "../../core/domain/ocr-validate";
 import type { VacancyStatus } from "../../core/domain/models";
-import type { DeviceSyncRepository, PairedDevice } from "../../core/ports/device-sync";
+import type {
+  BuildOwnerPackageOptions,
+  DeviceSyncRepository,
+  PairedDevice,
+} from "../../core/ports/device-sync";
 import { assemblePackage } from "../../core/use-cases/device-sync";
-
-const STUB_HASH = "stub";
 
 interface StubDbRow {
   external_id: string;
@@ -64,6 +76,115 @@ interface TagDbRow {
 
 interface LinkDbRow {
   created_at: string;
+}
+
+interface VacancyDbRow {
+  external_id: string;
+  url: string;
+  title: string;
+  description_html: string;
+  description_text: string;
+  salary_raw: string | null;
+  contact_name: string | null;
+  company: string | null;
+  company_url: string | null;
+  unp: string | null;
+  city: string | null;
+  published_raw: string;
+  published_at: string;
+  is_vip: number;
+  first_seen_at: string;
+  last_seen_at: string;
+  removed_at: string | null;
+  content_hash: string;
+}
+
+interface ContactDbRow {
+  external_id: string;
+  kind: string;
+  position: number;
+  operator: string | null;
+  image_hash: string;
+  value: string | null;
+  value_raw: string | null;
+  valid: number;
+}
+
+interface OcrDbRow {
+  image_hash: string;
+  engine: string;
+  kind: string;
+  text: string;
+  valid: number;
+  attempts: number;
+  created_at: string;
+}
+
+const VACANCY_COLUMNS = `external_id, url, title, description_html, description_text, salary_raw,
+  contact_name, company, company_url, unp, city, published_raw, published_at, is_vip,
+  first_seen_at, last_seen_at, removed_at, content_hash`;
+
+function toVacancy(row: VacancyDbRow): VacancyRow {
+  return {
+    externalId: row.external_id,
+    url: row.url,
+    title: row.title,
+    descriptionHtml: row.description_html,
+    descriptionText: row.description_text,
+    salaryRaw: row.salary_raw,
+    contactName: row.contact_name,
+    company: row.company,
+    companyUrl: row.company_url,
+    unp: row.unp,
+    city: row.city,
+    publishedRaw: row.published_raw,
+    publishedAt: row.published_at,
+    isVip: row.is_vip === 1,
+    firstSeenAt: row.first_seen_at,
+    lastSeenAt: row.last_seen_at,
+    removedAt: row.removed_at,
+    contentHash: row.content_hash,
+  };
+}
+
+function toContact(row: ContactDbRow): ContactRow {
+  return {
+    externalId: row.external_id,
+    kind: row.kind as ContactKind,
+    position: row.position,
+    operator: row.operator,
+    imageHash: row.image_hash,
+    value: row.value,
+    valueRaw: row.value_raw,
+    valid: row.valid === 1,
+  };
+}
+
+function toOcr(row: OcrDbRow): OcrCacheRow {
+  return {
+    imageHash: row.image_hash,
+    engine: row.engine,
+    kind: row.kind as ContactKind,
+    text: row.text,
+    valid: row.valid === 1,
+    attempts: row.attempts,
+    createdAt: row.created_at,
+  };
+}
+
+function emptySummary(): ApplySummary {
+  return {
+    stubs: 0,
+    vacancies: 0,
+    contacts: 0,
+    images: 0,
+    ocr: 0,
+    state: 0,
+    hidden: 0,
+    tags: 0,
+    links: 0,
+    dropped: 0,
+  };
 }
 
 interface DeviceDbRow {
@@ -217,8 +338,37 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
   return {
     async readInventory(): Promise<SyncInventory> {
       const vacancies = db
-        .prepare("SELECT external_id, last_seen_at FROM vacancies ORDER BY external_id")
-        .all() as { external_id: string; last_seen_at: string }[];
+        .prepare(
+          "SELECT external_id, last_seen_at, content_hash, removed_at FROM vacancies ORDER BY external_id",
+        )
+        .all() as {
+        external_id: string;
+        last_seen_at: string;
+        content_hash: string;
+        removed_at: string | null;
+      }[];
+      const images = (
+        db.prepare("SELECT image_hash FROM contact_images ORDER BY image_hash").all() as {
+          image_hash: string;
+        }[]
+      ).map((row) => row.image_hash);
+      const ocr = (
+        db
+          .prepare(
+            "SELECT image_hash, engine, valid, attempts FROM ocr_cache ORDER BY image_hash, engine",
+          )
+          .all() as {
+          image_hash: string;
+          engine: string;
+          valid: number;
+          attempts: number;
+        }[]
+      ).map((row) => ({
+        imageHash: row.image_hash,
+        engine: row.engine,
+        valid: row.valid === 1,
+        attempts: row.attempts,
+      }));
       const latest = db
         .prepare(
           `SELECT MAX(ts) AS ts FROM (
@@ -234,12 +384,23 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
         vacancies: vacancies.map((row) => ({
           externalId: row.external_id,
           lastSeenAt: row.last_seen_at,
+          contentHash: row.content_hash,
+          removedAt: row.removed_at,
         })),
+        images,
+        ocr,
         ownerUpdatedAt: latest.ts,
       };
     },
 
-    async buildOwnerPackage({ device, onlyStubs, now }: { device: DeviceInfo; onlyStubs: string[]; now: Date }): Promise<OwnerPackage> {
+    async buildOwnerPackage({
+      device,
+      onlyStubs,
+      vacancyIds = [],
+      ocrKeys = [],
+      full = false,
+      now,
+    }: BuildOwnerPackageOptions): Promise<OwnerPackage> {
       const state = (
         db
           .prepare(
@@ -303,25 +464,116 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
         deletedAt: row.deleted_at,
       }));
 
-      const referenced = new Set<string>();
-      for (const row of state) referenced.add(row.externalId);
-      for (const row of links) referenced.add(row.externalId);
-      const wanted = [...new Set(onlyStubs)].filter((externalId) => referenced.has(externalId));
-      const stubs: StubVacancy[] = [];
-      for (let index = 0; index < wanted.length; index += 500) {
-        const chunk = wanted.slice(index, index + 500);
+      const realWanted = full
+        ? (
+            db
+              .prepare(
+                "SELECT external_id FROM vacancies WHERE content_hash != ? ORDER BY external_id",
+              )
+              .all(STUB_HASH) as { external_id: string }[]
+          ).map((row) => row.external_id)
+        : [...new Set(vacancyIds)].sort();
+      const vacancies: VacancyRow[] = [];
+      for (let index = 0; index < realWanted.length; index += 500) {
+        const chunk = realWanted.slice(index, index + 500);
         const placeholders = chunk.map(() => "?").join(", ");
+        const rows = db
+          .prepare(
+            `SELECT ${VACANCY_COLUMNS} FROM vacancies
+             WHERE external_id IN (${placeholders}) AND content_hash != ?
+             ORDER BY external_id`,
+          )
+          .all(...chunk, STUB_HASH) as VacancyDbRow[];
+        for (const row of rows) vacancies.push(toVacancy(row));
+      }
+
+      const stubs: StubVacancy[] = [];
+      if (full) {
         const rows = db
           .prepare(
             `SELECT external_id, url, title, company, unp, salary_raw, city, published_raw,
                     published_at, first_seen_at, last_seen_at
-             FROM vacancies WHERE external_id IN (${placeholders}) ORDER BY external_id`,
+             FROM vacancies WHERE content_hash = ? ORDER BY external_id`,
           )
-          .all(...chunk) as StubDbRow[];
+          .all(STUB_HASH) as StubDbRow[];
         for (const row of rows) stubs.push(toStub(row));
+      } else {
+        const referenced = new Set<string>();
+        for (const row of state) referenced.add(row.externalId);
+        for (const row of links) referenced.add(row.externalId);
+        const sent = new Set(vacancies.map((row) => row.externalId));
+        const wanted = [...new Set(onlyStubs)].filter(
+          (externalId) => referenced.has(externalId) && !sent.has(externalId),
+        );
+        for (let index = 0; index < wanted.length; index += 500) {
+          const chunk = wanted.slice(index, index + 500);
+          const placeholders = chunk.map(() => "?").join(", ");
+          const rows = db
+            .prepare(
+              `SELECT external_id, url, title, company, unp, salary_raw, city, published_raw,
+                      published_at, first_seen_at, last_seen_at
+               FROM vacancies WHERE external_id IN (${placeholders}) ORDER BY external_id`,
+            )
+            .all(...chunk) as StubDbRow[];
+          for (const row of rows) stubs.push(toStub(row));
+        }
       }
 
-      return assemblePackage(device, { stubs, state, hidden, tags, links, tombstones }, now);
+      const contacts: ContactRow[] = [];
+      if (full) {
+        const rows = db
+          .prepare(
+            `SELECT v.external_id, c.kind, c.position, c.operator, c.image_hash, c.value,
+                    c.value_raw, c.valid
+             FROM vacancy_contacts c JOIN vacancies v ON v.id = c.vacancy_id
+             ORDER BY v.external_id, c.position, c.image_hash`,
+          )
+          .all() as ContactDbRow[];
+        for (const row of rows) contacts.push(toContact(row));
+      } else if (realWanted.length > 0) {
+        for (let index = 0; index < realWanted.length; index += 500) {
+          const chunk = realWanted.slice(index, index + 500);
+          const placeholders = chunk.map(() => "?").join(", ");
+          const rows = db
+            .prepare(
+              `SELECT v.external_id, c.kind, c.position, c.operator, c.image_hash, c.value,
+                      c.value_raw, c.valid
+               FROM vacancy_contacts c JOIN vacancies v ON v.id = c.vacancy_id
+               WHERE v.external_id IN (${placeholders})
+               ORDER BY v.external_id, c.position, c.image_hash`,
+            )
+            .all(...chunk) as ContactDbRow[];
+          for (const row of rows) contacts.push(toContact(row));
+        }
+      }
+
+      const ocrCache: OcrCacheRow[] = [];
+      if (full) {
+        const rows = db
+          .prepare(
+            `SELECT image_hash, engine, kind, text, valid, attempts, created_at
+             FROM ocr_cache ORDER BY image_hash, engine`,
+          )
+          .all() as OcrDbRow[];
+        for (const row of rows) ocrCache.push(toOcr(row));
+      } else if (ocrKeys.length > 0) {
+        const wanted = new Set(ocrKeys.map((key) => `${key.imageHash}\u0000${key.engine}`));
+        const rows = db
+          .prepare(
+            `SELECT image_hash, engine, kind, text, valid, attempts, created_at
+             FROM ocr_cache ORDER BY image_hash, engine`,
+          )
+          .all() as OcrDbRow[];
+        for (const row of rows) {
+          if (wanted.has(`${row.image_hash}\u0000${row.engine}`)) ocrCache.push(toOcr(row));
+        }
+      }
+
+      return assemblePackage(
+        device,
+        { stubs, vacancies, contacts, ocrCache, state, hidden, tags, links, tombstones },
+        now,
+      );
     },
 
     async applyOwnerPackage(
@@ -331,14 +583,7 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
     ): Promise<ApplySummary> {
       void now;
       const run = db.transaction((): ApplySummary => {
-        const summary: ApplySummary = {
-          stubs: 0,
-          state: 0,
-          hidden: 0,
-          tags: 0,
-          links: 0,
-          dropped: 0,
-        };
+        const summary = emptySummary();
 
         if (options?.replace === true) {
           db.exec(`
@@ -348,7 +593,60 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
             DELETE FROM vacancy_tags;
             DELETE FROM tags;
             DELETE FROM sync_tombstones;
+            DELETE FROM vacancy_contacts;
+            DELETE FROM vacancies;
+            DELETE FROM contact_images;
+            DELETE FROM ocr_cache;
           `);
+        }
+
+        // The catalogue goes first, then the owner layer that points at it.
+        const findVacancyRow = db.prepare(
+          `SELECT ${VACANCY_COLUMNS} FROM vacancies WHERE external_id = ?`,
+        );
+        const insertVacancy = db.prepare(
+          `INSERT INTO vacancies (${VACANCY_COLUMNS})
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        const updateVacancy = db.prepare(
+          `UPDATE vacancies SET
+             url = ?, title = ?, description_html = ?, description_text = ?, salary_raw = ?,
+             contact_name = ?, company = ?, company_url = ?, unp = ?, city = ?, published_raw = ?,
+             published_at = ?, is_vip = ?, first_seen_at = ?, last_seen_at = ?, removed_at = ?,
+             content_hash = ?
+           WHERE external_id = ?`,
+        );
+        const vacancyParams = (row: VacancyRow): (string | number | null)[] => [
+          row.externalId,
+          row.url,
+          row.title,
+          row.descriptionHtml,
+          row.descriptionText,
+          row.salaryRaw,
+          row.contactName,
+          row.company,
+          row.companyUrl,
+          row.unp,
+          row.city,
+          row.publishedRaw,
+          row.publishedAt,
+          row.isVip ? 1 : 0,
+          row.firstSeenAt,
+          row.lastSeenAt,
+          row.removedAt,
+          row.contentHash,
+        ];
+        for (const remote of pkg.vacancies) {
+          const existing = findVacancyRow.get(remote.externalId) as VacancyDbRow | undefined;
+          const localRow = existing === undefined ? null : toVacancy(existing);
+          const picked = pickVacancy(localRow, remote);
+          if (localRow === null) {
+            insertVacancy.run(...vacancyParams(picked));
+            summary.vacancies += 1;
+          } else if (picked !== localRow) {
+            updateVacancy.run(...vacancyParams(picked).slice(1), remote.externalId);
+            summary.vacancies += 1;
+          }
         }
 
         const vacancyCache = new Map<string, { id: number; isStub: boolean } | null>();
@@ -392,6 +690,125 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
 
         for (const stub of pkg.stubs) {
           if (findVacancy(stub.externalId) === null) insertStub(stub);
+        }
+
+        const findContact = db.prepare(
+          `SELECT id, position, operator, value, value_raw, valid FROM vacancy_contacts
+           WHERE vacancy_id = ? AND kind = ? AND image_hash = ?`,
+        );
+        const insertContact = db.prepare(
+          `INSERT INTO vacancy_contacts
+             (vacancy_id, kind, position, operator, image_hash, value, value_raw, valid)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        const updateContact = db.prepare(
+          `UPDATE vacancy_contacts SET position = ?, operator = ?, value = ?, value_raw = ?, valid = ?
+           WHERE id = ?`,
+        );
+        for (const remote of pkg.contacts) {
+          const vacancy = findVacancy(remote.externalId);
+          if (vacancy === null) continue;
+          const row = findContact.get(vacancy.id, remote.kind, remote.imageHash) as
+            | {
+                id: number;
+                position: number;
+                operator: string | null;
+                value: string | null;
+                value_raw: string | null;
+                valid: number;
+              }
+            | undefined;
+          const localRow: ContactRow | null =
+            row === undefined
+              ? null
+              : {
+                  externalId: remote.externalId,
+                  kind: remote.kind,
+                  position: row.position,
+                  operator: row.operator,
+                  imageHash: remote.imageHash,
+                  value: row.value,
+                  valueRaw: row.value_raw,
+                  valid: row.valid === 1,
+                };
+          const picked = pickContact(localRow, remote);
+          if (row === undefined) {
+            insertContact.run(
+              vacancy.id,
+              remote.kind,
+              picked.position,
+              picked.operator,
+              remote.imageHash,
+              picked.value,
+              picked.valueRaw,
+              picked.valid ? 1 : 0,
+            );
+            summary.contacts += 1;
+          } else if (picked !== localRow) {
+            updateContact.run(
+              picked.position,
+              picked.operator,
+              picked.value,
+              picked.valueRaw,
+              picked.valid ? 1 : 0,
+              row.id,
+            );
+            summary.contacts += 1;
+          }
+        }
+
+        const findOcr = db.prepare(
+          `SELECT kind, text, valid, attempts, created_at FROM ocr_cache
+           WHERE image_hash = ? AND engine = ?`,
+        );
+        const insertOcr = db.prepare(
+          `INSERT INTO ocr_cache (image_hash, engine, kind, text, valid, attempts, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        );
+        const updateOcr = db.prepare(
+          `UPDATE ocr_cache SET kind = ?, text = ?, valid = ?, attempts = ?, created_at = ?
+           WHERE image_hash = ? AND engine = ?`,
+        );
+        for (const remote of pkg.ocrCache) {
+          const row = findOcr.get(remote.imageHash, remote.engine) as
+            | { kind: string; text: string; valid: number; attempts: number; created_at: string }
+            | undefined;
+          const localRow: OcrCacheRow | null =
+            row === undefined
+              ? null
+              : {
+                  imageHash: remote.imageHash,
+                  engine: remote.engine,
+                  kind: row.kind as ContactKind,
+                  text: row.text,
+                  valid: row.valid === 1,
+                  attempts: row.attempts,
+                  createdAt: row.created_at,
+                };
+          const picked = pickOcrCache(localRow, remote);
+          if (row === undefined) {
+            insertOcr.run(
+              remote.imageHash,
+              remote.engine,
+              picked.kind,
+              picked.text,
+              picked.valid ? 1 : 0,
+              picked.attempts,
+              picked.createdAt,
+            );
+            summary.ocr += 1;
+          } else if (picked !== localRow) {
+            updateOcr.run(
+              picked.kind,
+              picked.text,
+              picked.valid ? 1 : 0,
+              picked.attempts,
+              picked.createdAt,
+              remote.imageHash,
+              remote.engine,
+            );
+            summary.ocr += 1;
+          }
         }
 
         // Renames first, so a deletion arriving under an old name is mapped
@@ -554,6 +971,41 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
         return summary;
       });
       return run();
+    },
+
+    async getImages(hashes: string[]): Promise<ContactImageRow[]> {
+      const unique = [...new Set(hashes)].sort();
+      const found: ContactImageRow[] = [];
+      for (let index = 0; index < unique.length; index += 500) {
+        const chunk = unique.slice(index, index + 500);
+        const placeholders = chunk.map(() => "?").join(", ");
+        const rows = db
+          .prepare(
+            `SELECT image_hash, bytes FROM contact_images
+             WHERE image_hash IN (${placeholders}) ORDER BY image_hash`,
+          )
+          .all(...chunk) as { image_hash: string; bytes: Buffer }[];
+        for (const row of rows) {
+          found.push({ hash: row.image_hash, bytesBase64: Buffer.from(row.bytes).toString("base64") });
+        }
+      }
+      return found.sort((a, b) => a.hash.localeCompare(b.hash));
+    },
+
+    async applyImages(images: ContactImageRow[], now: Date): Promise<number> {
+      const run = db.transaction((rows: ContactImageRow[]): number => {
+        const insert = db.prepare(
+          "INSERT OR IGNORE INTO contact_images (image_hash, bytes, created_at) VALUES (?, ?, ?)",
+        );
+        const createdAt = now.toISOString();
+        let inserted = 0;
+        for (const image of rows) {
+          const info = insert.run(image.hash, Buffer.from(image.bytesBase64, "base64"), createdAt);
+          inserted += info.changes;
+        }
+        return inserted;
+      });
+      return run(images);
     },
 
     async listDevices(): Promise<PairedDevice[]> {

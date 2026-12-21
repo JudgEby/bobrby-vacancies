@@ -5,19 +5,22 @@ import { prepareVacancy } from "../../core/domain/cards";
 import {
   DEVICE_SYNC_PROTOCOL,
   encodeTagAlias,
+  type ContactRow,
   type DeviceInfo,
   type HiddenRow,
   type LinkRow,
+  type OcrCacheRow,
   type OwnerPackage,
   type StateRow,
   type StubVacancy,
   type TagRow,
   type TombstoneRow,
+  type VacancyRow,
 } from "../../core/domain/device-sync";
 import type { VacancyStatus } from "../../core/domain/models";
 import type { DeviceSyncRepository, PairedDevice } from "../../core/ports/device-sync";
 import type { Repositories } from "../../core/ports/repositories";
-import { makeCard } from "./card";
+import { makeCard, twoPhones } from "./card";
 
 const NOW = new Date("2026-12-21T12:00:00.000Z");
 
@@ -80,8 +83,62 @@ function tombstoneRow(
   return { entity, key, deletedAt };
 }
 
+function vacancyRow(overrides: Partial<VacancyRow> = {}): VacancyRow {
+  return {
+    externalId: "15_1001",
+    url: "https://bobr.by/job/vacancy/15_1001.html",
+    title: "Продавец",
+    descriptionHtml: "<p>Описание</p>",
+    descriptionText: "Описание",
+    salaryRaw: "1000 BYN",
+    contactName: "Анна",
+    company: "ООО Тест",
+    companyUrl: "https://bobr.by/company/100000000",
+    unp: "100000000",
+    city: "Бобруйск",
+    publishedRaw: "9 декабря 15:26",
+    publishedAt: "2026-12-09T12:26:00.000Z",
+    isVip: false,
+    firstSeenAt: "2026-12-10T10:00:00.000Z",
+    lastSeenAt: "2026-12-10T10:00:00.000Z",
+    removedAt: null,
+    contentHash: "hash-1",
+    ...overrides,
+  };
+}
+
+function contactRow(overrides: Partial<ContactRow> = {}): ContactRow {
+  return {
+    externalId: "15_1001",
+    kind: "phone",
+    position: 0,
+    operator: "velcom",
+    imageHash: "image-1",
+    value: null,
+    valueRaw: null,
+    valid: false,
+    ...overrides,
+  };
+}
+
+function ocrRow(overrides: Partial<OcrCacheRow> = {}): OcrCacheRow {
+  return {
+    imageHash: "image-1",
+    engine: "engine-a",
+    kind: "phone",
+    text: "8 029 123-45-67",
+    valid: true,
+    attempts: 1,
+    createdAt: "2026-12-10T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
 interface PackageParts {
   stubs?: StubVacancy[];
+  vacancies?: VacancyRow[];
+  contacts?: ContactRow[];
+  ocrCache?: OcrCacheRow[];
   state?: StateRow[];
   hidden?: HiddenRow[];
   tags?: TagRow[];
@@ -95,6 +152,9 @@ function pkg(parts: PackageParts, device: DeviceInfo = PHONE): OwnerPackage {
     device,
     generatedAt: NOW.toISOString(),
     stubs: parts.stubs ?? [],
+    vacancies: parts.vacancies ?? [],
+    contacts: parts.contacts ?? [],
+    ocrCache: parts.ocrCache ?? [],
     state: parts.state ?? [],
     hidden: parts.hidden ?? [],
     tags: parts.tags ?? [],
@@ -149,7 +209,18 @@ export function runDeviceSyncContractTests(label: string, make: DeviceSyncContra
         }),
         NOW,
       );
-      expect(summary).toEqual({ stubs: 1, state: 1, hidden: 0, tags: 1, links: 1, dropped: 0 });
+      expect(summary).toEqual({
+        stubs: 1,
+        vacancies: 0,
+        contacts: 0,
+        images: 0,
+        ocr: 0,
+        state: 1,
+        hidden: 0,
+        tags: 1,
+        links: 1,
+        dropped: 0,
+      });
 
       const own = await readBack(["15_1001"]);
       expect(own.stubs).toEqual([expect.objectContaining({ externalId: "15_1001", title: "Продавец" })]);
@@ -183,7 +254,18 @@ export function runDeviceSyncContractTests(label: string, make: DeviceSyncContra
       const first = await deviceSync.applyOwnerPackage(packageOnce, NOW);
       expect(first.state).toBe(1);
       const second = await deviceSync.applyOwnerPackage(packageOnce, NOW);
-      expect(second).toEqual({ stubs: 0, state: 0, hidden: 0, tags: 0, links: 0, dropped: 0 });
+      expect(second).toEqual({
+        stubs: 0,
+        vacancies: 0,
+        contacts: 0,
+        images: 0,
+        ocr: 0,
+        state: 0,
+        hidden: 0,
+        tags: 0,
+        links: 0,
+        dropped: 0,
+      });
     });
 
     it("keeps a real vacancy over an arriving stub and lists both in the inventory", async () => {
@@ -443,7 +525,18 @@ export function runDeviceSyncContractTests(label: string, make: DeviceSyncContra
         pkg({ state: [stateRow("15_9999", "2026-12-21T10:00:00.000Z")] }),
         NOW,
       );
-      expect(summary).toEqual({ stubs: 0, state: 0, hidden: 0, tags: 0, links: 0, dropped: 1 });
+      expect(summary).toEqual({
+        stubs: 0,
+        vacancies: 0,
+        contacts: 0,
+        images: 0,
+        ocr: 0,
+        state: 0,
+        hidden: 0,
+        tags: 0,
+        links: 0,
+        dropped: 1,
+      });
       expect((await readBack()).state).toEqual([]);
     });
 
@@ -458,12 +551,24 @@ export function runDeviceSyncContractTests(label: string, make: DeviceSyncContra
       expect((await repos.actions.readRecent()).length).toBeGreaterThan(0);
 
       const incoming = pkg({
+        vacancies: [vacancyRow({ externalId: "15_1001" })],
         state: [stateRow("15_1001", "2026-12-21T10:00:00.000Z", "responded", "новое")],
         tags: [tagRow("Новый тег")],
         tombstones: [tombstoneRow("tag", "старый тег", "2026-12-20T10:00:00.000Z")],
       });
       const summary = await deviceSync.applyOwnerPackage(incoming, NOW, { replace: true });
-      expect(summary).toEqual({ stubs: 0, state: 1, hidden: 0, tags: 1, links: 0, dropped: 0 });
+      expect(summary).toEqual({
+        stubs: 0,
+        vacancies: 1,
+        contacts: 0,
+        images: 0,
+        ocr: 0,
+        state: 1,
+        hidden: 0,
+        tags: 1,
+        links: 0,
+        dropped: 0,
+      });
 
       const own = await readBack();
       expect(own.state).toEqual([
@@ -507,6 +612,278 @@ export function runDeviceSyncContractTests(label: string, make: DeviceSyncContra
       );
       const local = await repos.tags.get(tag.id);
       expect(local).toEqual({ id: tag.id, name: "доставка", color: "green" });
+    });
+
+    it("applies full vacancies, contacts and OCR rows and reports a repeated package as empty", async () => {
+      const incoming = pkg({
+        vacancies: [vacancyRow()],
+        contacts: [contactRow({ value: "80291234567", valueRaw: "8 029 123-45-67", valid: true })],
+        ocrCache: [ocrRow()],
+      });
+      const summary = await deviceSync.applyOwnerPackage(incoming, NOW);
+      expect(summary).toMatchObject({ vacancies: 1, contacts: 1, ocr: 1 });
+
+      const list = await repos.vacancies.list("all", NOW);
+      const card = list.find((row) => row.externalId === "15_1001");
+      expect(card).toMatchObject({
+        title: "Продавец",
+        descriptionText: "Описание",
+        company: "ООО Тест",
+        salaryRaw: "1000 BYN",
+      });
+      const detail = await repos.vacancies.get(card!.id, NOW);
+      expect(detail).toMatchObject({
+        descriptionHtml: "<p>Описание</p>",
+        companyUrl: "https://bobr.by/company/100000000",
+        unp: "100000000",
+        city: "Бобруйск",
+        isVip: false,
+        firstSeenAt: "2026-12-10T10:00:00.000Z",
+        lastSeenAt: "2026-12-10T10:00:00.000Z",
+        removedAt: null,
+      });
+      expect(detail?.contacts).toEqual([
+        {
+          id: expect.any(Number),
+          kind: "phone",
+          position: 0,
+          operator: "velcom",
+          imageHash: "image-1",
+          value: "80291234567",
+          valueRaw: "8 029 123-45-67",
+          valid: true,
+        },
+      ]);
+      expect(await repos.ocr.readCache("engine-a")).toEqual([
+        { imageHash: "image-1", kind: "phone", text: "8 029 123-45-67" },
+      ]);
+
+      const inventory = await deviceSync.readInventory();
+      expect(inventory.vacancies).toEqual([
+        {
+          externalId: "15_1001",
+          lastSeenAt: "2026-12-10T10:00:00.000Z",
+          contentHash: "hash-1",
+          removedAt: null,
+        },
+      ]);
+      expect(inventory.ocr).toEqual([
+        { imageHash: "image-1", engine: "engine-a", valid: true, attempts: 1 },
+      ]);
+
+      const second = await deviceSync.applyOwnerPackage(incoming, NOW);
+      expect(second).toMatchObject({ vacancies: 0, contacts: 0, ocr: 0 });
+    });
+
+    it("merges contacts and OCR rows by the design preferences", async () => {
+      await deviceSync.applyOwnerPackage(
+        pkg({ vacancies: [vacancyRow()], contacts: [contactRow()] }),
+        NOW,
+      );
+      await deviceSync.applyOwnerPackage(
+        pkg({
+          contacts: [
+            contactRow({ value: "80291234567", valueRaw: "8 029 123-45-67", valid: true }),
+          ],
+        }),
+        NOW,
+      );
+      await deviceSync.applyOwnerPackage(
+        pkg({ contacts: [contactRow({ value: "123", valueRaw: "123", valid: false })] }),
+        NOW,
+      );
+      await deviceSync.applyOwnerPackage(
+        pkg({ contacts: [contactRow({ value: "999", valueRaw: "999", valid: true })] }),
+        NOW,
+      );
+      const list = await repos.vacancies.list("all", NOW);
+      expect(list[0]?.contacts[0]).toMatchObject({ value: "80291234567", valid: true });
+
+      await deviceSync.applyOwnerPackage(
+        pkg({ ocrCache: [ocrRow({ imageHash: "image-2", valid: false, text: "", attempts: 1 })] }),
+        NOW,
+      );
+      await deviceSync.applyOwnerPackage(
+        pkg({ ocrCache: [ocrRow({ imageHash: "image-2", valid: false, text: "x", attempts: 2 })] }),
+        NOW,
+      );
+      await deviceSync.applyOwnerPackage(
+        pkg({
+          ocrCache: [
+            ocrRow({ imageHash: "image-2", valid: true, text: "80291234567", attempts: 1 }),
+          ],
+        }),
+        NOW,
+      );
+      await deviceSync.applyOwnerPackage(
+        pkg({ ocrCache: [ocrRow({ imageHash: "image-2", valid: false, text: "", attempts: 3 })] }),
+        NOW,
+      );
+      expect(
+        (await repos.ocr.readCache("engine-a")).find((row) => row.imageHash === "image-2"),
+      ).toEqual({ imageHash: "image-2", kind: "phone", text: "80291234567" });
+    });
+
+    it("lets a real row replace a local stub and never lets a stub overwrite a real row", async () => {
+      await deviceSync.applyOwnerPackage(pkg({ stubs: [stub("15_1001")] }), NOW);
+      const upgraded = await deviceSync.applyOwnerPackage(pkg({ vacancies: [vacancyRow()] }), NOW);
+      expect(upgraded.vacancies).toBe(1);
+      expect((await repos.vacancies.list("all", NOW))[0]).toMatchObject({
+        title: "Продавец",
+        descriptionText: "Описание",
+      });
+
+      const kept = await deviceSync.applyOwnerPackage(
+        pkg({
+          stubs: [
+            stub("15_1001", { title: "Заглушка", lastSeenAt: "2026-12-30T10:00:00.000Z" }),
+          ],
+        }),
+        NOW,
+      );
+      expect(kept.stubs).toBe(0);
+      expect((await repos.vacancies.list("all", NOW))[0]).toMatchObject({
+        title: "Продавец",
+        descriptionText: "Описание",
+      });
+    });
+
+    it("sends only the catalogue rows asked for and everything in a full package", async () => {
+      const prepared = await prepare({ externalId: "15_1001", contacts: twoPhones });
+      await repos.vacancies.upsert(prepared, NOW);
+      await deviceSync.applyOwnerPackage(
+        pkg({
+          stubs: [stub("15_2002")],
+          state: [stateRow("15_2002", "2026-12-21T10:00:00.000Z")],
+        }),
+        NOW,
+      );
+      await repos.ocr.upsertCache({
+        imageHash: "image-a",
+        engine: "engine-a",
+        kind: "phone",
+        text: "80291234567",
+        valid: true,
+        createdAt: NOW.toISOString(),
+      });
+      await repos.ocr.upsertCache({
+        imageHash: "image-b",
+        engine: "engine-b",
+        kind: "phone",
+        text: "80291234567",
+        valid: true,
+        createdAt: NOW.toISOString(),
+      });
+
+      const full = await deviceSync.buildOwnerPackage({
+        device: PC,
+        onlyStubs: [],
+        full: true,
+        now: NOW,
+      });
+      expect(full.vacancies.map((row) => row.externalId)).toEqual(["15_1001"]);
+      expect(full.vacancies[0]).toMatchObject({
+        title: "Продавец",
+        descriptionText: prepared.descriptionText,
+        contentHash: prepared.contentHash,
+      });
+      expect(full.stubs.map((row) => row.externalId)).toEqual(["15_2002"]);
+      expect(full.contacts.map((row) => row.imageHash).sort()).toEqual(
+        prepared.contacts.map((row) => row.imageHash).sort(),
+      );
+      expect(full.ocrCache.map((row) => row.engine).sort()).toEqual(["engine-a", "engine-b"]);
+
+      const partial = await deviceSync.buildOwnerPackage({
+        device: PC,
+        onlyStubs: ["15_2002"],
+        vacancyIds: ["15_1001"],
+        ocrKeys: [{ imageHash: "image-a", engine: "engine-a" }],
+        now: NOW,
+      });
+      expect(partial.vacancies.map((row) => row.externalId)).toEqual(["15_1001"]);
+      expect(partial.contacts).toHaveLength(prepared.contacts.length);
+      expect(partial.ocrCache).toEqual([
+        {
+          imageHash: "image-a",
+          engine: "engine-a",
+          kind: "phone",
+          text: "80291234567",
+          valid: true,
+          attempts: 1,
+          createdAt: NOW.toISOString(),
+        },
+      ]);
+      expect(partial.stubs.map((row) => row.externalId)).toEqual(["15_2002"]);
+
+      const empty = await deviceSync.buildOwnerPackage({
+        device: PC,
+        onlyStubs: [],
+        vacancyIds: [],
+        ocrKeys: [],
+        now: NOW,
+      });
+      expect(empty.vacancies).toEqual([]);
+      expect(empty.contacts).toEqual([]);
+      expect(empty.ocrCache).toEqual([]);
+      expect(empty.stubs).toEqual([]);
+    });
+
+    it("replaces the catalogue and the images with the incoming package", async () => {
+      await repos.vacancies.upsert(await prepare({ externalId: "15_1001" }), NOW);
+      await deviceSync.applyOwnerPackage(
+        pkg({
+          vacancies: [vacancyRow({ externalId: "15_1001" })],
+          contacts: [contactRow()],
+          ocrCache: [ocrRow()],
+        }),
+        NOW,
+      );
+      await deviceSync.applyImages(
+        [{ hash: "old-image", bytesBase64: Buffer.from("old").toString("base64") }],
+        NOW,
+      );
+      const incoming = pkg({
+        vacancies: [vacancyRow({ externalId: "15_2002", title: "Новая" })],
+        contacts: [contactRow({ externalId: "15_2002", imageHash: "new-image" })],
+        ocrCache: [ocrRow({ imageHash: "new-image", engine: "engine-b" })],
+      });
+      const summary = await deviceSync.applyOwnerPackage(incoming, NOW, { replace: true });
+      expect(summary).toMatchObject({ vacancies: 1, contacts: 1, ocr: 1 });
+      const list = await repos.vacancies.list("all", NOW);
+      expect(list.map((row) => row.externalId)).toEqual(["15_2002"]);
+      expect(await repos.ocr.readCache("engine-a")).toEqual([]);
+      expect(await repos.ocr.readCache("engine-b")).toHaveLength(1);
+      expect(await deviceSync.getImages(["old-image"])).toEqual([]);
+      expect((await deviceSync.readInventory()).images).toEqual([]);
+    });
+
+    it("stores contact images once and reads them back as base64", async () => {
+      const bytes = Buffer.from("png-bytes");
+      expect(
+        await deviceSync.applyImages(
+          [{ hash: "image-1", bytesBase64: bytes.toString("base64") }],
+          NOW,
+        ),
+      ).toBe(1);
+      expect(
+        await deviceSync.applyImages(
+          [{ hash: "image-1", bytesBase64: bytes.toString("base64") }],
+          NOW,
+        ),
+      ).toBe(0);
+      expect(await deviceSync.getImages(["image-1", "missing"])).toEqual([
+        { hash: "image-1", bytesBase64: bytes.toString("base64") },
+      ]);
+      expect((await deviceSync.readInventory()).images).toEqual(["image-1"]);
+    });
+
+    it("skips contacts of an unknown vacancy without dropping the package", async () => {
+      const summary = await deviceSync.applyOwnerPackage(
+        pkg({ contacts: [contactRow({ externalId: "15_9999", value: "1", valid: true })] }),
+        NOW,
+      );
+      expect(summary.contacts).toBe(0);
+      expect(await repos.vacancies.list("all", NOW)).toEqual([]);
     });
   });
 }

@@ -91,6 +91,9 @@ describe("capacitor device-sync adapter parity with desktop", () => {
           lastSeenAt: "2026-12-10T10:00:00.000Z",
         },
       ],
+      vacancies: [],
+      contacts: [],
+      ocrCache: [],
       state: [
         {
           externalId: "15_1001",
@@ -119,6 +122,9 @@ describe("capacitor device-sync adapter parity with desktop", () => {
       device: { id: "phone-1", name: "realme", platform: "android" },
       generatedAt: now.toISOString(),
       stubs: [],
+      vacancies: [],
+      contacts: [],
+      ocrCache: [],
       state: [
         {
           externalId: "15_1001",

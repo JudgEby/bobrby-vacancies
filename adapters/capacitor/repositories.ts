@@ -1275,6 +1275,8 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
         buildOwnerPackage: (options) => run(() => deviceSyncRepo.buildOwnerPackage(options)),
         applyOwnerPackage: (pkg, now, options) =>
           run(() => deviceSyncRepo.applyOwnerPackage(pkg, now, options)),
+        getImages: (hashes) => run(() => deviceSyncRepo.getImages(hashes)),
+        applyImages: (images, now) => run(() => deviceSyncRepo.applyImages(images, now)),
         listDevices: () => run(() => deviceSyncRepo.listDevices()),
         saveDevice: (device) => run(() => deviceSyncRepo.saveDevice(device)),
         removeDevice: (id) => run(() => deviceSyncRepo.removeDevice(id)),

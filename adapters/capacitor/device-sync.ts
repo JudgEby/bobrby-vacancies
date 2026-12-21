@@ -1,15 +1,22 @@
 import {
+  STUB_HASH,
   activeTagAliases,
   decodeTagAlias,
+  pickContact,
   pickHidden,
   pickLink,
+  pickOcrCache,
   pickState,
   pickTag,
+  pickVacancy,
   tagAliasGroup,
   type ApplySummary,
+  type ContactImageRow,
+  type ContactRow,
   type DeviceInfo,
   type HiddenRow,
   type LinkRow,
+  type OcrCacheRow,
   type OwnerPackage,
   type StateRow,
   type StubVacancy,
@@ -19,13 +26,18 @@ import {
   type TagRow,
   type TombstoneEntity,
   type TombstoneRow,
+  type VacancyRow,
 } from "../../core/domain/device-sync";
+import type { ContactKind } from "../../core/domain/ocr-validate";
 import type { VacancyStatus } from "../../core/domain/models";
-import type { DeviceSyncRepository, PairedDevice } from "../../core/ports/device-sync";
+import type {
+  BuildOwnerPackageOptions,
+  DeviceSyncRepository,
+  PairedDevice,
+} from "../../core/ports/device-sync";
 import { assemblePackage } from "../../core/use-cases/device-sync";
+import { base64ToBytes, bytesOf, bytesToBase64 } from "./bytes";
 import type { SqlDriver, SqlRow, SqlValue } from "./sql-driver";
-
-const STUB_HASH = "stub";
 
 function text(value: unknown): string {
   return String(value ?? "");
@@ -33,6 +45,96 @@ function text(value: unknown): string {
 
 function nullableText(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value);
+}
+
+const VACANCY_COLUMNS = `external_id, url, title, description_html, description_text, salary_raw,
+  contact_name, company, company_url, unp, city, published_raw, published_at, is_vip,
+  first_seen_at, last_seen_at, removed_at, content_hash`;
+
+function toVacancy(row: SqlRow): VacancyRow {
+  return {
+    externalId: text(row.external_id),
+    url: text(row.url),
+    title: text(row.title),
+    descriptionHtml: text(row.description_html),
+    descriptionText: text(row.description_text),
+    salaryRaw: nullableText(row.salary_raw),
+    contactName: nullableText(row.contact_name),
+    company: nullableText(row.company),
+    companyUrl: nullableText(row.company_url),
+    unp: nullableText(row.unp),
+    city: nullableText(row.city),
+    publishedRaw: text(row.published_raw),
+    publishedAt: text(row.published_at),
+    isVip: Number(row.is_vip) === 1,
+    firstSeenAt: text(row.first_seen_at),
+    lastSeenAt: text(row.last_seen_at),
+    removedAt: nullableText(row.removed_at),
+    contentHash: text(row.content_hash),
+  };
+}
+
+function toContact(row: SqlRow): ContactRow {
+  return {
+    externalId: text(row.external_id),
+    kind: text(row.kind) as ContactKind,
+    position: Number(row.position ?? 0),
+    operator: nullableText(row.operator),
+    imageHash: text(row.image_hash),
+    value: nullableText(row.value),
+    valueRaw: nullableText(row.value_raw),
+    valid: Number(row.valid) === 1,
+  };
+}
+
+function toOcr(row: SqlRow): OcrCacheRow {
+  return {
+    imageHash: text(row.image_hash),
+    engine: text(row.engine),
+    kind: text(row.kind) as ContactKind,
+    text: text(row.text),
+    valid: Number(row.valid) === 1,
+    attempts: Number(row.attempts),
+    createdAt: text(row.created_at),
+  };
+}
+
+function emptySummary(): ApplySummary {
+  return {
+    stubs: 0,
+    vacancies: 0,
+    contacts: 0,
+    images: 0,
+    ocr: 0,
+    state: 0,
+    hidden: 0,
+    tags: 0,
+    links: 0,
+    dropped: 0,
+  };
+}
+
+function vacancyParams(row: VacancyRow): SqlValue[] {
+  return [
+    row.externalId,
+    row.url,
+    row.title,
+    row.descriptionHtml,
+    row.descriptionText,
+    row.salaryRaw,
+    row.contactName,
+    row.company,
+    row.companyUrl,
+    row.unp,
+    row.city,
+    row.publishedRaw,
+    row.publishedAt,
+    row.isVip ? 1 : 0,
+    row.firstSeenAt,
+    row.lastSeenAt,
+    row.removedAt,
+    row.contentHash,
+  ];
 }
 
 /**
@@ -165,8 +267,21 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
   return {
     async readInventory(): Promise<SyncInventory> {
       const vacancies = await all(
-        "SELECT external_id, last_seen_at FROM vacancies ORDER BY external_id",
+        "SELECT external_id, last_seen_at, content_hash, removed_at FROM vacancies ORDER BY external_id",
       );
+      const images = (await all("SELECT image_hash FROM contact_images ORDER BY image_hash")).map(
+        (row) => text(row.image_hash),
+      );
+      const ocr = (
+        await all(
+          "SELECT image_hash, engine, valid, attempts FROM ocr_cache ORDER BY image_hash, engine",
+        )
+      ).map((row) => ({
+        imageHash: text(row.image_hash),
+        engine: text(row.engine),
+        valid: Number(row.valid) === 1,
+        attempts: Number(row.attempts),
+      }));
       const latest = await first(
         `SELECT MAX(ts) AS ts FROM (
            SELECT MAX(updated_at) AS ts FROM vacancy_state
@@ -180,7 +295,11 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
         vacancies: vacancies.map((row) => ({
           externalId: text(row.external_id),
           lastSeenAt: text(row.last_seen_at),
+          contentHash: text(row.content_hash),
+          removedAt: nullableText(row.removed_at),
         })),
+        images,
+        ocr,
         ownerUpdatedAt: latest === undefined ? null : nullableText(latest.ts),
       };
     },
@@ -188,12 +307,11 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
     async buildOwnerPackage({
       device,
       onlyStubs,
+      vacancyIds = [],
+      ocrKeys = [],
+      full = false,
       now,
-    }: {
-      device: DeviceInfo;
-      onlyStubs: string[];
-      now: Date;
-    }): Promise<OwnerPackage> {
+    }: BuildOwnerPackageOptions): Promise<OwnerPackage> {
       const stateRows = await all(
         `SELECT v.external_id, s.status, s.note, s.updated_at
          FROM vacancy_state s JOIN vacancies v ON v.id = s.vacancy_id
@@ -248,38 +366,121 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
         deletedAt: text(row.deleted_at),
       }));
 
-      const referenced = new Set<string>();
-      for (const row of state) referenced.add(row.externalId);
-      for (const row of links) referenced.add(row.externalId);
-      const wanted = [...new Set(onlyStubs)].filter((externalId) => referenced.has(externalId));
-      const stubs: StubVacancy[] = [];
-      for (let index = 0; index < wanted.length; index += 500) {
-        const chunk = wanted.slice(index, index + 500);
+      const realWanted = full
+        ? (
+            await all(
+              "SELECT external_id FROM vacancies WHERE content_hash != ? ORDER BY external_id",
+              [STUB_HASH],
+            )
+          ).map((row) => text(row.external_id))
+        : [...new Set(vacancyIds)].sort();
+      const vacancies: VacancyRow[] = [];
+      for (let index = 0; index < realWanted.length; index += 500) {
+        const chunk = realWanted.slice(index, index + 500);
         const placeholders = chunk.map(() => "?").join(", ");
+        const rows = await all(
+          `SELECT ${VACANCY_COLUMNS} FROM vacancies
+           WHERE external_id IN (${placeholders}) AND content_hash != ?
+           ORDER BY external_id`,
+          [...chunk, STUB_HASH],
+        );
+        for (const row of rows) vacancies.push(toVacancy(row));
+      }
+
+      const toStub = (row: SqlRow): StubVacancy => ({
+        externalId: text(row.external_id),
+        url: text(row.url),
+        title: text(row.title),
+        company: nullableText(row.company),
+        unp: nullableText(row.unp),
+        salaryRaw: nullableText(row.salary_raw),
+        city: nullableText(row.city),
+        publishedRaw: text(row.published_raw),
+        publishedAt: text(row.published_at),
+        firstSeenAt: text(row.first_seen_at),
+        lastSeenAt: text(row.last_seen_at),
+      });
+
+      const stubs: StubVacancy[] = [];
+      if (full) {
         const rows = await all(
           `SELECT external_id, url, title, company, unp, salary_raw, city, published_raw,
                   published_at, first_seen_at, last_seen_at
-           FROM vacancies WHERE external_id IN (${placeholders}) ORDER BY external_id`,
-          chunk,
+           FROM vacancies WHERE content_hash = ? ORDER BY external_id`,
+          [STUB_HASH],
         );
-        for (const row of rows) {
-          stubs.push({
-            externalId: text(row.external_id),
-            url: text(row.url),
-            title: text(row.title),
-            company: nullableText(row.company),
-            unp: nullableText(row.unp),
-            salaryRaw: nullableText(row.salary_raw),
-            city: nullableText(row.city),
-            publishedRaw: text(row.published_raw),
-            publishedAt: text(row.published_at),
-            firstSeenAt: text(row.first_seen_at),
-            lastSeenAt: text(row.last_seen_at),
-          });
+        for (const row of rows) stubs.push(toStub(row));
+      } else {
+        const referenced = new Set<string>();
+        for (const row of state) referenced.add(row.externalId);
+        for (const row of links) referenced.add(row.externalId);
+        const sent = new Set(vacancies.map((row) => row.externalId));
+        const wanted = [...new Set(onlyStubs)].filter(
+          (externalId) => referenced.has(externalId) && !sent.has(externalId),
+        );
+        for (let index = 0; index < wanted.length; index += 500) {
+          const chunk = wanted.slice(index, index + 500);
+          const placeholders = chunk.map(() => "?").join(", ");
+          const rows = await all(
+            `SELECT external_id, url, title, company, unp, salary_raw, city, published_raw,
+                    published_at, first_seen_at, last_seen_at
+             FROM vacancies WHERE external_id IN (${placeholders}) ORDER BY external_id`,
+            chunk,
+          );
+          for (const row of rows) stubs.push(toStub(row));
         }
       }
 
-      return assemblePackage(device, { stubs, state, hidden, tags, links, tombstones }, now);
+      const contacts: ContactRow[] = [];
+      if (full) {
+        const rows = await all(
+          `SELECT v.external_id, c.kind, c.position, c.operator, c.image_hash, c.value,
+                  c.value_raw, c.valid
+           FROM vacancy_contacts c JOIN vacancies v ON v.id = c.vacancy_id
+           ORDER BY v.external_id, c.position, c.image_hash`,
+        );
+        for (const row of rows) contacts.push(toContact(row));
+      } else if (realWanted.length > 0) {
+        for (let index = 0; index < realWanted.length; index += 500) {
+          const chunk = realWanted.slice(index, index + 500);
+          const placeholders = chunk.map(() => "?").join(", ");
+          const rows = await all(
+            `SELECT v.external_id, c.kind, c.position, c.operator, c.image_hash, c.value,
+                    c.value_raw, c.valid
+             FROM vacancy_contacts c JOIN vacancies v ON v.id = c.vacancy_id
+             WHERE v.external_id IN (${placeholders})
+             ORDER BY v.external_id, c.position, c.image_hash`,
+            chunk,
+          );
+          for (const row of rows) contacts.push(toContact(row));
+        }
+      }
+
+      const ocrCache: OcrCacheRow[] = [];
+      if (full) {
+        const rows = await all(
+          `SELECT image_hash, engine, kind, text, valid, attempts, created_at
+           FROM ocr_cache ORDER BY image_hash, engine`,
+        );
+        for (const row of rows) ocrCache.push(toOcr(row));
+      } else if (ocrKeys.length > 0) {
+        const wanted = new Set(ocrKeys.map((key) => `${key.imageHash}\u0000${key.engine}`));
+        const rows = await all(
+          `SELECT image_hash, engine, kind, text, valid, attempts, created_at
+           FROM ocr_cache ORDER BY image_hash, engine`,
+        );
+        for (const row of rows) {
+          if (wanted.has(`${text(row.image_hash)}\u0000${text(row.engine)}`)) {
+            ocrCache.push(toOcr(row));
+          }
+        }
+      }
+
+      return assemblePackage(
+        device,
+        { stubs, vacancies, contacts, ocrCache, state, hidden, tags, links, tombstones },
+        now,
+      );
     },
 
     async applyOwnerPackage(
@@ -290,14 +491,7 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
       void now;
       await driver.begin();
       try {
-        const summary: ApplySummary = {
-          stubs: 0,
-          state: 0,
-          hidden: 0,
-          tags: 0,
-          links: 0,
-          dropped: 0,
-        };
+        const summary = emptySummary();
 
         if (options?.replace === true) {
           await driver.exec(`
@@ -307,7 +501,41 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
             DELETE FROM vacancy_tags;
             DELETE FROM tags;
             DELETE FROM sync_tombstones;
+            DELETE FROM vacancy_contacts;
+            DELETE FROM vacancies;
+            DELETE FROM contact_images;
+            DELETE FROM ocr_cache;
           `);
+        }
+
+        // The catalogue goes first, then the owner layer that points at it.
+        for (const remote of pkg.vacancies) {
+          const existing = await first(
+            `SELECT ${VACANCY_COLUMNS} FROM vacancies WHERE external_id = ?`,
+            [remote.externalId],
+          );
+          const localRow = existing === undefined ? null : toVacancy(existing);
+          const picked = pickVacancy(localRow, remote);
+          if (localRow === null) {
+            await driver.run(
+              `INSERT INTO vacancies (${VACANCY_COLUMNS})
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              vacancyParams(picked),
+            );
+            summary.vacancies += 1;
+          } else if (picked !== localRow) {
+            const params = vacancyParams(picked);
+            await driver.run(
+              `UPDATE vacancies SET
+                 url = ?, title = ?, description_html = ?, description_text = ?, salary_raw = ?,
+                 contact_name = ?, company = ?, company_url = ?, unp = ?, city = ?, published_raw = ?,
+                 published_at = ?, is_vip = ?, first_seen_at = ?, last_seen_at = ?, removed_at = ?,
+                 content_hash = ?
+               WHERE external_id = ?`,
+              [...params.slice(1), params[0]],
+            );
+            summary.vacancies += 1;
+          }
         }
 
         const vacancyCache = new Map<string, { id: number; isStub: boolean } | null>();
@@ -355,6 +583,114 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
 
         for (const stub of pkg.stubs) {
           if ((await findVacancy(stub.externalId)) === null) await insertStub(stub);
+        }
+
+        for (const remote of pkg.contacts) {
+          const vacancy = await findVacancy(remote.externalId);
+          if (vacancy === null) continue;
+          const row = await first(
+            `SELECT id, position, operator, value, value_raw, valid FROM vacancy_contacts
+             WHERE vacancy_id = ? AND kind = ? AND image_hash = ?`,
+            [vacancy.id, remote.kind, remote.imageHash],
+          );
+          const localRow: ContactRow | null =
+            row === undefined
+              ? null
+              : {
+                  externalId: remote.externalId,
+                  kind: remote.kind,
+                  position: Number(row.position),
+                  operator: nullableText(row.operator),
+                  imageHash: remote.imageHash,
+                  value: nullableText(row.value),
+                  valueRaw: nullableText(row.value_raw),
+                  valid: Number(row.valid) === 1,
+                };
+          const picked = pickContact(localRow, remote);
+          if (row === undefined) {
+            await driver.run(
+              `INSERT INTO vacancy_contacts
+                 (vacancy_id, kind, position, operator, image_hash, value, value_raw, valid)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                vacancy.id,
+                remote.kind,
+                picked.position,
+                picked.operator,
+                remote.imageHash,
+                picked.value,
+                picked.valueRaw,
+                picked.valid ? 1 : 0,
+              ],
+            );
+            summary.contacts += 1;
+          } else if (picked !== localRow) {
+            await driver.run(
+              `UPDATE vacancy_contacts SET position = ?, operator = ?, value = ?, value_raw = ?, valid = ?
+               WHERE id = ?`,
+              [
+                picked.position,
+                picked.operator,
+                picked.value,
+                picked.valueRaw,
+                picked.valid ? 1 : 0,
+                Number(row.id),
+              ],
+            );
+            summary.contacts += 1;
+          }
+        }
+
+        for (const remote of pkg.ocrCache) {
+          const row = await first(
+            `SELECT kind, text, valid, attempts, created_at FROM ocr_cache
+             WHERE image_hash = ? AND engine = ?`,
+            [remote.imageHash, remote.engine],
+          );
+          const localRow: OcrCacheRow | null =
+            row === undefined
+              ? null
+              : {
+                  imageHash: remote.imageHash,
+                  engine: remote.engine,
+                  kind: text(row.kind) as ContactKind,
+                  text: text(row.text),
+                  valid: Number(row.valid) === 1,
+                  attempts: Number(row.attempts),
+                  createdAt: text(row.created_at),
+                };
+          const picked = pickOcrCache(localRow, remote);
+          if (row === undefined) {
+            await driver.run(
+              `INSERT INTO ocr_cache (image_hash, engine, kind, text, valid, attempts, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              [
+                remote.imageHash,
+                remote.engine,
+                picked.kind,
+                picked.text,
+                picked.valid ? 1 : 0,
+                picked.attempts,
+                picked.createdAt,
+              ],
+            );
+            summary.ocr += 1;
+          } else if (picked !== localRow) {
+            await driver.run(
+              `UPDATE ocr_cache SET kind = ?, text = ?, valid = ?, attempts = ?, created_at = ?
+               WHERE image_hash = ? AND engine = ?`,
+              [
+                picked.kind,
+                picked.text,
+                picked.valid ? 1 : 0,
+                picked.attempts,
+                picked.createdAt,
+                remote.imageHash,
+                remote.engine,
+              ],
+            );
+            summary.ocr += 1;
+          }
         }
 
         const isAlias = (entity: TombstoneRow["entity"]): boolean =>
@@ -522,6 +858,51 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
 
         await driver.commit();
         return summary;
+      } catch (error) {
+        try {
+          await driver.rollback();
+        } catch {
+          // A failed rollback must not hide the original error.
+        }
+        throw error;
+      }
+    },
+
+    async getImages(hashes: string[]): Promise<ContactImageRow[]> {
+      const unique = [...new Set(hashes)].sort();
+      const found: ContactImageRow[] = [];
+      for (let index = 0; index < unique.length; index += 500) {
+        const chunk = unique.slice(index, index + 500);
+        const placeholders = chunk.map(() => "?").join(", ");
+        const rows = await all(
+          `SELECT image_hash, bytes FROM contact_images
+           WHERE image_hash IN (${placeholders}) ORDER BY image_hash`,
+          chunk,
+        );
+        for (const row of rows) {
+          found.push({
+            hash: text(row.image_hash),
+            bytesBase64: bytesToBase64(bytesOf(row.bytes)),
+          });
+        }
+      }
+      return found.sort((a, b) => a.hash.localeCompare(b.hash));
+    },
+
+    async applyImages(images: ContactImageRow[], now: Date): Promise<number> {
+      await driver.begin();
+      try {
+        const createdAt = now.toISOString();
+        let inserted = 0;
+        for (const image of images) {
+          const info = await driver.run(
+            "INSERT OR IGNORE INTO contact_images (image_hash, bytes, created_at) VALUES (?, ?, ?)",
+            [image.hash, base64ToBytes(image.bytesBase64), createdAt],
+          );
+          inserted += info.changes;
+        }
+        await driver.commit();
+        return inserted;
       } catch (error) {
         try {
           await driver.rollback();
