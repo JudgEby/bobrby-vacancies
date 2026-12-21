@@ -12,7 +12,7 @@ import {
   missingIds,
   resolveDeviceInfo,
 } from "../../core/use-cases/device-sync";
-import { SCHEMA_VERSION } from "../../lib/migrations";
+import { CAPACITOR_SCHEMA_VERSION } from "./migrations";
 
 export const SYNC_PREFIX = "/device-sync/v1";
 export const REPLACE_POLL_MS = 2000;
@@ -196,7 +196,7 @@ export async function pairWithComputer(
   code: string,
 ): Promise<PairedDevice> {
   const now = deps.now ?? ((): Date => new Date());
-  const schemaVersion = deps.schemaVersion ?? SCHEMA_VERSION;
+  const schemaVersion = deps.schemaVersion ?? CAPACITOR_SCHEMA_VERSION;
   const base = normalizeAddress(address);
   const device = await localDevice(deps);
   const answer = await call(deps.http, base, "POST", "/pair", {
@@ -245,7 +245,7 @@ export async function syncWithComputer(
 ): Promise<SyncOutcome> {
   const now = deps.now ?? ((): Date => new Date());
   const sleep = deps.sleep ?? defaultSleep;
-  const schemaVersion = deps.schemaVersion ?? SCHEMA_VERSION;
+  const schemaVersion = deps.schemaVersion ?? CAPACITOR_SCHEMA_VERSION;
   const mode = options.mode ?? "merge";
   if (peer.tokenHash === null) throw new DeviceSyncRequestError(0, "Телефон не подключён к компьютеру");
   const base = normalizeAddress(options.address);

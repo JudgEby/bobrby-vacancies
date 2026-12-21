@@ -118,14 +118,22 @@ function ResumeRefresh({
 export function App({
   client,
   subscribeResume,
+  deviceSyncRole,
+  guestSyncBridge,
 }: {
   client?: AppDataClient;
   subscribeResume?: (handler: () => void) => () => void;
+  deviceSyncRole?: "host" | "guest";
+  guestSyncBridge?: import("@/adapters/capacitor/device-sync-client").DeviceSyncGuestBridge | null;
 }) {
   return (
     <HashRouter>
       <ScrollToTop />
-      <ViteRuntimeProvider client={client}>
+      <ViteRuntimeProvider
+        client={client}
+        deviceSyncRole={deviceSyncRole}
+        guestSyncBridge={guestSyncBridge}
+      >
         <ResumeRefresh subscribeResume={subscribeResume} />
         <Frame>
           <Routes>

@@ -26,5 +26,10 @@ export function publishUpdater(
 export async function bootNative(): Promise<NativeRuntime> {
   const booted = await bootCapacitorClient();
   publishUpdater(booted.updater, window);
-  return { client: booted.client, subscribeResume: booted.subscribeResume };
+  return {
+    client: booted.client,
+    subscribeResume: booted.subscribeResume,
+    deviceSyncRole: "guest",
+    guestSyncBridge: booted.deviceSync,
+  };
 }

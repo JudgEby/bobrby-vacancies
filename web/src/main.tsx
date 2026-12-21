@@ -36,7 +36,12 @@ async function start(): Promise<void> {
     );
     createRoot(root as HTMLElement).render(
       <StrictMode>
-        <App client={runtime.client} subscribeResume={runtime.subscribeResume} />
+        <App
+          client={runtime.client}
+          subscribeResume={runtime.subscribeResume}
+          deviceSyncRole={runtime.deviceSyncRole}
+          guestSyncBridge={runtime.guestSyncBridge}
+        />
       </StrictMode>,
     );
   } catch (error) {

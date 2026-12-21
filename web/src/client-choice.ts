@@ -1,11 +1,14 @@
 import { createDesktopAppDataClient } from "@/app/_data/desktop-client";
 import type { AppDataClient } from "@/app/_data/app-data";
+import type { DeviceSyncGuestBridge } from "@/adapters/capacitor/device-sync-client";
 import type { BobrbyAppBridge } from "@/lib/desktop-bridge";
 
 /** What the app needs from its platform at boot: the data client and resume notifications. */
 export interface NativeRuntime {
   client: AppDataClient;
   subscribeResume(handler: () => void): () => void;
+  deviceSyncRole?: "host" | "guest";
+  guestSyncBridge?: DeviceSyncGuestBridge | null;
 }
 
 /**
@@ -19,6 +22,7 @@ export function desktopRuntime(bridge: BobrbyAppBridge): NativeRuntime {
   return {
     client: createDesktopAppDataClient(bridge),
     subscribeResume: () => () => {},
+    deviceSyncRole: "host",
   };
 }
 

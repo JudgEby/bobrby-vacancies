@@ -10,7 +10,15 @@ import type { StoragePort } from "../../core/ports/storage";
 import { reconcileInterruptedRun } from "../../core/use-cases/reconcile";
 import type { RunSyncDeps } from "../../core/use-cases/sync";
 import { createCapacitorAppDataClient } from "./client";
+import { createNativeDiscovery } from "./discovery";
 import { openCapacitorDatabase } from "./database";
+import {
+  createDeviceSyncGuestBridge,
+  type DeviceSyncGuestBridge,
+  type DeviceSyncHttp,
+  type DiscoveredComputer,
+} from "./device-sync-client";
+import { createCapacitorDeviceSyncHttp } from "./device-sync-http";
 import { createWebCryptoHash } from "./hash";
 import { createCapacitorHttp } from "./http";
 import { watchAppState as watchNativeAppState } from "./lifecycle";
@@ -30,6 +38,8 @@ export interface BootedCapacitorClient {
   close(): Promise<void>;
   /** The in-app update bridge when the boot could create one. */
   updater?: CapacitorUpdater;
+  /** The phone's device-sync bridge over this booted database. */
+  deviceSync: DeviceSyncGuestBridge;
 }
 
 export interface UpdaterBootContext {
@@ -50,6 +60,9 @@ export interface BootDeps {
   watchAppState?: (
     listener: (active: boolean) => void,
   ) => Promise<{ remove(): Promise<void> }>;
+  /** Tests inject the device-sync HTTP transport and discovery instead of the native plugins. */
+  deviceSyncHttp?: DeviceSyncHttp;
+  discover?: () => Promise<DiscoveredComputer[]>;
   /** Builds the in-app updater once the repositories and crawl controller exist. */
   createUpdater?: (
     context: UpdaterBootContext,
@@ -95,6 +108,12 @@ export async function bootFromDriver(
     sleep: deps.sleep,
   });
   const client = createCapacitorAppDataClient({ repos, controller, now: deps.now });
+  const deviceSync = createDeviceSyncGuestBridge({
+    repositories: repos,
+    http: deps.deviceSyncHttp ?? createCapacitorDeviceSyncHttp(),
+    discover: deps.discover ?? createNativeDiscovery(),
+    now: deps.now,
+  });
 
   const syncRunning = async (): Promise<boolean> => {
     if (controller.isRunning()) return true;
@@ -159,6 +178,7 @@ export async function bootFromDriver(
       await driver.close();
     },
     ...(updater === undefined ? {} : { updater }),
+    deviceSync,
   };
 }
 

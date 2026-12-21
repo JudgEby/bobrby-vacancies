@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { migrateCapacitorDatabase } from "../adapters/capacitor/migrations";
 import {
+  createDeviceSyncGuestBridge,
   DeviceSyncRequestError,
   normalizeAddress,
   pairWithComputer,
@@ -348,6 +349,51 @@ describe("syncWithComputer", () => {
       }),
     ).rejects.toMatchObject({ status: 408 });
     expect(sleeps).toHaveLength(30);
+  });
+
+  it("guest bridge pairs, remembers the address, syncs and forgets", async () => {
+    const { repos } = await openPhone();
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/pair")) {
+        return { status: 200, data: { token: "secret-token", device: PC, serverTime: NOW.toISOString() } };
+      }
+      if (options.url.endsWith("/inventory")) {
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+      }
+      return {
+        status: 200,
+        data: {
+          status: "ok",
+          package: pkg({
+            stubs: [stub("15_1001")],
+            state: [{ externalId: "15_1001", status: "favorite", note: null, updatedAt: "2026-12-21T10:00:00.000Z" }],
+          }),
+          summary: { stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 },
+          serverTime: NOW.toISOString(),
+        },
+      };
+    });
+    const bridge = createDeviceSyncGuestBridge({
+      repositories: repos,
+      http,
+      discover: async () => [{ address: "192.168.1.5", port: 51825, name: "PC", protocol: 1 }],
+      now: () => NOW,
+      makeId: () => "phone-uuid",
+    });
+    expect((await bridge.state()).paired).toBeNull();
+    const discovered = await bridge.discover();
+    expect(discovered.discovered).toEqual([
+      { address: "192.168.1.5", port: 51825, name: "PC", protocol: 1 },
+    ]);
+    const paired = await bridge.pair("192.168.1.5:51825", "482913");
+    expect(paired.paired).toEqual({ id: "pc-1", name: "PC", lastSyncAt: null, firstSync: true });
+
+    const synced = await bridge.sync("merge");
+    expect(synced.paired).toMatchObject({ id: "pc-1", lastSyncAt: NOW.toISOString(), firstSync: false });
+    expect(synced.result).toEqual({ stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 });
+
+    const forgotten = await bridge.forget();
+    expect(forgotten.paired).toBeNull();
   });
 
   it("warns about a clock skew above five minutes", async () => {

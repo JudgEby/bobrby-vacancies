@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 
 import type { AppDataClient } from "@/app/_data/app-data";
 import { httpAppDataClient } from "@/app/_data/http-client";
+import type { DeviceSyncGuestBridge } from "@/adapters/capacitor/device-sync-client";
 
 /**
  * What a screen needs from its shell: the data client, a way to reload the
@@ -24,6 +25,8 @@ export interface AppRuntime {
   clientNavigation: boolean;
   /** Which side of the device sync this runtime is: the desktop host or the phone guest. */
   deviceSyncRole?: "host" | "guest";
+  /** The phone's sync bridge; the desktop resolves its own through the preload window. */
+  guestSyncBridge?: DeviceSyncGuestBridge | null;
 }
 
 export const defaultRuntime: AppRuntime = {

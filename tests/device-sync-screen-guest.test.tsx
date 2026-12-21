@@ -1,0 +1,129 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { DeviceSyncScreen } from "../app/_components/device-sync-screen";
+import type {
+  DeviceSyncGuestBridge,
+  DeviceSyncGuestState,
+} from "../adapters/capacitor/device-sync-client";
+
+const NOW = new Date("2026-12-21T12:00:00.000Z");
+
+function guestState(overrides: Partial<DeviceSyncGuestState> = {}): DeviceSyncGuestState {
+  return {
+    paired: null,
+    discovered: [],
+    searching: false,
+    syncing: false,
+    waitingForConfirm: false,
+    result: null,
+    warning: null,
+    message: null,
+    ...overrides,
+  };
+}
+
+function fakeGuestBridge(): DeviceSyncGuestBridge {
+  const state = guestState();
+  return {
+    state: async () => state,
+    discover: async () => state,
+    pair: async () => state,
+    sync: async () => state,
+    forget: async () => state,
+  };
+}
+
+function render(
+  state: DeviceSyncGuestState | null,
+  options: { choiceOpen?: boolean; bridge?: DeviceSyncGuestBridge | null } = {},
+): string {
+  return renderToStaticMarkup(
+    <DeviceSyncScreen
+      role="guest"
+      guestBridge={options.bridge === undefined ? fakeGuestBridge() : options.bridge}
+      initialGuestState={state}
+      initialChoiceOpen={options.choiceOpen ?? false}
+      now={NOW}
+    />,
+  );
+}
+
+describe("DeviceSyncScreen (Android guest)", () => {
+  it("unpaired shows the discovered computers, the manual address and the code fields", () => {
+    const html = render(
+      guestState({
+        discovered: [{ address: "192.168.1.5", port: 51823, name: "Мой ПК", protocol: 1 }],
+      }),
+    );
+    expect(html).toContain("Синхронизация с компьютером");
+    expect(html).toContain("Найти компьютер");
+    expect(html).toContain("Мой ПК — 192.168.1.5:51823");
+    expect(html).toContain("Адрес компьютера");
+    expect(html).toContain("192.168.1.5:51823");
+    expect(html).toContain("Код с компьютера");
+    expect(html).toContain("Подключить");
+  });
+
+  it("paired shows the computer, the last sync time and the sync and replace buttons", () => {
+    const html = render(
+      guestState({
+        paired: {
+          id: "pc-1",
+          name: "Мой ПК",
+          lastSyncAt: "2026-12-20T10:00:00.000Z",
+          firstSync: false,
+        },
+      }),
+    );
+    expect(html).toContain("Мой ПК");
+    expect(html).toContain("Последняя синхронизация");
+    expect(html).toContain("Синхронизировать");
+    expect(html).toContain("Заменить данные…");
+    expect(html).toContain("Забыть компьютер");
+    expect(html).not.toContain("Что сделать с данными?");
+  });
+
+  it("the first sync dialog offers merge and both replacement directions", () => {
+    const html = render(
+      guestState({
+        paired: { id: "pc-1", name: "Мой ПК", lastSyncAt: null, firstSync: true },
+      }),
+      { choiceOpen: true },
+    );
+    expect(html).toContain("Что сделать с данными?");
+    expect(html).toContain("Объединить данные");
+    expect(html).toContain("Заменить данные на телефоне данными с компьютера");
+    expect(html).toContain("Заменить данные на компьютере данными с телефона");
+    expect(html).toContain("Отмена");
+  });
+
+  it("shows the waiting note while the desktop is asked to confirm a replace", () => {
+    const html = render(
+      guestState({
+        paired: { id: "pc-1", name: "Мой ПК", lastSyncAt: "2026-12-20T10:00:00.000Z", firstSync: false },
+        waitingForConfirm: true,
+        syncing: true,
+      }),
+    );
+    expect(html).toContain("Подтвердите замену на компьютере…");
+  });
+
+  it("shows the summary and the clock warning after a sync", () => {
+    const html = render(
+      guestState({
+        paired: { id: "pc-1", name: "Мой ПК", lastSyncAt: "2026-12-21T12:00:00.000Z", firstSync: false },
+        result: { stubs: 87, state: 12, hidden: 1, tags: 3, links: 4, dropped: 0 },
+        warning: "Часы на телефоне спешат на 10 мин по сравнению с компьютером — порядок правок может нарушиться.",
+      }),
+    );
+    expect(html).toContain("Готово:");
+    expect(html).toContain("Метки: 12, теги: 3, скрытые работодатели: 1, вакансии: 87");
+    expect(html).toContain("Часы на телефоне спешат на 10 мин");
+  });
+
+  it("says sync is available in the apps when there is no guest bridge", () => {
+    const html = render(null, { bridge: null });
+    expect(html).toContain("Синхронизация доступна в приложении для Android");
+  });
+});

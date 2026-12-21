@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 
 import { desktopDeviceSyncBridge, type DeviceSyncUiBridge } from "@/app/_ui/device-sync";
+import type {
+  DeviceSyncGuestBridge,
+  DeviceSyncGuestState,
+  SyncMode,
+} from "@/adapters/capacitor/device-sync-client";
 import type { ApplySummary } from "@/core/domain/device-sync";
 import type { DeviceSyncState } from "@/lib/device-sync-types";
 import { formatPublished } from "@/lib/format";
@@ -13,7 +18,11 @@ export interface DeviceSyncScreenProps {
   /** "host" on the desktop PC the phone connects to; "guest" on the phone. */
   role?: "host" | "guest";
   bridge?: DeviceSyncUiBridge | null;
+  guestBridge?: DeviceSyncGuestBridge | null;
   initialState?: DeviceSyncState | null;
+  initialGuestState?: DeviceSyncGuestState | null;
+  /** Tests render the first-sync choice dialog open without clicking. */
+  initialChoiceOpen?: boolean;
   now?: Date;
 }
 
@@ -30,7 +39,43 @@ function errorText(error: unknown): string {
  * «Принимать телефон»; waiting shows the six-digit code, the manual address and
  * the paired phones; a pending replace asks «Подтвердить» / «Отклонить».
  */
-export function DeviceSyncScreen({ bridge, initialState, now }: DeviceSyncScreenProps) {
+export function DeviceSyncScreen({
+  role = "host",
+  bridge,
+  guestBridge,
+  initialState,
+  initialGuestState,
+  initialChoiceOpen = false,
+  now,
+}: DeviceSyncScreenProps) {
+  if (role === "guest") {
+    return (
+      <GuestSyncScreen
+        bridge={guestBridge ?? null}
+        initialState={initialGuestState ?? null}
+        initialChoiceOpen={initialChoiceOpen}
+        now={now}
+      />
+    );
+  }
+  return (
+    <HostSyncScreen
+      bridge={bridge}
+      initialState={initialState}
+      now={now}
+    />
+  );
+}
+
+function HostSyncScreen({
+  bridge,
+  initialState,
+  now,
+}: {
+  bridge?: DeviceSyncUiBridge | null;
+  initialState?: DeviceSyncState | null;
+  now?: Date;
+}) {
   const [resolvedBridge] = useState<DeviceSyncUiBridge | null>(() =>
     bridge === undefined ? desktopDeviceSyncBridge() : bridge,
   );
@@ -214,6 +259,277 @@ export function DeviceSyncScreen({ bridge, initialState, now }: DeviceSyncScreen
       )}
 
       {devices}
+    </main>
+  );
+}
+
+const CHOICE_LABELS: { mode: SyncMode; label: string; note: string }[] = [
+  {
+    mode: "merge",
+    label: "Объединить данные",
+    note: "Метки, заметки и тэги с обоих устройств сложатся вместе; более поздняя правка побеждает.",
+  },
+  {
+    mode: "server-source",
+    label: "Заменить данные на телефоне данными с компьютера",
+    note: "Всё, что вы отметили на телефоне, будет удалено; на компьютере ничего не изменится.",
+  },
+  {
+    mode: "client-source",
+    label: "Заменить данные на компьютере данными с телефона",
+    note: "Компьютер попросит подтверждение; после него его метки, заметки и тэги станут как на телефоне.",
+  },
+];
+
+function GuestSyncScreen({
+  bridge,
+  initialState,
+  initialChoiceOpen,
+  now,
+}: {
+  bridge: DeviceSyncGuestBridge | null;
+  initialState: DeviceSyncGuestState | null;
+  initialChoiceOpen: boolean;
+  now?: Date;
+}) {
+  const [state, setState] = useState<DeviceSyncGuestState | null>(initialState);
+  const [address, setAddress] = useState("");
+  const [code, setCode] = useState("");
+  const [choiceOpen, setChoiceOpen] = useState(initialChoiceOpen);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const clock = now ?? new Date();
+
+  useEffect(() => {
+    if (bridge === null) return;
+    let cancelled = false;
+    const load = (): void => {
+      bridge
+        .state()
+        .then((next) => {
+          if (!cancelled) setState(next);
+        })
+        .catch((thrown: unknown) => {
+          if (!cancelled) setError(errorText(thrown));
+        });
+    };
+    load();
+    const timer = setInterval(load, POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [bridge]);
+
+  const run = (work: (active: DeviceSyncGuestBridge) => Promise<DeviceSyncGuestState>): void => {
+    if (bridge === null || busy) return;
+    setBusy(true);
+    setError(null);
+    work(bridge)
+      .then((next) => setState(next))
+      .catch((thrown: unknown) => {
+        setError(errorText(thrown));
+        return bridge.state().then((next) => setState(next));
+      })
+      .finally(() => setBusy(false));
+  };
+
+  if (bridge === null) {
+    return (
+      <main className="shell device-sync">
+        <h1>Синхронизация с компьютером</h1>
+        <p className="device-sync-lead">
+          Синхронизация доступна в приложении для Android и в программе для компьютера.
+        </p>
+      </main>
+    );
+  }
+
+  if (state === null) {
+    return (
+      <main className="shell device-sync">
+        <h1>Синхронизация с компьютером</h1>
+        <p className="device-sync-lead">Загрузка…</p>
+      </main>
+    );
+  }
+
+  const paired = state.paired;
+
+  if (paired === null) {
+    return (
+      <main className="shell device-sync">
+        <h1>Синхронизация с компьютером</h1>
+        <p className="device-sync-lead">
+          На компьютере откройте «Синхронизация» и нажмите «Принимать телефон». Оба устройства
+          должны быть в одной сети Wi-Fi.
+        </p>
+
+        {error !== null && (
+          <p className="device-sync-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        <section className="device-sync-guest-list">
+          <button
+            type="button"
+            className="device-sync-start"
+            disabled={busy || state.searching}
+            onClick={() => run((active) => active.discover())}
+          >
+            {state.searching ? "Ищу компьютеры…" : "Найти компьютер"}
+          </button>
+          {state.discovered.length > 0 && (
+            <ul>
+              {state.discovered.map((computer) => {
+                const target = `${computer.address}:${computer.port}`;
+                return (
+                  <li key={target}>
+                    <button type="button" onClick={() => setAddress(target)}>
+                      {computer.name} — {target}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <form
+          className="device-sync-guest-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            run((active) => active.pair(address, code));
+          }}
+        >
+          <label>
+            Адрес компьютера
+            <input
+              type="text"
+              value={address}
+              placeholder="192.168.1.5:51823"
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          </label>
+          <label>
+            Код с компьютера
+            <input
+              type="text"
+              className="device-sync-code-input"
+              inputMode="numeric"
+              value={code}
+              placeholder="000000"
+              onChange={(event) => setCode(event.target.value)}
+            />
+          </label>
+          <button type="submit" disabled={busy || address.trim() === "" || code.trim() === ""}>
+            Подключить
+          </button>
+        </form>
+        {state.message !== null && <p className="device-sync-message">{state.message}</p>}
+      </main>
+    );
+  }
+
+  return (
+    <main className="shell device-sync">
+      <h1>Синхронизация с компьютером</h1>
+      <p className="device-sync-lead">
+        Компьютер: <strong>{paired.name}</strong>
+        <br />
+        {paired.lastSyncAt === null
+          ? "Ещё не синхронизировались"
+          : `Последняя синхронизация: ${formatPublished(paired.lastSyncAt, clock)}`}
+      </p>
+
+      {error !== null && (
+        <p className="device-sync-error" role="alert">
+          {error}
+        </p>
+      )}
+      {state.message !== null && <p className="device-sync-error">{state.message}</p>}
+      {state.warning !== null && <p className="device-sync-message">{state.warning}</p>}
+
+      {state.waitingForConfirm && (
+        <p className="device-sync-message" role="status">
+          Подтвердите замену на компьютере…
+        </p>
+      )}
+      {state.syncing && !state.waitingForConfirm && (
+        <p className="device-sync-message" role="status">
+          Синхронизирую…
+        </p>
+      )}
+      {state.result !== null && (
+        <p className="device-sync-result">
+          Готово: {summaryLine(state.result)}.
+        </p>
+      )}
+
+      {choiceOpen ? (
+        <section className="device-sync-idle" aria-label="Что сделать с данными">
+          <h2>Что сделать с данными?</h2>
+          {CHOICE_LABELS.map((option) => (
+            <div key={option.mode} className="device-sync-choice">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setChoiceOpen(false);
+                  run((active) => active.sync(option.mode));
+                }}
+              >
+                {option.label}
+              </button>
+              <p className="device-sync-hint">{option.note}</p>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="device-sync-stop"
+            disabled={busy}
+            onClick={() => setChoiceOpen(false)}
+          >
+            Отмена
+          </button>
+        </section>
+      ) : (
+        <section className="device-sync-idle">
+          <button
+            type="button"
+            className="device-sync-start"
+            disabled={busy || state.syncing}
+            onClick={() =>
+              paired.firstSync
+                ? setChoiceOpen(true)
+                : run((active) => active.sync("merge"))
+            }
+          >
+            Синхронизировать
+          </button>
+          <p>
+            <button
+              type="button"
+              className="device-sync-stop"
+              disabled={busy || state.syncing}
+              onClick={() => setChoiceOpen(true)}
+            >
+              Заменить данные…
+            </button>
+          </p>
+          <p>
+            <button
+              type="button"
+              className="device-sync-stop"
+              disabled={busy || state.syncing}
+              onClick={() => run((active) => active.forget())}
+            >
+              Забыть компьютер
+            </button>
+          </p>
+        </section>
+      )}
     </main>
   );
 }

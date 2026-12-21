@@ -4,7 +4,7 @@ import { DeviceSyncScreen } from "@/app/_components/device-sync-screen";
 import { useRuntime } from "@/app/_ui/runtime";
 
 export function SyncRoute() {
-  const { deviceSyncRole } = useRuntime();
+  const { deviceSyncRole, guestSyncBridge } = useRuntime();
   useEffect(() => {
     const previous = document.title;
     document.title = "Синхронизация — Вакансии Бобруйска";
@@ -12,5 +12,10 @@ export function SyncRoute() {
       document.title = previous;
     };
   }, []);
-  return <DeviceSyncScreen role={deviceSyncRole ?? "host"} />;
+  return (
+    <DeviceSyncScreen
+      role={deviceSyncRole ?? "host"}
+      guestBridge={guestSyncBridge}
+    />
+  );
 }
