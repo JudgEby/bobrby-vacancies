@@ -1,4 +1,4 @@
-import type { ApplySummary, DevicePlatform } from "../core/domain/device-sync";
+import type { ApplySummary, DevicePlatform, SyncProgress } from "../core/domain/device-sync";
 
 /**
  * The device-sync state the desktop window sees over IPC: the receiver is
@@ -26,6 +26,8 @@ export interface DeviceSyncState {
   result: ApplySummary | null;
   lastSyncAt: string | null;
   pendingReplace: { deviceId: string; deviceName: string } | null;
+  /** Progress of the sync running now, or null between syncs. */
+  progress: SyncProgress | null;
 }
 
 export type SyncMode = "merge" | "server-source" | "client-source";
@@ -51,6 +53,7 @@ export interface DeviceSyncGuestState {
   searching: boolean;
   syncing: boolean;
   waitingForConfirm: boolean;
+  progress: SyncProgress | null;
   result: ApplySummary | null;
   warning: string | null;
   message: string | null;

@@ -34,6 +34,7 @@ function idleState(overrides: Partial<DeviceSyncState> = {}): DeviceSyncState {
     result: null,
     lastSyncAt: null,
     pendingReplace: null,
+    progress: null,
     ...overrides,
   };
 }
@@ -255,12 +256,15 @@ describe("device-sync controller with a real receiver", () => {
         protocol: DEVICE_SYNC_PROTOCOL,
         schemaVersion: 2,
         mode: "client-source",
-        inventory: { vacancies: [], ownerUpdatedAt: null },
+        inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
         package: {
           protocol: DEVICE_SYNC_PROTOCOL,
           device: PHONE,
           generatedAt: NOW.toISOString(),
           stubs: [],
+          vacancies: [],
+          contacts: [],
+          ocrCache: [],
           state: [],
           hidden: [],
           tags: [],
@@ -275,6 +279,7 @@ describe("device-sync controller with a real receiver", () => {
       deviceId: "phone-1",
       deviceName: "realme",
     });
+    expect((await controller.state()).progress).toBeNull();
 
     const answered = await controller.answerReplace(false);
     expect(answered.pendingReplace).toBeNull();

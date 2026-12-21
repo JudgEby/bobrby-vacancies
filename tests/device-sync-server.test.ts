@@ -6,8 +6,11 @@ import { createDesktopDeviceSyncRepository } from "../adapters/desktop/device-sy
 import { createDesktopRepositories } from "../adapters/desktop/repositories";
 import {
   DEVICE_SYNC_PROTOCOL,
+  type ContactRow,
   type DeviceInfo,
+  type OcrCacheRow,
   type OwnerPackage,
+  type VacancyRow,
 } from "../core/domain/device-sync";
 import { SCHEMA_VERSION } from "../lib/migrations";
 import {
@@ -113,6 +116,9 @@ function phonePackage(parts: Partial<OwnerPackage> = {}): OwnerPackage {
     device: PHONE,
     generatedAt: "2026-12-21T12:00:00.000Z",
     stubs: [],
+    vacancies: [],
+    contacts: [],
+    ocrCache: [],
     state: [],
     hidden: [],
     tags: [],
@@ -141,6 +147,75 @@ const stateRow = (externalId: string, status: "favorite" | "responded" | "none",
   status,
   note: null,
   updatedAt,
+});
+
+const NOW = new Date("2026-12-21T12:00:00.000Z");
+
+function vacancyRow(externalId: string, overrides: Partial<VacancyRow> = {}): VacancyRow {
+  return {
+    externalId,
+    url: `https://bobr.by/job/vacancy/${externalId}.html`,
+    title: "Продавец",
+    descriptionHtml: "<p>Описание</p>",
+    descriptionText: "Описание",
+    salaryRaw: "1000 BYN",
+    contactName: "Анна",
+    company: "ООО Тест",
+    companyUrl: null,
+    unp: "100000000",
+    city: "Бобруйск",
+    publishedRaw: "9 декабря 15:26",
+    publishedAt: "2026-12-09T12:26:00.000Z",
+    isVip: false,
+    firstSeenAt: "2026-12-10T10:00:00.000Z",
+    lastSeenAt: "2026-12-10T10:00:00.000Z",
+    removedAt: null,
+    contentHash: `hash-${externalId}`,
+    ...overrides,
+  };
+}
+
+function contactRow(externalId: string, imageHash: string): ContactRow {
+  return {
+    externalId,
+    kind: "phone",
+    position: 0,
+    operator: "velcom",
+    imageHash,
+    value: "80291234567",
+    valueRaw: "8 029 123-45-67",
+    valid: true,
+  };
+}
+
+function ocrRow(imageHash: string): OcrCacheRow {
+  return {
+    imageHash,
+    engine: "engine-a",
+    kind: "phone",
+    text: "8 029 123-45-67",
+    valid: true,
+    attempts: 1,
+    createdAt: NOW.toISOString(),
+  };
+}
+
+function imageRow(hash: string, bytes: string) {
+  return { hash, bytesBase64: Buffer.from(bytes).toString("base64") };
+}
+
+const knownInventory = (externalId: string, imageHash: string) => ({
+  vacancies: [
+    {
+      externalId,
+      lastSeenAt: "2026-12-10T10:00:00.000Z",
+      contentHash: `hash-${externalId}`,
+      removedAt: null,
+    },
+  ],
+  images: [imageHash],
+  ocr: [{ imageHash, engine: "engine-a", valid: true, attempts: 1 }],
+  ownerUpdatedAt: null,
 });
 
 describe("device sync receiver", () => {
@@ -213,7 +288,7 @@ describe("device sync receiver", () => {
     ).toBe(403);
     const token = await pair(server);
     expect(
-      (await request(server, "POST", "/inventory", { token, body: { ...meta, inventory: { vacancies: [], ownerUpdatedAt: null } } })).status,
+      (await request(server, "POST", "/inventory", { token, body: { ...meta, inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null } } })).status,
     ).toBe(200);
   });
 
@@ -231,7 +306,7 @@ describe("device sync receiver", () => {
     const server = await startServer(repos, { now: () => now });
     const token = await pair(server);
 
-    const inventory = { vacancies: [], ownerUpdatedAt: null };
+    const inventory = { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null };
     const first = await request(server, "POST", "/inventory", {
       token,
       body: { ...meta, inventory },
@@ -250,7 +325,18 @@ describe("device sync receiver", () => {
     };
     const reply = await request(server, "POST", "/exchange", { token, body: exchangeBody });
     expect(reply.status).toBe(200);
-    expect(reply.body.summary).toEqual({ stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 });
+    expect(reply.body.summary).toEqual({
+      stubs: 1,
+      vacancies: 0,
+      contacts: 0,
+      images: 0,
+      ocr: 0,
+      state: 1,
+      hidden: 0,
+      tags: 0,
+      links: 0,
+      dropped: 0,
+    });
     const answer = reply.body.package as OwnerPackage;
     expect(answer.state.map((row) => row.externalId).sort()).toEqual(["15_1001", "15_2002"]);
     expect(answer.stubs.map((row) => row.externalId).sort()).toEqual(["15_1001", "15_2002"]);
@@ -259,7 +345,18 @@ describe("device sync receiver", () => {
     expect(own.state.map((row) => row.externalId).sort()).toEqual(["15_1001", "15_2002"]);
 
     const second = await request(server, "POST", "/exchange", { token, body: exchangeBody });
-    expect(second.body.summary).toEqual({ stubs: 0, state: 0, hidden: 0, tags: 0, links: 0, dropped: 0 });
+    expect(second.body.summary).toEqual({
+      stubs: 0,
+      vacancies: 0,
+      contacts: 0,
+      images: 0,
+      ocr: 0,
+      state: 0,
+      hidden: 0,
+      tags: 0,
+      links: 0,
+      dropped: 0,
+    });
 
     const devices = await repos.deviceSync.listDevices();
     expect(devices[0]?.lastSyncAt).toBe(now.toISOString());
@@ -277,7 +374,7 @@ describe("device sync receiver", () => {
     const token = await pair(server);
     const badExchange = await request(server, "POST", "/exchange", {
       token,
-      body: { ...meta, schemaVersion: 99, mode: "merge", inventory: { vacancies: [], ownerUpdatedAt: null }, package: phonePackage() },
+      body: { ...meta, schemaVersion: 99, mode: "merge", inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, package: phonePackage() },
     });
     expect(badExchange.status).toBe(409);
   });
@@ -291,7 +388,7 @@ describe("device sync receiver", () => {
     });
     const reply = await request(server, "POST", "/exchange", {
       token,
-      body: { ...meta, mode: "merge", inventory: { vacancies: [], ownerUpdatedAt: null }, package: broken },
+      body: { ...meta, mode: "merge", inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, package: broken },
     });
     expect(reply.status).toBe(400);
     expect(String(reply.body.error)).toMatch(/state\.updatedAt/);
@@ -301,7 +398,7 @@ describe("device sync receiver", () => {
     });
     const second = await request(server, "POST", "/exchange", {
       token,
-      body: { ...meta, mode: "merge", inventory: { vacancies: [], ownerUpdatedAt: null }, package: badEntity },
+      body: { ...meta, mode: "merge", inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, package: badEntity },
     });
     expect(second.status).toBe(400);
   });
@@ -324,7 +421,7 @@ describe("device sync receiver", () => {
       body: {
         ...meta,
         mode: "server-source",
-        inventory: { vacancies: [], ownerUpdatedAt: null },
+        inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
         package: phonePackage({
           stubs: [stub("15_9999")],
           state: [stateRow("15_9999", "favorite", "2026-12-21T10:00:00.000Z")],
@@ -356,7 +453,7 @@ describe("device sync receiver", () => {
     const body = {
       ...meta,
       mode: "client-source",
-      inventory: { vacancies: [], ownerUpdatedAt: null },
+      inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
       package: phonePackage({
         stubs: [stub("15_2002")],
         state: [stateRow("15_2002", "responded", "2026-12-21T10:05:00.000Z")],
@@ -395,7 +492,7 @@ describe("device sync receiver", () => {
     const body = {
       ...meta,
       mode: "client-source",
-      inventory: { vacancies: [], ownerUpdatedAt: null },
+      inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
       package: phonePackage(),
     };
     expect((await request(server, "POST", "/exchange", { token, body })).status).toBe(202);
@@ -441,6 +538,218 @@ describe("device sync receiver", () => {
     expect(answer.status).toBe(200);
     expect(answer.encoding).toBe("gzip");
     expect(typeof answer.decoded.token).toBe("string");
+  });
+
+  it("transfers the catalogue to a phone that lacks it and sends nothing on a repeat", async () => {
+    const { repos } = freshDesktop();
+    await repos.deviceSync.applyOwnerPackage(
+      phonePackage({
+        device: PC,
+        vacancies: [vacancyRow("15_1001")],
+        contacts: [contactRow("15_1001", "img-1")],
+        ocrCache: [ocrRow("img-1")],
+      }),
+      NOW,
+    );
+    await repos.deviceSync.applyImages([imageRow("img-1", "png-1")], NOW);
+    const server = await startServer(repos, { now: () => NOW });
+    const token = await pair(server);
+
+    const first = await request(server, "POST", "/exchange", {
+      token,
+      body: {
+        ...meta,
+        mode: "merge",
+        inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
+        package: phonePackage(),
+      },
+    });
+    expect(first.status).toBe(200);
+    const reply = first.body.package as OwnerPackage;
+    expect(reply.vacancies.map((row) => row.externalId)).toEqual(["15_1001"]);
+    expect(reply.vacancies[0]?.descriptionText).toBe("Описание");
+    expect(reply.contacts).toEqual([contactRow("15_1001", "img-1")]);
+    expect(reply.ocrCache).toEqual([ocrRow("img-1")]);
+    expect(reply.stubs).toEqual([]);
+
+    const images = await request(server, "GET", "/images?hashes=img-1,missing", { token });
+    expect(images.status).toBe(200);
+    expect(images.body.images).toEqual([imageRow("img-1", "png-1")]);
+
+    const second = await request(server, "POST", "/exchange", {
+      token,
+      body: {
+        ...meta,
+        mode: "merge",
+        inventory: knownInventory("15_1001", "img-1"),
+        package: phonePackage(),
+      },
+    });
+    expect(second.status).toBe(200);
+    const empty = second.body.package as OwnerPackage;
+    expect(empty.vacancies).toEqual([]);
+    expect(empty.contacts).toEqual([]);
+    expect(empty.ocrCache).toEqual([]);
+  });
+
+  it("requires a token and limits image batches on both image endpoints", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW });
+    expect((await request(server, "GET", "/images?hashes=img-1")).status).toBe(401);
+    expect(
+      (await request(server, "POST", "/images", { body: { images: [] } })).status,
+    ).toBe(401);
+    const token = await pair(server);
+
+    expect((await request(server, "GET", "/images", { token })).status).toBe(400);
+    const tooMany = Array.from({ length: 101 }, (_, index) => `img-${index}`).join(",");
+    expect((await request(server, "GET", `/images?hashes=${tooMany}`, { token })).status).toBe(413);
+
+    const uploaded = await request(server, "POST", "/images", {
+      token,
+      body: { images: [imageRow("img-1", "png-1")], total: 1 },
+    });
+    expect(uploaded.status).toBe(200);
+    expect(uploaded.body.stored).toBe(1);
+    expect((await repos.deviceSync.readInventory()).images).toEqual(["img-1"]);
+
+    const repeat = await request(server, "POST", "/images", {
+      token,
+      body: { images: [imageRow("img-1", "png-1")], total: 1 },
+    });
+    expect(repeat.body.stored).toBe(0);
+
+    const tooBig = await request(server, "POST", "/images", {
+      token,
+      body: { images: Array.from({ length: 101 }, (_, index) => imageRow(`img-${index}`, "x")) },
+    });
+    expect(tooBig.status).toBe(413);
+  });
+
+  it("server-source sends the full catalogue including stubs", async () => {
+    const { repos } = freshDesktop();
+    await repos.deviceSync.applyOwnerPackage(
+      phonePackage({
+        device: PC,
+        stubs: [stub("15_3003")],
+        vacancies: [vacancyRow("15_1001")],
+        contacts: [contactRow("15_1001", "img-1")],
+        ocrCache: [ocrRow("img-1")],
+        state: [stateRow("15_3003", "favorite", "2026-12-21T10:00:00.000Z")],
+      }),
+      NOW,
+    );
+    const server = await startServer(repos, { now: () => NOW });
+    const token = await pair(server);
+    const reply = await request(server, "POST", "/exchange", {
+      token,
+      body: {
+        ...meta,
+        mode: "server-source",
+        inventory: knownInventory("15_1001", "img-1"),
+        package: phonePackage(),
+      },
+    });
+    expect(reply.status).toBe(200);
+    const pkg = reply.body.package as OwnerPackage;
+    expect(pkg.vacancies.map((row) => row.externalId)).toEqual(["15_1001"]);
+    expect(pkg.contacts).toHaveLength(1);
+    expect(pkg.ocrCache).toHaveLength(1);
+    expect(pkg.stubs.map((row) => row.externalId)).toEqual(["15_3003"]);
+  });
+
+  it("client-source replaces the desktop catalogue and then accepts the phone's images", async () => {
+    const { repos } = freshDesktop();
+    await repos.deviceSync.applyOwnerPackage(
+      phonePackage({
+        device: PC,
+        vacancies: [vacancyRow("15_1001")],
+        contacts: [contactRow("15_1001", "old-img")],
+        ocrCache: [ocrRow("old-img")],
+      }),
+      NOW,
+    );
+    await repos.deviceSync.applyImages([imageRow("old-img", "old")], NOW);
+    const server = await startServer(repos, { now: () => NOW });
+    const token = await pair(server);
+    const body = {
+      ...meta,
+      mode: "client-source",
+      inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
+      package: phonePackage({
+        vacancies: [vacancyRow("15_2002")],
+        contacts: [contactRow("15_2002", "new-img")],
+        ocrCache: [ocrRow("new-img")],
+      }),
+    };
+    const pending = await request(server, "POST", "/exchange", { token, body });
+    expect(pending.status).toBe(202);
+    server.answerReplace(true);
+    const applied = await request(server, "POST", "/exchange", { token, body });
+    expect(applied.status).toBe(200);
+
+    const own = await repos.deviceSync.buildOwnerPackage({
+      device: PC,
+      onlyStubs: [],
+      full: true,
+      now: NOW,
+    });
+    expect(own.vacancies.map((row) => row.externalId)).toEqual(["15_2002"]);
+    expect((await repos.deviceSync.readInventory()).images).toEqual([]);
+
+    const uploaded = await request(server, "POST", "/images", {
+      token,
+      body: { images: [imageRow("new-img", "new")], total: 1 },
+    });
+    expect(uploaded.status).toBe(200);
+    expect((await repos.deviceSync.readInventory()).images).toEqual(["new-img"]);
+  });
+
+  it("reports progress of the exchange and of the received image batches", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW });
+    const events: unknown[] = [];
+    server.onEvent((event) => events.push(event));
+    const token = await pair(server);
+    const reply = await request(server, "POST", "/exchange", {
+      token,
+      body: {
+        ...meta,
+        mode: "merge",
+        inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
+        package: phonePackage(),
+      },
+    });
+    expect(reply.status).toBe(200);
+    expect(events).toContainEqual({
+      kind: "progress",
+      deviceId: PHONE.id,
+      progress: { stage: "exchange", done: 0, total: 1 },
+    });
+    expect(events).toContainEqual({
+      kind: "progress",
+      deviceId: PHONE.id,
+      progress: { stage: "exchange", done: 1, total: 1 },
+    });
+
+    await request(server, "POST", "/images", {
+      token,
+      body: { images: [imageRow("img-1", "a")], total: 2 },
+    });
+    await request(server, "POST", "/images", {
+      token,
+      body: { images: [imageRow("img-2", "b")], total: 2 },
+    });
+    expect(events).toContainEqual({
+      kind: "progress",
+      deviceId: PHONE.id,
+      progress: { stage: "images", done: 1, total: 2 },
+    });
+    expect(events).toContainEqual({
+      kind: "progress",
+      deviceId: PHONE.id,
+      progress: { stage: "images", done: 2, total: 2 },
+    });
   });
 
   it("stops listening after close", async () => {

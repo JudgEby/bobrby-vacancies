@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 
-import type { DeviceInfo } from "../core/domain/device-sync";
+import type { DeviceInfo, SyncProgress } from "../core/domain/device-sync";
 import type { Repositories } from "../core/ports/repositories";
 import { resolveDeviceInfo } from "../core/use-cases/device-sync";
 import type {
@@ -73,6 +73,7 @@ export function createDeviceSyncController(
   let message: string | null = null;
   let result: DeviceSyncState["result"] = null;
   let pendingReplace: DeviceSyncState["pendingReplace"] = null;
+  let progress: SyncProgress | null = null;
   let devicePromise: Promise<DeviceInfo> | null = null;
 
   function localDevice(): Promise<DeviceInfo> {
@@ -116,6 +117,7 @@ export function createDeviceSyncController(
       result,
       lastSyncAt,
       pendingReplace,
+      progress,
     };
   }
 
@@ -147,11 +149,15 @@ export function createDeviceSyncController(
       message = null;
       result = null;
       pendingReplace = null;
+      progress = null;
       started.onEvent((event) => {
         if (event.kind === "pending-replace") {
           pendingReplace = { deviceId: event.deviceId, deviceName: event.deviceName };
+        } else if (event.kind === "progress") {
+          progress = event.progress;
         } else if (event.kind === "done") {
           pendingReplace = null;
+          progress = null;
           result = event.summary;
           phase = "done";
         }
@@ -178,6 +184,7 @@ export function createDeviceSyncController(
       message = null;
       result = null;
       pendingReplace = null;
+      progress = null;
       return state();
     },
 

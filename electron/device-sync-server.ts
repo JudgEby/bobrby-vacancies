@@ -4,14 +4,26 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 import {
   DEVICE_SYNC_PROTOCOL,
+  IMAGE_BATCH_LIMIT,
   type ApplySummary,
+  type ContactImageRow,
+  type ContactRow,
   type DeviceInfo,
+  type OcrCacheRow,
   type OwnerPackage,
   type SyncInventory,
+  type SyncProgress,
+  type VacancyRow,
 } from "../core/domain/device-sync";
+import type { ContactKind } from "../core/domain/ocr-validate";
 import type { PairedDevice } from "../core/ports/device-sync";
 import type { Repositories } from "../core/ports/repositories";
-import { deviceSyncProtocolMismatch, missingIds } from "../core/use-cases/device-sync";
+import {
+  deviceSyncProtocolMismatch,
+  missingIds,
+  missingOcrKeys,
+  missingVacancyIds,
+} from "../core/use-cases/device-sync";
 import { SCHEMA_VERSION } from "../lib/migrations";
 
 const PREFIX = "/device-sync/v1";
@@ -20,6 +32,7 @@ const MAX_BODY_BYTES = 8 * 1024 * 1024;
 export type DeviceSyncServerEvent =
   | { kind: "paired"; device: PairedDevice }
   | { kind: "pending-replace"; deviceId: string; deviceName: string }
+  | { kind: "progress"; deviceId: string; progress: SyncProgress }
   | { kind: "done"; deviceId: string; summary: ApplySummary };
 
 export interface DeviceSyncServerOptions {
@@ -76,19 +89,58 @@ function readInventory(value: unknown): SyncInventory {
   if (!Array.isArray(vacancies)) throw new HttpError(400, "Некорректный список вакансий");
   const list = vacancies.map((entry) => {
     const row = asRecord(entry);
-    if (typeof row.externalId !== "string" || typeof row.lastSeenAt !== "string") {
+    if (
+      typeof row.externalId !== "string" ||
+      typeof row.lastSeenAt !== "string" ||
+      typeof row.contentHash !== "string" ||
+      (row.removedAt !== null && typeof row.removedAt !== "string")
+    ) {
       throw new HttpError(400, "Некорректный список вакансий");
     }
-    return { externalId: row.externalId, lastSeenAt: row.lastSeenAt };
+    return {
+      externalId: row.externalId,
+      lastSeenAt: row.lastSeenAt,
+      contentHash: row.contentHash,
+      removedAt: row.removedAt,
+    };
+  });
+  const imagesRaw = source.images ?? [];
+  if (!Array.isArray(imagesRaw) || imagesRaw.some((hash) => typeof hash !== "string")) {
+    throw new HttpError(400, "Некорректный список картинок");
+  }
+  const ocrRaw = source.ocr ?? [];
+  if (!Array.isArray(ocrRaw)) throw new HttpError(400, "Некорректный список OCR");
+  const ocr = ocrRaw.map((entry) => {
+    const row = asRecord(entry);
+    if (
+      typeof row.imageHash !== "string" ||
+      typeof row.engine !== "string" ||
+      typeof row.valid !== "boolean" ||
+      typeof row.attempts !== "number"
+    ) {
+      throw new HttpError(400, "Некорректный список OCR");
+    }
+    return {
+      imageHash: row.imageHash,
+      engine: row.engine,
+      valid: row.valid,
+      attempts: row.attempts,
+    };
   });
   const ownerUpdatedAt = source.ownerUpdatedAt;
   if (ownerUpdatedAt !== null && typeof ownerUpdatedAt !== "string") {
     throw new HttpError(400, "Некорректное поле ownerUpdatedAt");
   }
-  return { vacancies: list, ownerUpdatedAt: ownerUpdatedAt as string | null };
+  return {
+    vacancies: list,
+    images: imagesRaw as string[],
+    ocr,
+    ownerUpdatedAt: ownerUpdatedAt as string | null,
+  };
 }
 
 const VACANCY_STATUSES = new Set(["none", "favorite", "responded", "hidden"]);
+const CONTACT_KINDS = new Set(["phone", "email"]);
 const TOMBSTONE_ENTITIES = new Set([
   "employer",
   "tag",
@@ -131,6 +183,55 @@ function readPackage(value: unknown): OwnerPackage {
     firstSeenAt: requiredString(row.firstSeenAt, "stubs.firstSeenAt"),
     lastSeenAt: requiredString(row.lastSeenAt, "stubs.lastSeenAt"),
   }));
+  const vacancies = recordArray(source.vacancies ?? [], "vacancies").map((row): VacancyRow => ({
+    externalId: requiredString(row.externalId, "vacancies.externalId"),
+    url: requiredString(row.url, "vacancies.url"),
+    title: requiredString(row.title, "vacancies.title"),
+    descriptionHtml: requiredString(row.descriptionHtml, "vacancies.descriptionHtml"),
+    descriptionText: requiredString(row.descriptionText, "vacancies.descriptionText"),
+    salaryRaw: nullableString(row.salaryRaw, "vacancies.salaryRaw"),
+    contactName: nullableString(row.contactName, "vacancies.contactName"),
+    company: nullableString(row.company, "vacancies.company"),
+    companyUrl: nullableString(row.companyUrl, "vacancies.companyUrl"),
+    unp: nullableString(row.unp, "vacancies.unp"),
+    city: nullableString(row.city, "vacancies.city"),
+    publishedRaw: requiredString(row.publishedRaw, "vacancies.publishedRaw"),
+    publishedAt: requiredString(row.publishedAt, "vacancies.publishedAt"),
+    isVip: row.isVip === true,
+    firstSeenAt: requiredString(row.firstSeenAt, "vacancies.firstSeenAt"),
+    lastSeenAt: requiredString(row.lastSeenAt, "vacancies.lastSeenAt"),
+    removedAt: nullableString(row.removedAt, "vacancies.removedAt"),
+    contentHash: requiredString(row.contentHash, "vacancies.contentHash"),
+  }));
+  const contacts = recordArray(source.contacts ?? [], "contacts").map((row): ContactRow => {
+    const kind = requiredString(row.kind, "contacts.kind");
+    if (!CONTACT_KINDS.has(kind)) throw new HttpError(400, "Некорректное поле contacts.kind");
+    if (typeof row.position !== "number") throw new HttpError(400, "Некорректное поле contacts.position");
+    return {
+      externalId: requiredString(row.externalId, "contacts.externalId"),
+      kind: kind as ContactKind,
+      position: row.position,
+      operator: nullableString(row.operator, "contacts.operator"),
+      imageHash: requiredString(row.imageHash, "contacts.imageHash"),
+      value: nullableString(row.value, "contacts.value"),
+      valueRaw: nullableString(row.valueRaw, "contacts.valueRaw"),
+      valid: row.valid === true,
+    };
+  });
+  const ocrCache = recordArray(source.ocrCache ?? [], "ocrCache").map((row): OcrCacheRow => {
+    const kind = requiredString(row.kind, "ocrCache.kind");
+    if (!CONTACT_KINDS.has(kind)) throw new HttpError(400, "Некорректное поле ocrCache.kind");
+    if (typeof row.attempts !== "number") throw new HttpError(400, "Некорректное поле ocrCache.attempts");
+    return {
+      imageHash: requiredString(row.imageHash, "ocrCache.imageHash"),
+      engine: requiredString(row.engine, "ocrCache.engine"),
+      kind: kind as ContactKind,
+      text: requiredString(row.text, "ocrCache.text"),
+      valid: row.valid === true,
+      attempts: row.attempts,
+      createdAt: requiredString(row.createdAt, "ocrCache.createdAt"),
+    };
+  });
   const state = recordArray(source.state, "state").map((row) => {
     const status = requiredString(row.status, "state.status");
     if (!VACANCY_STATUSES.has(status)) throw new HttpError(400, "Некорректное поле state.status");
@@ -178,6 +279,9 @@ function readPackage(value: unknown): OwnerPackage {
     },
     generatedAt: typeof source.generatedAt === "string" ? source.generatedAt : "",
     stubs,
+    vacancies,
+    contacts,
+    ocrCache,
     state,
     hidden,
     tags,
@@ -187,7 +291,18 @@ function readPackage(value: unknown): OwnerPackage {
 }
 
 function emptySummary(): ApplySummary {
-  return { stubs: 0, state: 0, hidden: 0, tags: 0, links: 0, dropped: 0 };
+  return {
+    stubs: 0,
+    vacancies: 0,
+    contacts: 0,
+    images: 0,
+    ocr: 0,
+    state: 0,
+    hidden: 0,
+    tags: 0,
+    links: 0,
+    dropped: 0,
+  };
 }
 
 /**
@@ -211,6 +326,7 @@ export async function startDeviceSyncServer(
   let failedAttempts = 0;
   let closed = false;
   const pendingReplaces = new Map<string, PendingReplace>();
+  const uploadedImages = new Map<string, number>();
   const listeners = new Set<(event: DeviceSyncServerEvent) => void>();
 
   function emit(event: DeviceSyncServerEvent): void {
@@ -329,13 +445,63 @@ export async function startDeviceSyncServer(
     });
   }
 
-  async function serverReply(inventory: SyncInventory, time: Date): Promise<OwnerPackage> {
+  async function serverReply(
+    inventory: SyncInventory,
+    time: Date,
+    full = false,
+  ): Promise<OwnerPackage> {
     const serverInventory = await repositories.deviceSync.readInventory();
     return repositories.deviceSync.buildOwnerPackage({
       device,
-      onlyStubs: missingIds(inventory, serverInventory),
+      onlyStubs: full ? [] : missingIds(inventory, serverInventory),
+      vacancyIds: full ? [] : missingVacancyIds(inventory, serverInventory),
+      ocrKeys: full ? [] : missingOcrKeys(inventory, serverInventory),
+      full,
       now: time,
     });
+  }
+
+  function emitProgress(deviceId: string, progress: SyncProgress): void {
+    emit({ kind: "progress", deviceId, progress });
+  }
+
+  async function handleImagesUpload(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const deviceRow = await authenticate(req);
+    const body = await readJson(req);
+    const raw = body.images;
+    if (!Array.isArray(raw)) throw new HttpError(400, "Некорректный список картинок");
+    if (raw.length > IMAGE_BATCH_LIMIT) {
+      throw new HttpError(413, "Слишком много картинок за один запрос");
+    }
+    const images = raw.map((entry): ContactImageRow => {
+      const row = asRecord(entry);
+      return {
+        hash: requiredString(row.hash, "images.hash"),
+        bytesBase64: requiredString(row.bytesBase64, "images.bytesBase64"),
+      };
+    });
+    const stored = await repositories.deviceSync.applyImages(images, now());
+    const done = (uploadedImages.get(deviceRow.id) ?? 0) + images.length;
+    uploadedImages.set(deviceRow.id, done);
+    const total =
+      typeof body.total === "number" && body.total > 0 ? Math.max(body.total, done) : done;
+    emitProgress(deviceRow.id, { stage: "images", done, total });
+    sendJson(req, res, 200, { status: "ok", stored });
+  }
+
+  async function handleImagesDownload(req: IncomingMessage, res: ServerResponse, query: string): Promise<void> {
+    await authenticate(req);
+    const raw = new URLSearchParams(query).get("hashes") ?? "";
+    const hashes = raw
+      .split(",")
+      .map((hash) => hash.trim())
+      .filter((hash) => hash !== "");
+    if (hashes.length === 0) throw new HttpError(400, "Не указаны картинки");
+    if (hashes.length > IMAGE_BATCH_LIMIT) {
+      throw new HttpError(413, "Слишком много картинок за один запрос");
+    }
+    const images = await repositories.deviceSync.getImages(hashes);
+    sendJson(req, res, 200, { images });
   }
 
   async function handleExchange(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -351,7 +517,10 @@ export async function startDeviceSyncServer(
     const time = now();
 
     if (mode === "merge") {
+      uploadedImages.delete(deviceRow.id);
+      emitProgress(deviceRow.id, { stage: "exchange", done: 0, total: 1 });
       const summary = await repositories.deviceSync.applyOwnerPackage(incoming, time);
+      emitProgress(deviceRow.id, { stage: "exchange", done: 1, total: 1 });
       const reply = await serverReply(inventory, time);
       await repositories.deviceSync.touchDevice(deviceRow.id, time);
       emit({ kind: "done", deviceId: deviceRow.id, summary });
@@ -360,7 +529,9 @@ export async function startDeviceSyncServer(
     }
 
     if (mode === "server-source") {
-      const reply = await serverReply(inventory, time);
+      emitProgress(deviceRow.id, { stage: "exchange", done: 0, total: 1 });
+      const reply = await serverReply(inventory, time, true);
+      emitProgress(deviceRow.id, { stage: "exchange", done: 1, total: 1 });
       await repositories.deviceSync.touchDevice(deviceRow.id, time);
       const summary = emptySummary();
       emit({ kind: "done", deviceId: deviceRow.id, summary });
@@ -393,9 +564,12 @@ export async function startDeviceSyncServer(
       throw new HttpError(403, "Замена данных на компьютере отклонена");
     }
     pendingReplaces.delete(deviceRow.id);
+    uploadedImages.delete(deviceRow.id);
+    emitProgress(deviceRow.id, { stage: "exchange", done: 0, total: 1 });
     const summary = await repositories.deviceSync.applyOwnerPackage(pending.package, time, {
       replace: true,
     });
+    emitProgress(deviceRow.id, { stage: "exchange", done: 1, total: 1 });
     const reply = await serverReply(pending.inventory, time);
     await repositories.deviceSync.touchDevice(deviceRow.id, time);
     emit({ kind: "done", deviceId: deviceRow.id, summary });
@@ -406,9 +580,10 @@ export async function startDeviceSyncServer(
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const url = (req.url ?? "").split("?")[0] ?? "";
-    if (!url.startsWith(PREFIX)) throw new HttpError(404, "Не найдено");
-    const route = url.slice(PREFIX.length);
+    const rawUrl = req.url ?? "";
+    const [url, query = ""] = rawUrl.split("?");
+    if (!(url ?? "").startsWith(PREFIX)) throw new HttpError(404, "Не найдено");
+    const route = (url ?? "").slice(PREFIX.length);
     const method = req.method ?? "GET";
     if (method === "GET" && route === "/ping") {
       sendJson(req, res, 200, {
@@ -431,6 +606,14 @@ export async function startDeviceSyncServer(
     }
     if (method === "POST" && route === "/exchange") {
       await handleExchange(req, res);
+      return;
+    }
+    if (method === "GET" && route === "/images") {
+      await handleImagesDownload(req, res, query);
+      return;
+    }
+    if (method === "POST" && route === "/images") {
+      await handleImagesUpload(req, res);
       return;
     }
     throw new HttpError(404, "Не найдено");
@@ -469,6 +652,7 @@ export async function startDeviceSyncServer(
     async close(): Promise<void> {
       closed = true;
       pendingReplaces.clear();
+      uploadedImages.clear();
       server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
