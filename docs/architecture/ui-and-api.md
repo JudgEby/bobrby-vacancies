@@ -16,7 +16,9 @@ its dialog), `lib/state.ts` (re-exports the state command parser and messages),
 `lib/search.ts` (the search word and the list addresses), `lib/tag-filter.ts`
 (which tags narrow the list and how), `lib/tag-client.ts` (the browser's way to
 the dictionary), `lib/tag-menu-placement.ts` (which way the tag menu opens and
-how tall it may be) and the routes the browser calls.
+how tall it may be), the device-sync screen (`app/_components/device-sync-screen.tsx`,
+`app/_ui/device-sync.ts`, `web/src/routes/sync-route.tsx`, `app/sync/page.tsx`,
+`device-sync.md`) and the routes the browser calls.
 Read when: adding a screen, changing the frame or the sidebar, changing a tab or
 the search, changing a tag or the tag filter, changing what a card shows, changing
 a mark, the note or employer hiding, or wiring a new request between the page and
@@ -553,6 +555,20 @@ topic list, not every word.
   on by hand, when the bar shows its active chip and «Сбросить».
 - A failed sync: the recorded error plus a retry hint.
 - A vacancy with no contacts: no contacts block at all.
+
+## Device sync screen
+
+`/sync` (sidebar footer «Синхронизация», Next page `app/sync/page.tsx`, SPA
+route `SyncRoute`) renders `DeviceSyncScreen` in one of two roles taken from
+the runtime: **host** on the desktop (calls `window.bobrbyApp.invoke` with the
+`deviceSync.*` methods through `desktopDeviceSyncBridge`) and **guest** on
+Android (calls the `DeviceSyncGuestBridge` passed through the Vite runtime).
+Without either bridge, as in a plain browser, the screen says sync is
+available in the apps. The desktop screen shows «Принимать телефон», the
+code, the manual address, the pending-replace confirmation and the summary;
+the phone screen shows discovery and pairing, the first-sync merge-or-replace
+dialog, «Синхронизировать», «Заменить данные…» and «Забыть компьютер».
+Both poll their bridge once a second. Details: `device-sync.md`.
 
 ## Static web UI
 

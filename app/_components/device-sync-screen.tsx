@@ -7,7 +7,7 @@ import type {
   DeviceSyncGuestBridge,
   DeviceSyncGuestState,
   SyncMode,
-} from "@/adapters/capacitor/device-sync-client";
+} from "@/lib/device-sync-types";
 import type { ApplySummary } from "@/core/domain/device-sync";
 import type { DeviceSyncState } from "@/lib/device-sync-types";
 import { formatPublished } from "@/lib/format";

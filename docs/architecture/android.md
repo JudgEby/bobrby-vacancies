@@ -3,12 +3,14 @@
 Covers: `adapters/capacitor/**` (`sql-driver`, `plugin-driver`, `bytes`,
 `repositories`, `migrations`, `database`, `storage`, `http`, `hash`,
 `ocr-preprocess`, `ocr-engine`, `ocr-key`, `sync-controller`, `client`,
-`lifecycle`, `boot`, `updater`, `updater-native`), `adapters/shared/app-client.ts`,
+`lifecycle`, `boot`, `updater`, `updater-native`, `device-sync`,
+`device-sync-client`, `device-sync-http`, `discovery`), `adapters/shared/app-client.ts`,
 `capacitor.config.ts`, `android/**`, `scripts/web-assets.mjs`,
 `scripts/android/gradle.mjs`, `scripts/android/collect-apk.mjs`, `web/src/native.ts`,
 `web/src/client-choice.ts`, `web/src/main.tsx`, `core/use-cases/reconcile.ts`,
-`core/ports/storage.ts`, `core/domain/migrations.ts` and the sync interruption
-rule in `core/domain/sync.ts`.
+`core/ports/storage.ts`, `core/domain/migrations.ts`, the sync interruption
+rule in `core/domain/sync.ts`, and the phone side of device sync
+(`device-sync.md`).
 Read when: building or installing the Android APK, changing a SQLite adapter or
 migration on Android, changing OCR preprocessing or bundled assets, changing
 startup reconciliation, lifecycle, in-app updates or release signing, running
@@ -131,6 +133,21 @@ acceptance check passed (see Acceptance results (Phase 16)); the Honor 7C
   front: when no crawl is running in process, `reconcileInterruptedRun` closes a
   dead row; then every `subscribeResume` handler runs and `web/src/app.tsx`'s
   `ResumeRefresh` calls `refresh()` so screens re-read their models.
+
+## Device sync on the phone
+
+The phone is the sync client. `bootFromDriver` builds a
+`DeviceSyncGuestBridge` (`adapters/capacitor/device-sync-client.ts`) from the
+repositories, `createCapacitorDeviceSyncHttp()` (CapacitorHttp JSON requests)
+and `createNativeDiscovery()`; `web/src/native.ts` hands it to the app runtime
+as `guestSyncBridge` with role `guest`, so the shared `/sync` screen calls
+`pair`, `discover`, `sync` and `forget` directly with no HTTP to a local
+server. The `/inventory` then `/exchange` flow, the merge-or-replace first
+sync and the polling for the desktop's replace confirmation live in
+`device-sync-client.ts`; `BobrbyDiscoveryPlugin.java` broadcasts the UDP ping
+on 47812 and returns the answering computers. The paired computer's address
+is kept in `settings` under `sync-address:<device id>`. Protocol details are in
+`device-sync.md`.
 
 ## OCR: engine, preprocessing and bundled assets
 

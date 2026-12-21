@@ -4,10 +4,9 @@ A local, single-user bobr.by vacancy tracker: a crawl fills a SQLite file, OCR
 reads contact images; the shared screens run in an Electron window (static UI +
 IPC) and a Capacitor Android shell (`android/`). Nothing leaves the machine.
 
-Status: **Phase 16 done** (roadmap complete): Android update 1.2.0 verified on
-phone and PC; owner guide in `docs/android/install-ru.md`. Design:
-`DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code: `docs/architecture/`; order:
-`docs/ROADMAP.md`.
+Status: **Phase 17 done** (device sync, the owner's layer); next is Phase 18
+(catalogue). Design: `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code:
+`docs/architecture/`; order: `docs/ROADMAP.md`.
 
 ## Workflow
 
@@ -52,10 +51,10 @@ Tests use their own temp SQLite files, never `data/app.db`.
 | `core/` | shared platform-neutral code: `domain/`, `ports/`, `use-cases/` |
 | `adapters/desktop/` | desktop ports: `repositories.ts`, `hash.ts`, `http.ts`, `ocr-engine.ts` |
 | `adapters/capacitor/` | Android ports: SQLite, HTTP, hash, WASM OCR, storage, updater, boot/lifecycle; shared client in `adapters/shared/` |
-| `lib/` | facades over core, SQLite/bridge tables, and helpers (`search`, `settings`, `sync-*`, `update-*`, `desktop-bridge`) |
+| `lib/` | facades over core, SQLite/bridge tables, helpers (`search`, `settings`, `sync-*`, `update-*`) |
 | `scripts/` | `sync.ts`, `release.mjs`, `web-assets.mjs`, `desktop/` and `android/` launchers/`collect-apk.mjs` |
 | `android/` | Capacitor project: Gradle build/signing, `BobrbyStoragePlugin`, `BobrbyUpdaterPlugin`; config in `capacitor.config.ts` |
-| `electron/` | desktop shell: `main.ts`, `app-*.ts`, `ipc-backend.ts`, `packaged-better-sqlite3.ts`, `preload.ts`, `updater.ts`, `update-*.ts`; `electron-builder*.yml` |
+| `electron/` | desktop shell: `main.ts`, `app-*.ts`, `ipc-backend.ts`, `preload.ts`, `updater.ts`, `device-sync-*`; `electron-builder*.yml` |
 | `instrumentation.ts` | opens the database on server boot |
 | `tests/` | `vitest` tests, `helpers/`, frozen pages in `fixtures/` |
 | `README.md` | Russian user landing (screenshots in `docs/images/`) |
@@ -78,9 +77,7 @@ Rules say WHAT and WHEN; skills say HOW.
 | a multi-step task is agreed | `writing-plans`, then `executing-plans` | plan in `docs/superpowers/plans/`, git-ignored |
 | code is written or fixed | `test-driven-development` | failing test first |
 | before saying "done" | `verification-before-completion` | run the Read Map row's commands |
-| review before finishing | `requesting-code-review` | findings only; no PRs — changes land on `develop` |
-
-Specs/plans in `docs/superpowers/` are git-ignored.
+| review before finishing | `requesting-code-review` | findings only; no PRs |
 
 ## Gotchas
 
@@ -116,9 +113,10 @@ Specs/plans in `docs/superpowers/` are git-ignored.
 | change desktop ports or adapters | `data-model.md` (Repository ports), `sync-pipeline.md` | `adapters/desktop/` | `npm test` (desktop-repositories), `npm run typecheck` |
 | change the desktop shell, packaging or data location | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml` | `npm test` (electron tests), `npm run desktop:build`, portable smoke |
 | change the Android shell, adapters, OCR assets, updates or signing | `android.md` | `adapters/capacitor/`, `android/`, `scripts/web-assets.mjs`, `scripts/android/`, `web/src/native.ts` | `npm test` (capacitor-* tests), `npm run android:sync`, `npm run android:debug`, phone checklist |
+| change device sync (desktop ↔ Android) | `device-sync.md` | `core/domain/device-sync.ts`, `electron/device-sync-*.ts`, `adapters/capacitor/device-sync-*.ts` | `npm test` (device-sync tests), `npm run build`, phone check |
 | Anything not listed above | `overview.md` | — | — |
 
-Start with the mapped files, not all of `docs/architecture/`.
+Mapped files only.
 
 ## Docs Hygiene
 

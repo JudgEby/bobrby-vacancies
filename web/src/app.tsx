@@ -124,7 +124,7 @@ export function App({
   client?: AppDataClient;
   subscribeResume?: (handler: () => void) => () => void;
   deviceSyncRole?: "host" | "guest";
-  guestSyncBridge?: import("@/adapters/capacitor/device-sync-client").DeviceSyncGuestBridge | null;
+  guestSyncBridge?: import("@/lib/device-sync-types").DeviceSyncGuestBridge | null;
 }) {
   return (
     <HashRouter>

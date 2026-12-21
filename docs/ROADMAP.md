@@ -252,7 +252,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 17 — Device sync: the owner's layer
 
-- [ ] **Goal:** the desktop app and the Android app share marks, notes, tags,
+- [x] **Goal:** the desktop app and the Android app share marks, notes, tags,
   hidden employers and the stubs they belong to over the home Wi-Fi.
 - **Build:** schema version 2 (`sync_tombstones`, `sync_devices`,
   `tags.updated_at`); merge rules in `core/domain/device-sync.ts` with the

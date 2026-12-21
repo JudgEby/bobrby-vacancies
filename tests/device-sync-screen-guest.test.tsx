@@ -5,7 +5,7 @@ import { DeviceSyncScreen } from "../app/_components/device-sync-screen";
 import type {
   DeviceSyncGuestBridge,
   DeviceSyncGuestState,
-} from "../adapters/capacitor/device-sync-client";
+} from "../lib/device-sync-types";
 
 const NOW = new Date("2026-12-21T12:00:00.000Z");
 

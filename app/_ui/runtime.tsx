@@ -3,7 +3,7 @@ import { createContext, useContext } from "react";
 
 import type { AppDataClient } from "@/app/_data/app-data";
 import { httpAppDataClient } from "@/app/_data/http-client";
-import type { DeviceSyncGuestBridge } from "@/adapters/capacitor/device-sync-client";
+import type { DeviceSyncGuestBridge } from "@/lib/device-sync-types";
 
 /**
  * What a screen needs from its shell: the data client, a way to reload the

@@ -7,6 +7,12 @@ import {
 } from "../../core/domain/device-sync";
 import type { PairedDevice } from "../../core/ports/device-sync";
 import type { Repositories } from "../../core/ports/repositories";
+import type {
+  DeviceSyncGuestBridge,
+  DeviceSyncGuestState,
+  DiscoveredComputer,
+  SyncMode,
+} from "../../lib/device-sync-types";
 import {
   deviceSyncProtocolMismatch,
   missingIds,
@@ -46,7 +52,12 @@ export class DeviceSyncRequestError extends Error {
   }
 }
 
-export type SyncMode = "merge" | "server-source" | "client-source";
+export type {
+  DeviceSyncGuestBridge,
+  DeviceSyncGuestState,
+  DiscoveredComputer,
+  SyncMode,
+} from "../../lib/device-sync-types";
 
 export interface SyncOutcome {
   applied: ApplySummary;
@@ -62,38 +73,6 @@ export interface DeviceSyncClientDeps {
   sleep?: (ms: number) => Promise<void>;
   makeId?: () => string;
   schemaVersion?: number;
-}
-
-export interface DiscoveredComputer {
-  address: string;
-  port: number;
-  name: string;
-  protocol: number;
-}
-
-export interface DeviceSyncGuestState {
-  paired: {
-    id: string;
-    name: string;
-    lastSyncAt: string | null;
-    /** True until the first exchange settles: the screen then asks merge or replace. */
-    firstSync: boolean;
-  } | null;
-  discovered: DiscoveredComputer[];
-  searching: boolean;
-  syncing: boolean;
-  waitingForConfirm: boolean;
-  result: ApplySummary | null;
-  warning: string | null;
-  message: string | null;
-}
-
-export interface DeviceSyncGuestBridge {
-  state(): Promise<DeviceSyncGuestState>;
-  discover(): Promise<DeviceSyncGuestState>;
-  pair(address: string, code: string): Promise<DeviceSyncGuestState>;
-  sync(mode?: SyncMode): Promise<DeviceSyncGuestState>;
-  forget(): Promise<DeviceSyncGuestState>;
 }
 
 function defaultSleep(ms: number): Promise<void> {

@@ -1,6 +1,6 @@
 import { registerPlugin } from "@capacitor/core";
 
-import type { DiscoveredComputer } from "./device-sync-client";
+import type { DiscoveredComputer } from "../../lib/device-sync-types";
 
 /** The native discovery plugin surface (`BobrbyDiscoveryPlugin.java`). */
 export interface BobrbyDiscoveryPluginShape {

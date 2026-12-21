@@ -12,6 +12,7 @@ Android adapter in `adapters/capacitor/repositories.ts` with its migrations in
 `adapters/capacitor/migrations.ts` (`android.md`).
 Read when: adding a field, writing a query, changing how marks, tags or archive
 state are stored, or wondering why owner data lives in a separate table.
+Device sync tables and merge rules: `device-sync.md`.
 
 Status: implemented (Phase 2). `lib/db.ts` opens the file, sets WAL, foreign
 keys and a 5 s busy timeout, and runs the versioned migrations
@@ -59,6 +60,27 @@ test. No table was added for Android reconciliation: a run left `running` by a
 killed app is closed as `failed` with an `interrupted: …` note in
 `sync_runs.error`, which the auto-sync rule recognises so it does not buy the
 15-minute pause.
+
+## Sync tables (schema version 2)
+
+Migration 2 (`device-sync`) adds two tables and one column on both
+platforms (`device-sync.md`):
+
+- `tags.updated_at TEXT NOT NULL DEFAULT ''` — filled from `created_at` for
+  older rows; `createTag`, `updateTag` and `restoreTag` write it on both
+  adapters, and a tag rename writes a tombstone for the old `name_key`.
+- `sync_tombstones(entity TEXT, key TEXT, deleted_at TEXT, PRIMARY KEY
+  (entity, key))` — the newest deletion per entity key, written by
+  `deleteTag`, `unhideEmployer`, a rename and detaching `setVacancyTag`, and
+  cleared by the inverse action; it travels with the sync package.
+- `sync_devices(id TEXT PRIMARY KEY, name TEXT, platform TEXT, token_hash TEXT,
+  created_at TEXT, last_sync_at TEXT)` — paired devices; the desktop stores the
+  token's SHA-256, the phone its own token, `last_sync_at` is null until the
+  first exchange (which is how the phone knows to ask merge or replace).
+
+`ownerUpdatedAt` of the sync inventory is the latest timestamp across
+`vacancy_state`, `employer_hidden`, `tags`, `vacancy_tags` and
+`sync_tombstones`.
 
 ## Tables
 

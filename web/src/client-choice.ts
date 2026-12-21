@@ -1,6 +1,6 @@
 import { createDesktopAppDataClient } from "@/app/_data/desktop-client";
 import type { AppDataClient } from "@/app/_data/app-data";
-import type { DeviceSyncGuestBridge } from "@/adapters/capacitor/device-sync-client";
+import type { DeviceSyncGuestBridge } from "@/lib/device-sync-types";
 import type { BobrbyAppBridge } from "@/lib/desktop-bridge";
 
 /** What the app needs from its platform at boot: the data client and resume notifications. */

@@ -8,7 +8,9 @@ Covers: `electron/` (`main.ts`, `app-protocol.ts`, `app-backend.ts`,
 `scripts/android/collect-apk.mjs`, `electron-builder.yml`,
 `electron-builder.portable.yml`, the `NEXT_PUBLIC_APP_VERSION` entry in
 `next.config.ts`, the first-run branch in `app/page.tsx`, the version line and
-update control in `app/_components/sidebar.tsx`, and `lib/update-*.ts`.
+update control in `app/_components/sidebar.tsx`, `lib/update-*.ts`,
+`electron/device-sync-server.ts`, `electron/device-sync-discovery.ts`,
+`electron/device-sync-controller.ts` and `lib/device-sync-types.ts` (`device-sync.md`).
 Read when: changing the window, the startup sequence, where user data lives,
 the installer, the portable build, the release command, the in-app updater,
 or the crawl's packaging.
@@ -81,6 +83,18 @@ Bobrby Vacancies.exe (Electron main)
 - A start failure (for example a broken migration) shows «Не удалось запустить
   программу» with the short error line and «Повторить»/«Закрыть»; retrying
   closes any half-open database handle and starts again.
+
+## Device sync receiver
+
+The packaged app hosts the phone receiver in the Electron main process
+(`createDeviceSyncController` in `electron/device-sync-controller.ts`); there
+is no Next server behind it. The controller starts an HTTP server on an
+ephemeral port and the UDP discovery responder (`device-sync-discovery.ts`)
+only while the window's «Синхронизация» screen is open, and closes both on
+«Отменить», on window close and before quit (`main.ts`). `app-backend.ts`
+passes the controller to `createDesktopIpcHandler`, which answers the
+`deviceSync.*` bridge commands (`lib/device-sync-types.ts`). Protocol, merge
+rules and the pending-replace confirmation are in `device-sync.md`.
 
 ## Where the data lives
 

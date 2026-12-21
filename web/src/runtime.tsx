@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import type { AppDataClient, ListScreenParams } from "@/app/_data/app-data";
 import { httpAppDataClient } from "@/app/_data/http-client";
 import { AppRuntimeProvider, type AppRuntime } from "@/app/_ui/runtime";
-import type { DeviceSyncGuestBridge } from "@/adapters/capacitor/device-sync-client";
+import type { DeviceSyncGuestBridge } from "@/lib/device-sync-types";
 
 export function isInternalPath(href: string): boolean {
   return href.startsWith("/") && !href.startsWith("//");
