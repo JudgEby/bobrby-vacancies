@@ -84,6 +84,12 @@ export interface SyncInventory {
   ownerUpdatedAt: string | null;
 }
 
+/** What the two sides check before exchanging anything. */
+export interface SyncMetadata {
+  protocol: number;
+  schemaVersion: number;
+}
+
 export interface ApplySummary {
   stubs: number;
   state: number;
