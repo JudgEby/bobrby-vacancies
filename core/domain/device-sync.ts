@@ -1,4 +1,5 @@
 import type { VacancyStatus } from "./models";
+import type { ContactKind } from "./ocr-validate";
 
 /**
  * Device-to-device sync: the pure shapes that travel between the desktop app
@@ -7,7 +8,13 @@ import type { VacancyStatus } from "./models";
  * a folded tag name, an image hash) because local integer ids differ between
  * devices. Every timestamp is an ISO 8601 UTC string, compared as text.
  */
-export const DEVICE_SYNC_PROTOCOL = 1;
+export const DEVICE_SYNC_PROTOCOL = 2;
+
+/** The content hash marker of a vacancy row that exists only to carry owner data. */
+export const STUB_HASH = "stub";
+
+/** The most contact images one request may carry in either direction. */
+export const IMAGE_BATCH_LIMIT = 100;
 
 export type DevicePlatform = "desktop" | "android";
 
@@ -30,6 +37,82 @@ export interface StubVacancy {
   publishedAt: string;
   firstSeenAt: string;
   lastSeenAt: string;
+}
+
+/** A full vacancy row of the catalogue, matched by `externalId`. */
+export interface VacancyRow {
+  externalId: string;
+  url: string;
+  title: string;
+  descriptionHtml: string;
+  descriptionText: string;
+  salaryRaw: string | null;
+  contactName: string | null;
+  company: string | null;
+  companyUrl: string | null;
+  unp: string | null;
+  city: string | null;
+  publishedRaw: string;
+  publishedAt: string;
+  isVip: boolean;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  removedAt: string | null;
+  contentHash: string;
+}
+
+/** One contact slot of a vacancy, matched by `(externalId, kind, imageHash)`. */
+export interface ContactRow {
+  externalId: string;
+  kind: ContactKind;
+  position: number;
+  operator: string | null;
+  imageHash: string;
+  value: string | null;
+  valueRaw: string | null;
+  valid: boolean;
+}
+
+/** One OCR cache entry, matched by `(imageHash, engine)`. */
+export interface OcrCacheRow {
+  imageHash: string;
+  engine: string;
+  kind: ContactKind;
+  text: string;
+  valid: boolean;
+  attempts: number;
+  createdAt: string;
+}
+
+/** One contact image on the wire: its hash and base64 PNG bytes. */
+export interface ContactImageRow {
+  hash: string;
+  bytesBase64: string;
+}
+
+/** What the catalogue inventory says about one vacancy. */
+export interface VacancyInventoryRow {
+  externalId: string;
+  lastSeenAt: string;
+  contentHash: string;
+  removedAt: string | null;
+}
+
+/** What the catalogue inventory says about one OCR cache entry. */
+export interface OcrInventoryRow {
+  imageHash: string;
+  engine: string;
+  valid: boolean;
+  attempts: number;
+}
+
+export type SyncStage = "inventory" | "exchange" | "images" | "apply";
+
+/** Progress of one running sync, reported on both screens. */
+export interface SyncProgress {
+  stage: SyncStage;
+  done: number;
+  total: number;
 }
 
 export interface StateRow {
@@ -140,6 +223,9 @@ export interface OwnerPackage {
   device: DeviceInfo;
   generatedAt: string;
   stubs: StubVacancy[];
+  vacancies: VacancyRow[];
+  contacts: ContactRow[];
+  ocrCache: OcrCacheRow[];
   state: StateRow[];
   hidden: HiddenRow[];
   tags: TagRow[];
@@ -148,7 +234,9 @@ export interface OwnerPackage {
 }
 
 export interface SyncInventory {
-  vacancies: { externalId: string; lastSeenAt: string }[];
+  vacancies: VacancyInventoryRow[];
+  images: string[];
+  ocr: OcrInventoryRow[];
   ownerUpdatedAt: string | null;
 }
 
@@ -160,6 +248,10 @@ export interface SyncMetadata {
 
 export interface ApplySummary {
   stubs: number;
+  vacancies: number;
+  contacts: number;
+  images: number;
+  ocr: number;
   state: number;
   hidden: number;
   tags: number;
@@ -169,6 +261,49 @@ export interface ApplySummary {
 
 export function isNewer(candidate: string, current: string): boolean {
   return candidate > current;
+}
+
+export function isStubRow(contentHash: string): boolean {
+  return contentHash === STUB_HASH;
+}
+
+/**
+ * The vacancy row a merge keeps. A stub always loses to a real row; otherwise
+ * the newer `lastSeenAt` wins the mutable fields, `firstSeenAt` is the earliest
+ * of the two, and a vacancy seen again after the local removal is live again.
+ */
+export function pickVacancy(local: VacancyRow | null, remote: VacancyRow): VacancyRow {
+  if (local === null) return remote;
+  const localStub = isStubRow(local.contentHash);
+  const remoteStub = isStubRow(remote.contentHash);
+  if (remoteStub && !localStub) return local;
+  if (localStub && !remoteStub) return remote;
+  if (!isNewer(remote.lastSeenAt, local.lastSeenAt)) return local;
+  const firstSeenAt =
+    remote.firstSeenAt < local.firstSeenAt ? remote.firstSeenAt : local.firstSeenAt;
+  const removedAt =
+    local.removedAt !== null && isNewer(remote.lastSeenAt, local.removedAt)
+      ? null
+      : remote.removedAt;
+  return { ...remote, firstSeenAt, removedAt };
+}
+
+/** The contact row a merge keeps: a non-null value first, then `valid`, else local. */
+export function pickContact(local: ContactRow | null, remote: ContactRow): ContactRow {
+  if (local === null) return remote;
+  if (local.value === null && remote.value !== null) return remote;
+  if (remote.value === null) return local;
+  if (remote.valid && !local.valid) return remote;
+  return local;
+}
+
+/** The OCR row a merge keeps: a valid reading first, then the higher attempt count. */
+export function pickOcrCache(local: OcrCacheRow | null, remote: OcrCacheRow): OcrCacheRow {
+  if (local === null) return remote;
+  if (remote.valid && !local.valid) return remote;
+  if (local.valid && !remote.valid) return local;
+  if (!local.valid && !remote.valid && remote.attempts > local.attempts) return remote;
+  return local;
 }
 
 /** The key a row and its tombstone share: a UNP, a tag name_key, or "externalId:name_key". */

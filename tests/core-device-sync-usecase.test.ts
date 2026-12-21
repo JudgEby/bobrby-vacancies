@@ -19,12 +19,19 @@ describe("missingIds", () => {
   it("lists what the peer does not have", () => {
     expect(
       missingIds(
-        { vacancies: [{ externalId: "15_2", lastSeenAt: "x" }], ownerUpdatedAt: null },
+        {
+          vacancies: [{ externalId: "15_2", lastSeenAt: "x", contentHash: "h", removedAt: null }],
+          images: [],
+          ocr: [],
+          ownerUpdatedAt: null,
+        },
         {
           vacancies: [
-            { externalId: "15_1", lastSeenAt: "y" },
-            { externalId: "15_2", lastSeenAt: "z" },
+            { externalId: "15_1", lastSeenAt: "y", contentHash: "h", removedAt: null },
+            { externalId: "15_2", lastSeenAt: "z", contentHash: "h", removedAt: null },
           ],
+          images: [],
+          ocr: [],
           ownerUpdatedAt: null,
         },
       ),
@@ -32,7 +39,12 @@ describe("missingIds", () => {
   });
 
   it("returns nothing when the peer has everything", () => {
-    const mine = { vacancies: [{ externalId: "15_1", lastSeenAt: "y" }], ownerUpdatedAt: null };
+    const mine = {
+      vacancies: [{ externalId: "15_1", lastSeenAt: "y", contentHash: "h", removedAt: null }],
+      images: [],
+      ocr: [],
+      ownerUpdatedAt: null,
+    };
     expect(missingIds(mine, mine)).toEqual([]);
   });
 });
@@ -68,6 +80,9 @@ describe("assemblePackage", () => {
       device: phone,
       generatedAt: "2026-12-21T12:00:00.000Z",
       stubs: [],
+      vacancies: [],
+      contacts: [],
+      ocrCache: [],
       state: [],
       hidden: [],
       tags: [],

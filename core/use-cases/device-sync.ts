@@ -1,6 +1,9 @@
 import {
   DEVICE_SYNC_PROTOCOL,
+  isStubRow,
+  type ContactRow,
   type DeviceInfo,
+  type OcrCacheRow,
   type OwnerPackage,
   type StubVacancy,
   type StateRow,
@@ -11,6 +14,7 @@ import {
   type SyncInventory,
   type SyncMetadata,
   type TombstoneEntity,
+  type VacancyRow,
 } from "../domain/device-sync";
 
 import type { DevicePlatform } from "../domain/device-sync";
@@ -18,6 +22,9 @@ import type { SettingsRepository } from "../ports/repositories";
 
 export interface PackageParts {
   stubs: StubVacancy[];
+  vacancies?: VacancyRow[];
+  contacts?: ContactRow[];
+  ocrCache?: OcrCacheRow[];
   state: StateRow[];
   hidden: HiddenRow[];
   tags: TagRow[];
@@ -57,6 +64,50 @@ export function missingIds(peer: SyncInventory, mine: SyncInventory): string[] {
     .filter((externalId) => !known.has(externalId));
 }
 
+/**
+ * Real vacancy rows `mine` has that `peer` lacks or holds only as a stub.
+ * Stubs never travel as full rows: they would lose to a real row anyway.
+ */
+export function missingVacancyIds(peer: SyncInventory, mine: SyncInventory): string[] {
+  const known = new Map(peer.vacancies.map((row) => [row.externalId, row]));
+  return mine.vacancies
+    .filter((row) => !isStubRow(row.contentHash))
+    .filter((row) => {
+      const other = known.get(row.externalId);
+      return other === undefined || isStubRow(other.contentHash);
+    })
+    .map((row) => row.externalId)
+    .sort();
+}
+
+/** Contact image hashes `mine` has that `peer` lacks. */
+export function missingImageHashes(peer: SyncInventory, mine: SyncInventory): string[] {
+  const known = new Set(peer.images);
+  return mine.images.filter((hash) => !known.has(hash)).sort();
+}
+
+/**
+ * OCR cache keys `mine` has that `peer` lacks, or holds in a weaker state
+ * (invalid where mine is valid, or fewer attempts when both are invalid).
+ */
+export function missingOcrKeys(
+  peer: SyncInventory,
+  mine: SyncInventory,
+): { imageHash: string; engine: string }[] {
+  const keyOf = (row: { imageHash: string; engine: string }): string =>
+    `${row.imageHash}\u0000${row.engine}`;
+  const known = new Map(peer.ocr.map((row) => [keyOf(row), row]));
+  return mine.ocr
+    .filter((row) => {
+      const other = known.get(keyOf(row));
+      if (other === undefined) return true;
+      if (row.valid && !other.valid) return true;
+      return !row.valid && !other.valid && row.attempts > other.attempts;
+    })
+    .map((row) => ({ imageHash: row.imageHash, engine: row.engine }))
+    .sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
+}
+
 /** The newest tombstone for `(entity, key)`, or null when the entity was never deleted. */
 export function newestTombstone(
   rows: TombstoneRow[],
@@ -82,6 +133,9 @@ export function assemblePackage(
     device,
     generatedAt: now.toISOString(),
     stubs: parts.stubs,
+    vacancies: parts.vacancies ?? [],
+    contacts: parts.contacts ?? [],
+    ocrCache: parts.ocrCache ?? [],
     state: parts.state,
     hidden: parts.hidden,
     tags: parts.tags,
