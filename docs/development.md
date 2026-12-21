@@ -84,10 +84,15 @@ dialog checks `releases/latest`, downloads
 `Bobrby-Vacancies-<version>-android.apk` into the app cache, verifies its
 SHA-256 with the native `BobrbyUpdater` plugin and opens Android's package
 installer (handling the one-time «Установка неизвестных приложений»
-permission). `npm run release` runs the desktop build, `android:sync`,
-`android:release` and `scripts/android/collect-apk.mjs`, then attaches the APK
-as the third release asset. The phone acceptance checklist is in `android.md`
-(§Phone acceptance checklist (Phase 15)).
+permission). On the realme phone Android also showed an «Открыть с помощью»
+chooser (choose «Установщик пакетов») and Play Protect warned «Вредоносное
+приложение заблокировано» → «Подробнее» → «Всё равно установить»; the Russian
+owner guide `docs/android/install-ru.md` explains both steps. `npm run release`
+runs the desktop build, `android:sync`, `android:release` and
+`scripts/android/collect-apk.mjs`, then attaches the APK as the third release
+asset. The phone acceptance checklists and the Phase 16 results are in
+`android.md` (§Acceptance results (Phase 16)); the owner guide is
+`docs/android/install-ru.md`.
 
 ## Daily use (behaviour the UI implements)
 
@@ -279,5 +284,7 @@ What to do:
 - `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` explains why the project works this
   way; `docs/architecture/` describes what the code does now.
 - `docs/desktop/install-ru.md` — Russian instructions shipped with the desktop
-  build; `docs/architecture/desktop.md` — what the desktop shell, packaging and
-  updater do.
+  build; `docs/android/install-ru.md` — Russian owner guide for the Android app;
+  `docs/architecture/desktop.md` — what the desktop shell, packaging and
+  updater do; `docs/architecture/android.md` — the Android adapters, updater
+  and acceptance results.

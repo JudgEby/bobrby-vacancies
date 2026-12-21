@@ -241,7 +241,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 16 — Android milestone 6: stabilisation and docs
 
-- [ ] **Goal:** every acceptance check passes and the documentation matches the
+- [x] **Goal:** every acceptance check passes and the documentation matches the
   Android build.
 - **Build:** run the design's acceptance checklist on phone and PC; update
   `docs/architecture/`, `README.md` and the Russian owner guides.

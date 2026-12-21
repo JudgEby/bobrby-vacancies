@@ -4,9 +4,10 @@ A local, single-user bobr.by vacancy tracker: a crawl fills a SQLite file, OCR
 reads contact images; the shared screens run in an Electron window (static UI +
 IPC) and a Capacitor Android shell (`android/`). Nothing leaves the machine.
 
-Status: **Phase 15 done** (Android M5): desktop IPC, APK releases, Android
-updater; next: Phase 16. Design: `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code:
-`docs/architecture/`; order: `docs/ROADMAP.md`.
+Status: **Phase 16 done** (roadmap complete): Android update 1.2.0 verified on
+phone and PC; owner guide in `docs/android/install-ru.md`. Design:
+`DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code: `docs/architecture/`; order:
+`docs/ROADMAP.md`.
 
 ## Workflow
 
@@ -51,7 +52,7 @@ Tests use their own temp SQLite files, never `data/app.db`.
 | `core/` | shared platform-neutral code: `domain/`, `ports/`, `use-cases/` |
 | `adapters/desktop/` | desktop ports: `repositories.ts`, `hash.ts`, `http.ts`, `ocr-engine.ts` |
 | `adapters/capacitor/` | Android ports: SQLite, HTTP, hash, WASM OCR, storage, updater, boot/lifecycle; shared client in `adapters/shared/` |
-| `lib/` | facades over core, SQLite/bridge (`schema`, `migrations`, `db`, `repository`, `sync-runs`, `repositories`), helpers (`search`, `settings`, `sync-*`, `update-*`, `desktop-bridge`) |
+| `lib/` | facades over core, SQLite/bridge tables, and helpers (`search`, `settings`, `sync-*`, `update-*`, `desktop-bridge`) |
 | `scripts/` | `sync.ts`, `release.mjs`, `web-assets.mjs`, `desktop/` and `android/` launchers/`collect-apk.mjs` |
 | `android/` | Capacitor project: Gradle build/signing, `BobrbyStoragePlugin`, `BobrbyUpdaterPlugin`; config in `capacitor.config.ts` |
 | `electron/` | desktop shell: `main.ts`, `app-*.ts`, `ipc-backend.ts`, `packaged-better-sqlite3.ts`, `preload.ts`, `updater.ts`, `update-*.ts`; `electron-builder*.yml` |
@@ -62,6 +63,7 @@ Tests use their own temp SQLite files, never `data/app.db`.
 | `docs/architecture/` | what the code does, per topic |
 | `docs/ROADMAP.md` | build order: one phase per session, with checks |
 | `docs/desktop/` | Russian user guide |
+| `docs/android/` | Russian Android owner guide |
 | `data/` | SQLite file, caches and logs; git-ignored except `.gitkeep` |
 | `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md` | approved design and reasoning |
 

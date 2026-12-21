@@ -11,15 +11,17 @@ Covers: `adapters/capacitor/**` (`sql-driver`, `plugin-driver`, `bytes`,
 rule in `core/domain/sync.ts`.
 Read when: building or installing the Android APK, changing a SQLite adapter or
 migration on Android, changing OCR preprocessing or bundled assets, changing
-startup reconciliation, lifecycle, in-app updates or release signing, or
-running the phone acceptance checklist.
+startup reconciliation, lifecycle, in-app updates or release signing, running
+the phone acceptance checklist, or updating the Android owner guide
+(`docs/android/install-ru.md`).
 
-Status: **Phase 15 done** (Android milestone 5) — the Vite SPA runs in a
+Status: **Phase 16 done** (Android milestone 6) — the Vite SPA runs in a
 Capacitor 8 shell on the owner's phone with its own SQLite database, its own
 in-process crawl and offline OCR; the in-app updater and the release APK
-pipeline are implemented and the update dialog works on the phone (manual
-check against GitHub). The full newer-release download/installer check awaits a
-published release in Phase 16, together with stabilisation and the owner guide.
+pipeline are implemented and the update from 1.1.0 to release 1.2.0 passed on
+the phone (download, SHA-256 check, system installer, data kept). Every design
+acceptance check passed (see Acceptance results (Phase 16)); the Honor 7C
+(Android 8) remains unmeasured. The owner guide is `docs/android/install-ru.md`.
 
 ## Shell and boot order
 
@@ -300,3 +302,57 @@ release is published only on the owner's request. After the owner publishes one:
 3. Confirm a bad digest is refused (checksum error, no installer) and the
    dialog returns to the offer; confirming the installer updates the app over
    the old version without losing the database.
+
+## Acceptance results (Phase 16)
+
+Run on 2026-12-21 on the realme RMX3636 (Android 15, WebView 159.0.8154.107) and
+the owner's Windows PC against release `v1.2.0` (tag at `58e88ad`).
+
+- Fresh install (after uninstall): the first launch creates the database and
+  starts the crawl itself; 819 listings on 17 pages, 721 contact images; the
+  OCR phase completed while airplane mode was on (valid `+375…` phone and e-mail
+  with «распознано автоматически»). Two defects found and fixed: the SQLite
+  plugin's unused encryption touched Android Keystore and failed a fresh
+  install (`androidIsEncryption: false` in `capacitor.config.ts`), and
+  `allowBackup="true"` restored old data from Google backup after an uninstall
+  (`allowBackup="false"`, `fullBackupContent="false"` and
+  `dataExtractionRules="@xml/data_extraction_rules"`). Pinned by
+  `tests/capacitor-config.test.ts`.
+- Second launch: no crawl while the last `ok` run is under 12 h; «Обновить»
+  runs the same crawl and finishes `ok`.
+- Marks, notes, tags, hiding, bulk marks, undo and search: created on the
+  phone, kept after a force-stop/relaunch and after a crawl.
+- Offline: list, search, marks, tags, detail images and contacts work from the
+  local database; an offline «Обновить» ends «не удался», keeps the data and
+  archived nothing; after reconnecting, «Повторить» ends `ok`.
+- Kill mid-crawl: on a base with a fresh completed run the next launch shows
+  «прерван», starts no crawl (12 h rule) and archives nothing; on a fresh base
+  with no completed run the next launch starts a new crawl at once
+  (`tests/core-reconcile.test.ts` pins the retry rule).
+- Partial/failed crawl never archives: `tests/core-sync.test.ts` (partial,
+  under-90% coverage, broken markup) and the offline failure above.
+- APK over previous signed APK and in-app update: the phone's signed 1.1.0
+  data (817 listings, 2 favourite, 2 hidden, tags, undo history, a note) was
+  kept after `adb install -r` and after the in-app update to 1.2.0. The update
+  dialog offered 1.2.0 with the Russian notes, downloaded the APK, verified its
+  SHA-256 and opened the system installer. On this phone Android showed the
+  «Открыть с помощью» chooser (choose «Установщик пакетов»), the one-time
+  «Установка неизвестных приложений» screen (enabled once; «Повторить»
+  installs the verified cached APK without downloading again) and Play
+  Protect's «Вредоносное приложение заблокировано» → «Подробнее» → «Всё равно
+  установить» before the installer finished; these steps are in
+  `docs/android/install-ru.md`.
+- Bad digest refused: a tampered release is not published on purpose; the
+  checksum/download refusal is pinned by `tests/capacitor-updater.test.ts`
+  ("refuses a bad digest or a failed download without installing"),
+  `tests/android-updater-plugin.test.ts` and `tests/update-release.test.ts`.
+- Windows update over the previous 1.1.0 installer kept
+  `%APPDATA%\BobrbyVacancies\app.db` and its seeded mark, note and tag; the
+  portable zip over the old folder kept `data\app.db` and its seeded mark and
+  tag.
+- Databases independent: the phone's tag/note `phase16-phone` is absent from
+  the PC database (only `phase16-pc`); no transfer path exists. Runtime network
+  audit: only `bobr.by`, `api.github.com` release API, the release download
+  and the click-only support link; OCR assets load from the APK (`https://localhost/`).
+- Honor 7C (Android 8) was not connected; the old-WebView compatibility
+  remains unmeasured.

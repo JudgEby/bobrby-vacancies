@@ -258,7 +258,11 @@ the setup exe, the portable copy the zip, from this release); updating by hand
 by closing the program and installing the new setup over the old version or
 extracting the new zip over the same folder keeping `data` stays the fallback
 and the only way from the first 1.0.0 release. The same instructions go into
-`docs/desktop/install-ru.md` when the update process changes.
+`docs/desktop/install-ru.md` when the update process changes. Releases carrying
+the Android APK also cover Android install and update as `docs/android/install-ru.md`
+describes (one-time unknown-sources permission, the «Открыть с помощью»
+chooser's «Установщик пакетов» and Play Protect's «Подробнее» → «Всё равно
+установить» for an unsigned sideload).
 
 ## Updating
 
