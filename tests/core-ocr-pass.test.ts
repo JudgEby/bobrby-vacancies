@@ -121,6 +121,7 @@ function makeFakeRepositories(state: FakeState): Repositories {
     actions: unused as ActionLogRepository,
     syncRuns: unused as SyncRunRepository,
     ocr,
+    deviceSync: unused as import("../core/ports/device-sync").DeviceSyncRepository,
     async transaction<T>(work: (tx: Repositories) => Promise<T>): Promise<T> {
       return work(repositories);
     },

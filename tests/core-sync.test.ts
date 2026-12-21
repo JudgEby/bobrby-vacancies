@@ -344,6 +344,7 @@ function createFakeRepos(options: { failUpsertAfter?: number } = {}): {
     actions: unused as ActionLogRepository,
     syncRuns,
     ocr,
+    deviceSync: unused as import("../core/ports/device-sync").DeviceSyncRepository,
     async transaction<T>(work: (tx: Repositories) => Promise<T>): Promise<T> {
       const snapshot = {
         vacancies: new Map(

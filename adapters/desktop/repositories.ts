@@ -30,6 +30,7 @@ import {
   writePreparedVacancy,
 } from "../../lib/repository";
 import { getSetting, setSetting } from "../../lib/settings";
+import { createDesktopDeviceSyncRepository } from "./device-sync";
 import {
   finishSyncRun,
   getCurrentSyncRun,
@@ -64,6 +65,7 @@ const CHIP_COLUMNS = `id, action, vacancy_id, unp, title, company, prev_status, 
  * queue while its `BEGIN IMMEDIATE` .. `COMMIT` runs.
  */
 export function createDesktopRepositories(db: Database.Database): Repositories {
+  const deviceSyncRepo = createDesktopDeviceSyncRepository(db);
   let queue: Promise<unknown> = Promise.resolve();
   // Marks calls made from inside `transaction(work)` so using the outer
   // repositories there fails loudly instead of queueing behind itself.
@@ -309,6 +311,16 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
               valid ? 1 : 0,
             );
           }),
+      },
+      deviceSync: {
+        readInventory: () => run(() => deviceSyncRepo.readInventory()),
+        buildOwnerPackage: (options) => run(() => deviceSyncRepo.buildOwnerPackage(options)),
+        applyOwnerPackage: (pkg, now, options) =>
+          run(() => deviceSyncRepo.applyOwnerPackage(pkg, now, options)),
+        listDevices: () => run(() => deviceSyncRepo.listDevices()),
+        saveDevice: (device) => run(() => deviceSyncRepo.saveDevice(device)),
+        removeDevice: (id) => run(() => deviceSyncRepo.removeDevice(id)),
+        touchDevice: (id, now) => run(() => deviceSyncRepo.touchDevice(id, now)),
       },
       transaction<T>(work: (tx: Repositories) => Promise<T>): Promise<T> {
         if (txScoped) {

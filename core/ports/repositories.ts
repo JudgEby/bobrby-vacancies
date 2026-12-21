@@ -1,6 +1,7 @@
 import type { ActionChip, ActionLogEntry, NewAction } from "../domain/action-log";
 import type { PreparedVacancy } from "../domain/cards";
 import type { ContactKind } from "../domain/ocr-validate";
+import type { DeviceSyncRepository } from "./device-sync";
 import type { TagFilterState } from "../domain/tag-filter";
 import type { SyncRun, SyncRunPatch } from "../domain/sync";
 import type {
@@ -127,6 +128,7 @@ export interface Repositories {
   actions: ActionLogRepository;
   syncRuns: SyncRunRepository;
   ocr: OcrRepository;
+  deviceSync: DeviceSyncRepository;
   /**
    * Runs several writes as one unit: commits when `work` resolves, rolls back
    * when it rejects, and queues other calls until it settles. Use only the `tx`

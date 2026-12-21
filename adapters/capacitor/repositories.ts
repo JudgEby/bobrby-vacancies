@@ -44,6 +44,7 @@ import type {
 } from "../../core/ports/repositories";
 import { matchesQuery } from "../../lib/search";
 import { bytesOf, bytesToBase64 } from "./bytes";
+import { createCapacitorDeviceSyncRepository } from "./device-sync";
 import type { SqlDriver, SqlRow, SqlValue } from "./sql-driver";
 
 /**
@@ -59,6 +60,7 @@ import type { SqlDriver, SqlRow, SqlValue } from "./sql-driver";
  * queue as usual. The `tx` repositories passed to the work callback always run.
  */
 export function createCapacitorRepositories(driver: SqlDriver): Repositories {
+  const deviceSyncRepo = createCapacitorDeviceSyncRepository(driver);
   let queue: Promise<unknown> = Promise.resolve();
   let insideWork = false;
 
@@ -1249,6 +1251,16 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
         upsertCache: (entry) => run(() => upsertOcrCache(entry)),
         applyContactText: (imageHash, value, valueRaw, valid) =>
           run(() => applyContactText(imageHash, value, valueRaw, valid)),
+      },
+      deviceSync: {
+        readInventory: () => run(() => deviceSyncRepo.readInventory()),
+        buildOwnerPackage: (options) => run(() => deviceSyncRepo.buildOwnerPackage(options)),
+        applyOwnerPackage: (pkg, now, options) =>
+          run(() => deviceSyncRepo.applyOwnerPackage(pkg, now, options)),
+        listDevices: () => run(() => deviceSyncRepo.listDevices()),
+        saveDevice: (device) => run(() => deviceSyncRepo.saveDevice(device)),
+        removeDevice: (id) => run(() => deviceSyncRepo.removeDevice(id)),
+        touchDevice: (id, now) => run(() => deviceSyncRepo.touchDevice(id, now)),
       },
       transaction<T>(work: (tx: Repositories) => Promise<T>): Promise<T> {
         if (txScoped) {
