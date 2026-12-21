@@ -131,7 +131,7 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
           run(() => {
             hideEmployer(db, unp, company, now);
           }),
-        unhideEmployer: (unp) => run(() => unhideEmployer(db, unp)),
+        unhideEmployer: (unp, now) => run(() => unhideEmployer(db, unp, now)),
         getHiddenEmployer: (unp) =>
           run(() => {
             const row = db
@@ -154,8 +154,8 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
             (db.prepare("SELECT id FROM tags").all() as { id: number }[]).map((row) => row.id),
           ),
         create: (name, color, now) => run(() => createTag(db, name, color, now)),
-        update: (id, name, color) => run(() => updateTag(db, id, name, color)),
-        delete: (id) => run(() => deleteTag(db, id)),
+        update: (id, name, color, now) => run(() => updateTag(db, id, name, color, now)),
+        delete: (id, now) => run(() => deleteTag(db, id, now)),
         restore: (snapshot, now) => run(() => restoreTag(db, snapshot, now)),
         vacancyIdsFor: (tagId) =>
           run(() =>

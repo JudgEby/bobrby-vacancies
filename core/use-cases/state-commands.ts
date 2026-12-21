@@ -265,7 +265,7 @@ export async function applyStateCommand(
       }
       case "unhide-employer": {
         const hidden = await tx.state.getHiddenEmployer(command.unp);
-        await tx.state.unhideEmployer(command.unp);
+        await tx.state.unhideEmployer(command.unp, now);
         if (hidden !== null) {
           await tx.actions.record(
             { action: "unhide-employer", unp: command.unp, company: hidden.company },

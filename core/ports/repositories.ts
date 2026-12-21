@@ -45,7 +45,7 @@ export interface StateRepository {
     now: Date,
   ): Promise<void>;
   hideEmployer(unp: string, company: string | null, now: Date): Promise<void>;
-  unhideEmployer(unp: string): Promise<number>;
+  unhideEmployer(unp: string, now?: Date): Promise<number>;
   getHiddenEmployer(unp: string): Promise<{ company: string | null } | null>;
 }
 
@@ -54,8 +54,8 @@ export interface TagRepository {
   get(id: number): Promise<TagRef | null>;
   knownIds(): Promise<number[]>;
   create(name: string, color: string, now: Date): Promise<TagRef>;
-  update(id: number, name: string, color: string): Promise<TagRef>;
-  delete(id: number): Promise<TagRef>;
+  update(id: number, name: string, color: string, now?: Date): Promise<TagRef>;
+  delete(id: number, now?: Date): Promise<TagRef>;
   restore(snapshot: TagSnapshot, now: Date): Promise<TagRef>;
   vacancyIdsFor(tagId: number): Promise<number[]>;
   setVacancyTag(vacancyId: number, tagId: number, attached: boolean, now: Date): Promise<void>;

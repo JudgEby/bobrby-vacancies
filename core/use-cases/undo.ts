@@ -34,7 +34,7 @@ export async function undoAction(
       await tx.tags.restore(snapshot, now);
     } else {
       if (entry.unp === null) throw new UndoNotFoundError(id);
-      if (entry.action === "hide-employer") await tx.state.unhideEmployer(entry.unp);
+      if (entry.action === "hide-employer") await tx.state.unhideEmployer(entry.unp, now);
       else await tx.state.hideEmployer(entry.unp, entry.company, now);
     }
 

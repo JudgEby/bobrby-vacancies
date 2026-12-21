@@ -236,16 +236,40 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
     );
   }
 
+  async function writeTombstone(
+    entity: "employer" | "tag" | "vacancy-tag",
+    key: string,
+    deletedAt: string,
+  ): Promise<void> {
+    await driver.run(
+      `INSERT INTO sync_tombstones (entity, key, deleted_at) VALUES (?, ?, ?)
+       ON CONFLICT(entity, key) DO UPDATE SET deleted_at = excluded.deleted_at
+       WHERE excluded.deleted_at > sync_tombstones.deleted_at`,
+      [entity, key, deletedAt],
+    );
+  }
+
+  async function clearTombstone(
+    entity: "employer" | "tag" | "vacancy-tag",
+    key: string,
+  ): Promise<void> {
+    await driver.run("DELETE FROM sync_tombstones WHERE entity = ? AND key = ?", [entity, key]);
+  }
+
   async function hideEmployer(unp: string, company: string | null, now: Date): Promise<void> {
     await driver.run(
       `INSERT INTO employer_hidden (unp, company, created_at) VALUES (?, ?, ?)
        ON CONFLICT(unp) DO UPDATE SET company = excluded.company`,
       [unp, company, now.toISOString()],
     );
+    await clearTombstone("employer", unp);
   }
 
-  async function unhideEmployer(unp: string): Promise<number> {
+  async function unhideEmployer(unp: string, now?: Date): Promise<number> {
     const info = await driver.run("DELETE FROM employer_hidden WHERE unp = ?", [unp]);
+    if (info.changes > 0) {
+      await writeTombstone("employer", unp, (now ?? new Date()).toISOString());
+    }
     return info.changes;
   }
 
@@ -286,11 +310,14 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
   async function createTag(name: string, color: string, now: Date): Promise<TagRef> {
     const normalised = normaliseTagName(name);
     if (normalised === "") throw new RangeError("tag name must not be empty");
+    const key = tagNameKey(normalised);
     try {
+      const stamp = now.toISOString();
       const info = await driver.run(
-        "INSERT INTO tags (name, name_key, color, created_at) VALUES (?, ?, ?, ?)",
-        [normalised, tagNameKey(normalised), color, now.toISOString()],
+        "INSERT INTO tags (name, name_key, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        [normalised, key, color, stamp, stamp],
       );
+      await clearTombstone("tag", key);
       return { id: info.lastId, name: normalised, color };
     } catch (error) {
       if (isUniqueViolation(error)) throw new TagNameTakenError(normalised);
@@ -298,18 +325,27 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
     }
   }
 
-  async function updateTag(id: number, name: string, color: string): Promise<TagRef> {
-    const existing = await first("SELECT id FROM tags WHERE id = ?", [id]);
+  async function updateTag(
+    id: number,
+    name: string,
+    color: string,
+    now?: Date,
+  ): Promise<TagRef> {
+    const existing = await first("SELECT id, name_key FROM tags WHERE id = ?", [id]);
     if (existing === undefined) throw new TagNotFoundError(id);
     const normalised = normaliseTagName(name);
     if (normalised === "") throw new RangeError("tag name must not be empty");
+    const nextKey = tagNameKey(normalised);
+    const stamp = (now ?? new Date()).toISOString();
     try {
-      await driver.run("UPDATE tags SET name = ?, name_key = ?, color = ? WHERE id = ?", [
-        normalised,
-        tagNameKey(normalised),
-        color,
-        id,
-      ]);
+      await driver.run(
+        "UPDATE tags SET name = ?, name_key = ?, color = ?, updated_at = ? WHERE id = ?",
+        [normalised, nextKey, color, stamp, id],
+      );
+      if (nextKey !== String(existing.name_key)) {
+        await writeTombstone("tag", String(existing.name_key), stamp);
+      }
+      await clearTombstone("tag", nextKey);
     } catch (error) {
       if (isUniqueViolation(error)) throw new TagNameTakenError(normalised);
       throw error;
@@ -318,30 +354,38 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
   }
 
   async function restoreTag(snapshot: TagSnapshot, now: Date): Promise<TagRef> {
+    const key = tagNameKey(snapshot.name);
+    const stamp = now.toISOString();
     try {
       await driver.run(
-        "INSERT INTO tags (id, name, name_key, color, created_at) VALUES (?, ?, ?, ?, ?)",
-        [snapshot.id, snapshot.name, tagNameKey(snapshot.name), snapshot.color, now.toISOString()],
+        "INSERT INTO tags (id, name, name_key, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [snapshot.id, snapshot.name, key, snapshot.color, stamp, stamp],
       );
     } catch (error) {
       if (isUniqueViolation(error)) throw new TagNameTakenError(snapshot.name);
       throw error;
     }
+    await clearTombstone("tag", key);
     for (const vacancyId of snapshot.vacancyIds) {
       const exists = await first("SELECT 1 FROM vacancies WHERE id = ?", [vacancyId]);
       if (exists === undefined) continue;
       await driver.run(
         "INSERT OR IGNORE INTO vacancy_tags (vacancy_id, tag_id, created_at) VALUES (?, ?, ?)",
-        [vacancyId, snapshot.id, now.toISOString()],
+        [vacancyId, snapshot.id, stamp],
       );
+      const vacancy = await first("SELECT external_id FROM vacancies WHERE id = ?", [vacancyId]);
+      if (vacancy !== undefined) {
+        await clearTombstone("vacancy-tag", `${String(vacancy.external_id)}:${key}`);
+      }
     }
     return { id: snapshot.id, name: snapshot.name, color: snapshot.color };
   }
 
-  async function deleteTag(id: number): Promise<TagRef> {
-    const existing = await first("SELECT id, name, color FROM tags WHERE id = ?", [id]);
+  async function deleteTag(id: number, now?: Date): Promise<TagRef> {
+    const existing = await first("SELECT id, name, name_key, color FROM tags WHERE id = ?", [id]);
     if (existing === undefined) throw new TagNotFoundError(id);
     await driver.run("DELETE FROM tags WHERE id = ?", [id]);
+    await writeTombstone("tag", String(existing.name_key), (now ?? new Date()).toISOString());
     return toTagRef(existing);
   }
 
@@ -356,16 +400,25 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
     attached: boolean,
     now: Date,
   ): Promise<void> {
+    const stamp = now.toISOString();
+    const vacancy = await first("SELECT external_id FROM vacancies WHERE id = ?", [vacancyId]);
+    const tag = await first("SELECT name_key FROM tags WHERE id = ?", [tagId]);
+    const key =
+      vacancy !== undefined && tag !== undefined
+        ? `${String(vacancy.external_id)}:${String(tag.name_key)}`
+        : null;
     if (attached) {
       await driver.run(
         "INSERT OR IGNORE INTO vacancy_tags (vacancy_id, tag_id, created_at) VALUES (?, ?, ?)",
-        [vacancyId, tagId, now.toISOString()],
+        [vacancyId, tagId, stamp],
       );
+      if (key !== null) await clearTombstone("vacancy-tag", key);
     } else {
       await driver.run("DELETE FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?", [
         vacancyId,
         tagId,
       ]);
+      if (key !== null) await writeTombstone("vacancy-tag", key, stamp);
     }
   }
 
@@ -1156,7 +1209,7 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
         setVacancyState: (vacancyId, patch, now) =>
           run(() => setVacancyState(vacancyId, patch, now)),
         hideEmployer: (unp, company, now) => run(() => hideEmployer(unp, company, now)),
-        unhideEmployer: (unp) => run(() => unhideEmployer(unp)),
+        unhideEmployer: (unp, now) => run(() => unhideEmployer(unp, now)),
         getHiddenEmployer: (unp) => run(() => getHiddenEmployer(unp)),
       },
       tags: {
@@ -1164,8 +1217,8 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
         get: (id) => run(() => getTag(id)),
         knownIds: () => run(() => knownTagIds()),
         create: (name, color, now) => run(() => createTag(name, color, now)),
-        update: (id, name, color) => run(() => updateTag(id, name, color)),
-        delete: (id) => run(() => deleteTag(id)),
+        update: (id, name, color, now) => run(() => updateTag(id, name, color, now)),
+        delete: (id, now) => run(() => deleteTag(id, now)),
         restore: (snapshot: TagSnapshot, now) => run(() => restoreTag(snapshot, now)),
         vacancyIdsFor: (tagId) => run(() => vacancyIdsForTag(tagId)),
         setVacancyTag: (vacancyId, tagId, attached, now) =>

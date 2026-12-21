@@ -298,6 +298,28 @@ export function setVacancyState(
  * untouched: the tab queries read `employer_hidden`, so nothing is lost when the
  * owner changes their mind.
  */
+/** Records that an entity was deleted at `deletedAt`, so the other device deletes its copy. */
+function writeTombstone(
+  db: Database.Database,
+  entity: "employer" | "tag" | "vacancy-tag",
+  key: string,
+  deletedAt: string,
+): void {
+  db.prepare(
+    `INSERT INTO sync_tombstones (entity, key, deleted_at) VALUES (?, ?, ?)
+     ON CONFLICT(entity, key) DO UPDATE SET deleted_at = excluded.deleted_at
+     WHERE excluded.deleted_at > sync_tombstones.deleted_at`,
+  ).run(entity, key, deletedAt);
+}
+
+function clearTombstone(
+  db: Database.Database,
+  entity: "employer" | "tag" | "vacancy-tag",
+  key: string,
+): void {
+  db.prepare("DELETE FROM sync_tombstones WHERE entity = ? AND key = ?").run(entity, key);
+}
+
 export function hideEmployer(
   db: Database.Database,
   unp: string,
@@ -308,11 +330,17 @@ export function hideEmployer(
     `INSERT INTO employer_hidden (unp, company, created_at) VALUES (?, ?, ?)
      ON CONFLICT(unp) DO UPDATE SET company = excluded.company`,
   ).run(unp, company, now.toISOString());
+  clearTombstone(db, "employer", unp);
 }
 
 /** Deletes the employer's hide mark, so every listing shows again. Returns rows removed. */
-export function unhideEmployer(db: Database.Database, unp: string): number {
+export function unhideEmployer(
+  db: Database.Database,
+  unp: string,
+  now: Date = new Date(),
+): number {
   const info = db.prepare("DELETE FROM employer_hidden WHERE unp = ?").run(unp);
+  if (info.changes > 0) writeTombstone(db, "employer", unp, now.toISOString());
   return info.changes;
 }
 
@@ -363,9 +391,13 @@ export function createTag(
   const normalised = normaliseTagName(name);
   if (normalised === "") throw new RangeError("tag name must not be empty");
   try {
+    const stamp = now.toISOString();
     const info = db
-      .prepare("INSERT INTO tags (name, name_key, color, created_at) VALUES (?, ?, ?, ?)")
-      .run(normalised, tagNameKey(normalised), color, now.toISOString());
+      .prepare(
+        "INSERT INTO tags (name, name_key, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(normalised, tagNameKey(normalised), color, stamp, stamp);
+    clearTombstone(db, "tag", tagNameKey(normalised));
     return { id: Number(info.lastInsertRowid), name: normalised, color };
   } catch (error) {
     if (isUniqueViolation(error)) throw new TagNameTakenError(normalised);
@@ -373,26 +405,36 @@ export function createTag(
   }
 }
 
-/** Renames and recolours one tag; its own case change is not a duplicate. */
+/**
+ * Renames and recolours one tag; its own case change is not a duplicate. A
+ * rename changes `name_key`, so the old key gets a tombstone: the other device
+ * sees a deletion of the old name and an arrival of the new one.
+ */
 export function updateTag(
   db: Database.Database,
   id: number,
   name: string,
   color: string,
+  now: Date = new Date(),
 ): TagRef {
-  const existing = db.prepare("SELECT id FROM tags WHERE id = ?").get(id) as
-    | { id: number }
+  const existing = db.prepare("SELECT id, name_key FROM tags WHERE id = ?").get(id) as
+    | { id: number; name_key: string }
     | undefined;
   if (existing === undefined) throw new TagNotFoundError(id);
   const normalised = normaliseTagName(name);
   if (normalised === "") throw new RangeError("tag name must not be empty");
+  const nextKey = tagNameKey(normalised);
+  const stamp = now.toISOString();
   try {
-    db.prepare("UPDATE tags SET name = ?, name_key = ?, color = ? WHERE id = ?").run(
-      normalised,
-      tagNameKey(normalised),
-      color,
-      id,
-    );
+    db.transaction((): void => {
+      db.prepare(
+        "UPDATE tags SET name = ?, name_key = ?, color = ?, updated_at = ? WHERE id = ?",
+      ).run(normalised, nextKey, color, stamp, id);
+      if (nextKey !== existing.name_key) {
+        writeTombstone(db, "tag", existing.name_key, stamp);
+      }
+      clearTombstone(db, "tag", nextKey);
+    })();
   } catch (error) {
     if (isUniqueViolation(error)) throw new TagNameTakenError(normalised);
     throw error;
@@ -410,40 +452,49 @@ export function restoreTag(
   snapshot: TagSnapshot,
   now: Date = new Date(),
 ): TagRef {
+  const stamp = now.toISOString();
   const run = db.transaction((): TagRef => {
+    const key = tagNameKey(snapshot.name);
     try {
       db.prepare(
-        "INSERT INTO tags (id, name, name_key, color, created_at) VALUES (?, ?, ?, ?, ?)",
-      ).run(
-        snapshot.id,
-        snapshot.name,
-        tagNameKey(snapshot.name),
-        snapshot.color,
-        now.toISOString(),
-      );
+        "INSERT INTO tags (id, name, name_key, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(snapshot.id, snapshot.name, key, snapshot.color, stamp, stamp);
     } catch (error) {
       if (isUniqueViolation(error)) throw new TagNameTakenError(snapshot.name);
       throw error;
     }
+    clearTombstone(db, "tag", key);
     for (const vacancyId of snapshot.vacancyIds) {
       const exists = db.prepare("SELECT 1 FROM vacancies WHERE id = ?").get(vacancyId);
       if (exists === undefined) continue;
       db.prepare(
         "INSERT OR IGNORE INTO vacancy_tags (vacancy_id, tag_id, created_at) VALUES (?, ?, ?)",
-      ).run(vacancyId, snapshot.id, now.toISOString());
+      ).run(vacancyId, snapshot.id, stamp);
+      clearVacancyTagTombstone(db, vacancyId, key);
     }
     return { id: snapshot.id, name: snapshot.name, color: snapshot.color };
   });
   return run();
 }
 
+function clearVacancyTagTombstone(db: Database.Database, vacancyId: number, nameKey: string): void {
+  const row = db.prepare("SELECT external_id FROM vacancies WHERE id = ?").get(vacancyId) as
+    | { external_id: string }
+    | undefined;
+  if (row === undefined) return;
+  clearTombstone(db, "vacancy-tag", `${row.external_id}:${nameKey}`);
+}
+
 /** Removes one tag; every link to it goes with it. Returns what was removed. */
-export function deleteTag(db: Database.Database, id: number): TagRef {
-  const existing = db.prepare("SELECT id, name, color FROM tags WHERE id = ?").get(id) as
-    | TagDbRow
+export function deleteTag(db: Database.Database, id: number, now: Date = new Date()): TagRef {
+  const existing = db.prepare("SELECT id, name, name_key, color FROM tags WHERE id = ?").get(id) as
+    | (TagDbRow & { name_key: string })
     | undefined;
   if (existing === undefined) throw new TagNotFoundError(id);
-  db.prepare("DELETE FROM tags WHERE id = ?").run(id);
+  db.transaction((): void => {
+    db.prepare("DELETE FROM tags WHERE id = ?").run(id);
+    writeTombstone(db, "tag", existing.name_key, now.toISOString());
+  })();
   return toTagRef(existing);
 }
 
@@ -456,15 +507,25 @@ export function setVacancyTag(
   now: Date = new Date(),
 ): void {
   const run = db.transaction((): void => {
+    const stamp = now.toISOString();
+    const vacancy = db.prepare("SELECT external_id FROM vacancies WHERE id = ?").get(vacancyId) as
+      | { external_id: string }
+      | undefined;
+    const tag = db.prepare("SELECT name_key FROM tags WHERE id = ?").get(tagId) as
+      | { name_key: string }
+      | undefined;
+    const key = vacancy && tag ? `${vacancy.external_id}:${tag.name_key}` : null;
     if (attached) {
       db.prepare(
         "INSERT OR IGNORE INTO vacancy_tags (vacancy_id, tag_id, created_at) VALUES (?, ?, ?)",
-      ).run(vacancyId, tagId, now.toISOString());
+      ).run(vacancyId, tagId, stamp);
+      if (key !== null) clearTombstone(db, "vacancy-tag", key);
     } else {
       db.prepare("DELETE FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?").run(
         vacancyId,
         tagId,
       );
+      if (key !== null) writeTombstone(db, "vacancy-tag", key, stamp);
     }
   });
   run();

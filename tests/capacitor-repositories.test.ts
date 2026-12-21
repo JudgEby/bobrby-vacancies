@@ -92,6 +92,8 @@ const TABLES: Record<string, string> = {
   action_log: "SELECT * FROM action_log ORDER BY id",
   sync_runs: "SELECT * FROM sync_runs ORDER BY id",
   ocr_cache: "SELECT * FROM ocr_cache ORDER BY image_hash, engine",
+  sync_tombstones: "SELECT * FROM sync_tombstones ORDER BY entity, key",
+  sync_devices: "SELECT * FROM sync_devices ORDER BY id",
 };
 
 function dump(db: Database.Database): Record<string, unknown[]> {
@@ -134,16 +136,16 @@ async function runScript(repos: Repositories): Promise<Record<string, number>> {
   await repos.state.setVacancyState(a.id, { status: "favorite", note: "позвонить" }, t1);
   await repos.state.setVacancyState(b.id, { status: "responded" }, t1);
   await repos.state.hideEmployer("200000000", "ООО Ромашка", t1);
-  const unhidden = await repos.state.unhideEmployer("200000000");
+  const unhidden = await repos.state.unhideEmployer("200000000", t1);
   await repos.state.hideEmployer("300000000", "ЧТУП", t1);
 
   const urgent = await repos.tags.create("  Срочно ", "red", t1);
   const delivery = await repos.tags.create("Доставка", "green", t1);
-  const renamed = await repos.tags.update(urgent.id, "Срочно!", "blue");
+  const renamed = await repos.tags.update(urgent.id, "Срочно!", "blue", t2);
   await repos.tags.setVacancyTag(a.id, urgent.id, true, t2);
   await repos.tags.setVacancyTag(b.id, urgent.id, true, t2);
   await repos.tags.setVacancyTag(a.id, delivery.id, true, t2);
-  const deleted = await repos.tags.delete(delivery.id);
+  const deleted = await repos.tags.delete(delivery.id, t2);
   const restored = await repos.tags.restore(
     { ...deleted, vacancyIds: [a.id, 999999] },
     t2,

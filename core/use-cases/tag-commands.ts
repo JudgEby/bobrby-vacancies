@@ -103,7 +103,7 @@ export async function applyTagCommand(
   now: Date = new Date(),
 ): Promise<TagRef> {
   if (command.action === "update") {
-    return repos.tags.update(command.id, command.name, command.color);
+    return repos.tags.update(command.id, command.name, command.color, now);
   }
 
   if (command.action === "delete") {
@@ -111,7 +111,7 @@ export async function applyTagCommand(
     // chip must remember what to reattach.
     return repos.transaction(async (tx) => {
       const vacancyIds = await tx.tags.vacancyIdsFor(command.id);
-      const tag = await tx.tags.delete(command.id);
+      const tag = await tx.tags.delete(command.id, now);
       await tx.actions.record({ action: "tag-delete", tag, vacancyIds }, now);
       return tag;
     });
