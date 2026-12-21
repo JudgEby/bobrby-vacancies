@@ -12,6 +12,13 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: "https",
   },
+  plugins: {
+    CapacitorSQLite: {
+      // The database is plain SQLite ("no-encryption"); the plugin's default
+      // encryption setup touches Android Keystore and failed on a fresh install.
+      androidIsEncryption: false,
+    },
+  },
 };
 
 export default config;

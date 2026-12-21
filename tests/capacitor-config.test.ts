@@ -33,6 +33,13 @@ describe("Capacitor Android configuration", () => {
     );
   });
 
+  it("disables the SQLite plugin's unused encryption so a fresh install opens without the keystore", () => {
+    const plugins = (config as {
+      plugins?: { CapacitorSQLite?: { androidIsEncryption?: boolean } };
+    }).plugins;
+    expect(plugins?.CapacitorSQLite?.androidIsEncryption).toBe(false);
+  });
+
   it("wires the asset copy into the web build", () => {
     const pkg = JSON.parse(text("package.json")) as { scripts: Record<string, string> };
     expect(pkg.scripts["web:assets"]).toBe("node scripts/web-assets.mjs");
