@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prepareVacancy } from "../../core/domain/cards";
 import {
   DEVICE_SYNC_PROTOCOL,
+  encodeTagAlias,
   type DeviceInfo,
   type HiddenRow,
   type LinkRow,
@@ -330,6 +331,52 @@ export function runDeviceSyncContractTests(label: string, make: DeviceSyncContra
       const own = await readBack();
       expect(own.tags.map((row) => row.nameKey)).toEqual(["курьер"]);
       expect(own.links).toEqual([]);
+    });
+
+    it("does not let a later deletion of the renamed tag delete a fresh tag under the old name", async () => {
+      const t1 = "2026-12-20T10:00:00.000Z";
+      const t2 = "2026-12-21T10:00:00.000Z";
+      const t3 = "2026-12-21T11:00:00.000Z";
+      const t4 = "2026-12-21T12:00:00.000Z";
+      const vacancy = await repos.vacancies.upsert(await prepare({ externalId: "15_1001" }), new Date(t1));
+      const tag = await repos.tags.create("Доставка", "blue", new Date(t1));
+      await repos.tags.setVacancyTag(vacancy.id, tag.id, true, new Date(t1));
+      await repos.tags.update(tag.id, "Курьер", "blue", new Date(t2));
+      const renewed = await repos.tags.create("Доставка", "green", new Date(t3));
+      await repos.tags.setVacancyTag(vacancy.id, renewed.id, true, new Date(t3));
+
+      await deviceSync.applyOwnerPackage(
+        pkg({
+          stubs: [stub("15_1001")],
+          tombstones: [tombstoneRow("tag", "курьер", t4)],
+        }),
+        NOW,
+      );
+      const own = await readBack();
+      expect(own.tags.map((row) => row.nameKey)).toEqual(["доставка"]);
+      expect(own.links).toEqual([linkRow("15_1001", "доставка", t3)]);
+    });
+
+    it("honours a rename break arriving in the package", async () => {
+      const t1 = "2026-12-20T10:00:00.000Z";
+      const t2 = "2026-12-21T10:00:00.000Z";
+      const t3 = "2026-12-21T11:00:00.000Z";
+      const t4 = "2026-12-21T12:00:00.000Z";
+      const aliasKey = encodeTagAlias("доставка", "курьер");
+      await deviceSync.applyOwnerPackage(
+        pkg({
+          stubs: [stub("15_1001")],
+          tags: [tagRow("Курьер", t2), tagRow("Доставка", t3)],
+          tombstones: [
+            tombstoneRow("tag-alias", aliasKey, t2),
+            tombstoneRow("tag-alias-break", aliasKey, t3),
+            tombstoneRow("tag", "курьер", t4),
+          ],
+        }),
+        NOW,
+      );
+      const own = await readBack();
+      expect(own.tags.map((row) => row.nameKey)).toEqual(["доставка"]);
     });
 
     it("maps a tag deleted under the old name to the renamed tag", async () => {

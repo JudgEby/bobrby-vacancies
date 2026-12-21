@@ -96,7 +96,8 @@ ISO 8601 UTC strings compared as text. The pure rules live in
 - `vacancy_tags` — match `(external_id, tag name_key)`; the newer
   `created_at` wins; a tombstone `(vacancy-tag, externalId:nameKey)` detaches.
 - `sync_tombstones` — `(entity, key, deleted_at)`, entity in `employer`, `tag`,
-  `vacancy-tag`, `tag-alias`; the newest `deleted_at` per key is kept. Owner
+  `vacancy-tag`, `tag-alias`, `tag-alias-break`; the newest `deleted_at` per
+  key is kept. Owner
   actions write them in the same step as the delete (`deleteTag`,
   `unhideEmployer`, detaching `setVacancyTag`, the old key of `updateTag`), and
   the inverse action clears it.
@@ -108,7 +109,11 @@ ISO 8601 UTC strings compared as text. The pure rules live in
   lookups of tombstone or link for a name consider all its aliases. So a
   detach or a tag deletion sent by a device that still knows the old name
   reaches the renamed tag, and a tag created anew after a deletion is newer
-  than the old tombstone.
+  than the old tombstone. A `tag-alias-break` row (key the same
+  `[oldKey, newKey]` JSON, written by `createTag` and by a rename into a name
+  from an alias group) retires pairs at or before its time
+  (`activeTagAliases`), so a fresh tag under an old name never inherits the
+  renamed tag's deletions.
 - A repeated `hideEmployer` refreshes `created_at`, so the later edit wins as
   everywhere else.
 - A state row whose vacancy is neither local nor stubbed is skipped and

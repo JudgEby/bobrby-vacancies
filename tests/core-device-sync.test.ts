@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  activeTagAliases,
   decodeTagAlias,
   encodeTagAlias,
   isNewer,
@@ -8,7 +9,6 @@ import {
   pickLink,
   pickState,
   pickTag,
-  resolveTagAlias,
   tagAliasGroup,
   tombstoneKey,
   type HiddenRow,
@@ -156,14 +156,26 @@ describe("tag rename aliases", () => {
     expect(decodeTagAlias('["only-one"]')).toBeNull();
   });
 
-  it("follows a chain of renames to the current name", () => {
-    const pairs = [
-      { from: "доставка", to: "курьер" },
-      { from: "курьер", to: "развозка" },
+  it("drops a rename pair once a new tag takes the old name", () => {
+    const aliases = [
+      { from: "доставка", to: "курьер", at: "2026-12-21T10:00:00.000Z" },
+      { from: "склад", to: "склад-2", at: "2026-12-21T10:00:00.000Z" },
     ];
-    expect(resolveTagAlias("доставка", pairs)).toBe("развозка");
-    expect(resolveTagAlias("развозка", pairs)).toBe("развозка");
-    expect(resolveTagAlias("склад", pairs)).toBe("склад");
+    const breaks = [{ from: "доставка", to: "курьер", at: "2026-12-21T11:00:00.000Z" }];
+    expect(activeTagAliases(aliases, breaks)).toEqual([
+      { from: "склад", to: "склад-2" },
+    ]);
+    expect(
+      activeTagAliases(aliases, [
+        { from: "доставка", to: "курьер", at: "2026-12-21T09:00:00.000Z" },
+      ]),
+    ).toHaveLength(2);
+  });
+
+  it("keeps a rename that happened again after the break", () => {
+    const aliases = [{ from: "доставка", to: "курьер", at: "2026-12-21T12:00:00.000Z" }];
+    const breaks = [{ from: "доставка", to: "курьер", at: "2026-12-21T11:00:00.000Z" }];
+    expect(activeTagAliases(aliases, breaks)).toEqual([{ from: "доставка", to: "курьер" }]);
   });
 
   it("collects every equivalent name in both directions", () => {

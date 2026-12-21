@@ -89,7 +89,13 @@ function readInventory(value: unknown): SyncInventory {
 }
 
 const VACANCY_STATUSES = new Set(["none", "favorite", "responded", "hidden"]);
-const TOMBSTONE_ENTITIES = new Set(["employer", "tag", "vacancy-tag", "tag-alias"]);
+const TOMBSTONE_ENTITIES = new Set([
+  "employer",
+  "tag",
+  "vacancy-tag",
+  "tag-alias",
+  "tag-alias-break",
+]);
 
 function requiredString(value: unknown, field: string): string {
   if (typeof value !== "string") throw new HttpError(400, `Некорректное поле ${field}`);

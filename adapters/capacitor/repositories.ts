@@ -8,7 +8,7 @@ import {
   type NewAction,
 } from "../../core/domain/action-log";
 import type { PreparedVacancy } from "../../core/domain/cards";
-import { encodeTagAlias } from "../../core/domain/device-sync";
+import { decodeTagAlias, encodeTagAlias } from "../../core/domain/device-sync";
 import {
   TagNameTakenError,
   TagNotFoundError,
@@ -240,7 +240,7 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
   }
 
   async function writeTombstone(
-    entity: "employer" | "tag" | "vacancy-tag" | "tag-alias",
+    entity: "employer" | "tag" | "vacancy-tag" | "tag-alias" | "tag-alias-break",
     key: string,
     deletedAt: string,
   ): Promise<void> {
@@ -257,6 +257,16 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
     key: string,
   ): Promise<void> {
     await driver.run("DELETE FROM sync_tombstones WHERE entity = ? AND key = ?", [entity, key]);
+  }
+
+  async function breakTagAliases(key: string, stamp: string): Promise<void> {
+    const rows = await all("SELECT key FROM sync_tombstones WHERE entity = 'tag-alias'");
+    for (const row of rows) {
+      const pair = decodeTagAlias(String(row.key));
+      if (pair !== null && (pair.from === key || pair.to === key)) {
+        await writeTombstone("tag-alias-break", String(row.key), stamp);
+      }
+    }
   }
 
   async function hideEmployer(unp: string, company: string | null, now: Date): Promise<void> {
@@ -321,6 +331,7 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
         [normalised, key, color, stamp, stamp],
       );
       await clearTombstone("tag", key);
+      await breakTagAliases(key, stamp);
       return { id: info.lastId, name: normalised, color };
     } catch (error) {
       if (isUniqueViolation(error)) throw new TagNameTakenError(normalised);
@@ -346,6 +357,7 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
         [normalised, nextKey, color, stamp, id],
       );
       if (nextKey !== String(existing.name_key)) {
+        await breakTagAliases(nextKey, stamp);
         await writeTombstone("tag", String(existing.name_key), stamp);
         await writeTombstone(
           "tag-alias",

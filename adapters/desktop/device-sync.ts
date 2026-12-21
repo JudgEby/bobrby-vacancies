@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 
 import {
+  activeTagAliases,
   decodeTagAlias,
   pickHidden,
   pickLink,
@@ -16,6 +17,7 @@ import {
   type StubVacancy,
   type SyncInventory,
   type TagAliasPair,
+  type TagAliasRecord,
   type TagRow,
   type TombstoneEntity,
   type TombstoneRow,
@@ -110,19 +112,24 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
     ).run(row.entity, row.key, row.deletedAt);
   }
 
-  /** Rename pairs oldest first, so resolving a chain picks the latest name. */
+  /** Rename pairs still in force; a later break (a new tag took the name) retires one. */
   function aliasPairs(): TagAliasPair[] {
     const rows = db
       .prepare(
-        "SELECT key FROM sync_tombstones WHERE entity = 'tag-alias' ORDER BY deleted_at, key",
+        `SELECT entity, key, deleted_at FROM sync_tombstones
+         WHERE entity IN ('tag-alias', 'tag-alias-break') ORDER BY deleted_at, key`,
       )
-      .all() as { key: string }[];
-    const pairs: TagAliasPair[] = [];
+      .all() as { entity: string; key: string; deleted_at: string }[];
+    const aliases: TagAliasRecord[] = [];
+    const breaks: TagAliasRecord[] = [];
     for (const row of rows) {
       const pair = decodeTagAlias(row.key);
-      if (pair !== null) pairs.push(pair);
+      if (pair === null) continue;
+      const record = { ...pair, at: row.deleted_at };
+      if (row.entity === "tag-alias") aliases.push(record);
+      else breaks.push(record);
     }
-    return pairs;
+    return activeTagAliases(aliases, breaks);
   }
 
   /** The newest tag tombstone under any name this tag ever carried. */
@@ -164,7 +171,7 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
   }
 
   function applyTombstone(row: TombstoneRow): void {
-    if (row.entity === "tag-alias") {
+    if (row.entity === "tag-alias" || row.entity === "tag-alias-break") {
       recordTombstone(row);
       return;
     }
@@ -389,11 +396,13 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
 
         // Renames first, so a deletion arriving under an old name is mapped
         // to the tag's current name before it is applied.
+        const isAlias = (entity: TombstoneRow["entity"]): boolean =>
+          entity === "tag-alias" || entity === "tag-alias-break";
         for (const tombstone of pkg.tombstones) {
-          if (tombstone.entity === "tag-alias") applyTombstone(tombstone);
+          if (isAlias(tombstone.entity)) applyTombstone(tombstone);
         }
         for (const tombstone of pkg.tombstones) {
-          if (tombstone.entity !== "tag-alias") applyTombstone(tombstone);
+          if (!isAlias(tombstone.entity)) applyTombstone(tombstone);
         }
 
         for (const remote of pkg.state) {

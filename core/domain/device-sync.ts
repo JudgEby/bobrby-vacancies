@@ -59,11 +59,40 @@ export interface LinkRow {
   createdAt: string;
 }
 
-export type TombstoneEntity = "employer" | "tag" | "vacancy-tag" | "tag-alias";
+export type TombstoneEntity =
+  | "employer"
+  | "tag"
+  | "vacancy-tag"
+  | "tag-alias"
+  | "tag-alias-break";
 
 export interface TagAliasPair {
   from: string;
   to: string;
+}
+
+export interface TagAliasRecord extends TagAliasPair {
+  at: string;
+}
+
+/**
+ * The rename pairs still in force: a break recorded at or after the rename
+ * (the name was taken by a new tag) ends that pair, so a fresh tag under an
+ * old name never inherits the renamed tag's deletions.
+ */
+export function activeTagAliases(
+  aliases: TagAliasRecord[],
+  breaks: TagAliasRecord[],
+): TagAliasPair[] {
+  return aliases
+    .filter(
+      (alias) =>
+        !breaks.some(
+          (stop) =>
+            stop.from === alias.from && stop.to === alias.to && stop.at >= alias.at,
+        ),
+    )
+    .map((alias) => ({ from: alias.from, to: alias.to }));
 }
 
 /** A rename recorded as a tombstone row: `tag-alias` with key `JSON.stringify([oldKey, newKey])`. */
@@ -83,21 +112,7 @@ export function decodeTagAlias(key: string): TagAliasPair | null {
   return null;
 }
 
-/** Follows rename pairs (oldest first, so the latest rename wins) to the current name key. */
-export function resolveTagAlias(nameKey: string, pairs: TagAliasPair[]): string {
-  let current = nameKey;
-  for (let hop = 0; hop < 20; hop += 1) {
-    let next: string | null = null;
-    for (const pair of pairs) {
-      if (pair.from === current) next = pair.to;
-    }
-    if (next === null || next === current) return current;
-    current = next;
-  }
-  return current;
-}
-
-/** Every name key equivalent to `nameKey` through renames, in both directions. */
+/** Every name key equivalent to `nameKey` through active renames, in both directions. */
 export function tagAliasGroup(nameKey: string, pairs: TagAliasPair[]): string[] {
   const seen = new Set<string>([nameKey]);
   const queue = [nameKey];

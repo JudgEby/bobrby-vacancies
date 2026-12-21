@@ -8,7 +8,7 @@ import {
   type PreparedContact,
   type PreparedVacancy,
 } from "../core/domain/cards";
-import { encodeTagAlias } from "../core/domain/device-sync";
+import { decodeTagAlias, encodeTagAlias } from "../core/domain/device-sync";
 import {
   TagNameTakenError,
   TagNotFoundError,
@@ -302,7 +302,7 @@ export function setVacancyState(
 /** Records that an entity was deleted at `deletedAt`, so the other device deletes its copy. */
 function writeTombstone(
   db: Database.Database,
-  entity: "employer" | "tag" | "vacancy-tag" | "tag-alias",
+  entity: "employer" | "tag" | "vacancy-tag" | "tag-alias" | "tag-alias-break",
   key: string,
   deletedAt: string,
 ): void {
@@ -319,6 +319,22 @@ function clearTombstone(
   key: string,
 ): void {
   db.prepare("DELETE FROM sync_tombstones WHERE entity = ? AND key = ?").run(entity, key);
+}
+
+/**
+ * A new tag instance takes over an old name: every rename pair touching that
+ * name stops being in force, so deletions of the renamed tag never reach it.
+ */
+function breakTagAliases(db: Database.Database, key: string, stamp: string): void {
+  const rows = db.prepare("SELECT key FROM sync_tombstones WHERE entity = 'tag-alias'").all() as {
+    key: string;
+  }[];
+  for (const row of rows) {
+    const pair = decodeTagAlias(row.key);
+    if (pair !== null && (pair.from === key || pair.to === key)) {
+      writeTombstone(db, "tag-alias-break", row.key, stamp);
+    }
+  }
 }
 
 export function hideEmployer(
@@ -399,6 +415,7 @@ export function createTag(
       )
       .run(normalised, tagNameKey(normalised), color, stamp, stamp);
     clearTombstone(db, "tag", tagNameKey(normalised));
+    breakTagAliases(db, tagNameKey(normalised), stamp);
     return { id: Number(info.lastInsertRowid), name: normalised, color };
   } catch (error) {
     if (isUniqueViolation(error)) throw new TagNameTakenError(normalised);
@@ -432,6 +449,7 @@ export function updateTag(
         "UPDATE tags SET name = ?, name_key = ?, color = ?, updated_at = ? WHERE id = ?",
       ).run(normalised, nextKey, color, stamp, id);
       if (nextKey !== existing.name_key) {
+        breakTagAliases(db, nextKey, stamp);
         writeTombstone(db, "tag", existing.name_key, stamp);
         writeTombstone(db, "tag-alias", encodeTagAlias(existing.name_key, nextKey), stamp);
       }

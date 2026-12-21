@@ -1,4 +1,5 @@
 import {
+  activeTagAliases,
   decodeTagAlias,
   pickHidden,
   pickLink,
@@ -14,6 +15,7 @@ import {
   type StubVacancy,
   type SyncInventory,
   type TagAliasPair,
+  type TagAliasRecord,
   type TagRow,
   type TombstoneEntity,
   type TombstoneRow,
@@ -64,14 +66,19 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
 
   async function aliasPairs(): Promise<TagAliasPair[]> {
     const rows = await all(
-      "SELECT key FROM sync_tombstones WHERE entity = 'tag-alias' ORDER BY deleted_at, key",
+      `SELECT entity, key, deleted_at FROM sync_tombstones
+       WHERE entity IN ('tag-alias', 'tag-alias-break') ORDER BY deleted_at, key`,
     );
-    const pairs: TagAliasPair[] = [];
+    const aliases: TagAliasRecord[] = [];
+    const breaks: TagAliasRecord[] = [];
     for (const row of rows) {
       const pair = decodeTagAlias(text(row.key));
-      if (pair !== null) pairs.push(pair);
+      if (pair === null) continue;
+      const record = { ...pair, at: text(row.deleted_at) };
+      if (text(row.entity) === "tag-alias") aliases.push(record);
+      else breaks.push(record);
     }
-    return pairs;
+    return activeTagAliases(aliases, breaks);
   }
 
   async function getTagTombstone(nameKey: string): Promise<TombstoneRow | null> {
@@ -116,7 +123,7 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
   }
 
   async function applyTombstone(row: TombstoneRow): Promise<void> {
-    if (row.entity === "tag-alias") {
+    if (row.entity === "tag-alias" || row.entity === "tag-alias-break") {
       await recordTombstone(row);
       return;
     }
@@ -350,11 +357,13 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
           if ((await findVacancy(stub.externalId)) === null) await insertStub(stub);
         }
 
+        const isAlias = (entity: TombstoneRow["entity"]): boolean =>
+          entity === "tag-alias" || entity === "tag-alias-break";
         for (const tombstone of pkg.tombstones) {
-          if (tombstone.entity === "tag-alias") await applyTombstone(tombstone);
+          if (isAlias(tombstone.entity)) await applyTombstone(tombstone);
         }
         for (const tombstone of pkg.tombstones) {
-          if (tombstone.entity !== "tag-alias") await applyTombstone(tombstone);
+          if (!isAlias(tombstone.entity)) await applyTombstone(tombstone);
         }
 
         for (const remote of pkg.state) {
