@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BobrbyStoragePlugin.class);
         registerPlugin(BobrbyUpdaterPlugin.class);
+        registerPlugin(BobrbyDiscoveryPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
