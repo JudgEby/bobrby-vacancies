@@ -4,8 +4,8 @@ A local, single-user bobr.by vacancy tracker: a crawl fills a SQLite file, OCR
 reads contact images; the shared screens run in an Electron window (static UI +
 IPC) and a Capacitor Android shell (`android/`). Nothing leaves the machine.
 
-Status: **Phase 17 done** (device sync, the owner's layer); next is Phase 18
-(catalogue). Design: `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code:
+Status: **Phase 18 implemented** (device sync: catalogue), awaiting the
+phone checklist. Design: `DESIGN_DOCUMENT_BOBRBY_VACANCIES.md`; code:
 `docs/architecture/`; order: `docs/ROADMAP.md`.
 
 ## Workflow

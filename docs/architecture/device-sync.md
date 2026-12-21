@@ -11,9 +11,7 @@ Covers: `core/domain/device-sync.ts`, `core/ports/device-sync.ts`,
 Read when: changing the sync protocol, the merge rules, the desktop receiver,
 the phone client or the merge-or-replace choice on the first sync.
 
-Status: implemented (Phase 17, the owner's layer). The catalogue part —
-full vacancies, contacts, contact images and the OCR cache — is
-**Planned (not implemented)** and is Phase 18 of `docs/ROADMAP.md`.
+Status: implemented (Phase 17, the owner's layer; Phase 18, the catalogue).
 
 ## What travels
 
@@ -23,14 +21,23 @@ of data are kept apart:
 | Group | Tables | Direction |
 |---|---|---|
 | Owner layer | `vacancy_state`, `employer_hidden`, `tags`, `vacancy_tags` | both ways, later edit wins |
-| Catalogue | `vacancies`, `vacancy_contacts`, `contact_images`, `ocr_cache` | Phase 17 sends only vacancy stubs (below); the full catalogue is Phase 18 |
+| Catalogue | `vacancies`, `vacancy_contacts`, `contact_images`, `ocr_cache` | both ways, missing rows only |
 | Local | `sync_runs`, `action_log`, `settings` | never sent; `action_log` is wiped when this side is replaced |
 
 A **stub** is the minimal vacancy row (`content_hash = 'stub'`, empty
 descriptions) that travels with owner data for a vacancy the other side does
 not know: the mark lands on a visible card, and a real row from a later crawl
 always replaces it. `buildOwnerPackage` sends stubs only for ids the peer
-lacks and that appear in its state or tag links.
+lacks and that appear in its state or tag links, and never for ids whose
+full row travels in the same package.
+
+The catalogue travels as full vacancy rows (`VacancyRow`), their contacts
+(`ContactRow`) and OCR cache rows (`OcrCacheRow`), without image bytes. The
+phone sends the rows the desktop lacks (a missing vacancy, or one the desktop
+has only as a stub) and the OCR rows the desktop lacks or has in a weaker
+state; contacts travel with the full vacancies they belong to. The desktop
+answers with the rows the phone's inventory lacks. Contact images travel
+separately in batches of up to 100 (`IMAGE_BATCH_LIMIT`).
 
 ## Identity, pairing and discovery
 
@@ -53,11 +60,13 @@ lacks and that appear in its state or tag links.
   screen's «Найти компьютер заново» re-runs discovery, so a new DHCP address
   does not need a new pairing.
 
-## Protocol (v1, prefix `/device-sync/v1`)
+## Protocol (v2, prefix `/device-sync/v1`)
 
 The client (Android) drives every call; the desktop never connects out.
 Bodies are JSON; requests may be gzip-encoded, answers are gzipped when the
-request accepts gzip. Body limit 8 MB.
+request accepts gzip. Body limit 8 MB. Protocol 2 widened the inventory and
+the exchange package with catalogue rows; the prefix stayed `/device-sync/v1`,
+so an old app gets the «Обновите приложение» refusal.
 
 | Endpoint | Auth | Body | Answer |
 |---|---|---|---|
@@ -65,19 +74,35 @@ request accepts gzip. Body limit 8 MB.
 | `POST /pair` | no | `{protocol, schemaVersion, code, device}` | `{token, device, serverTime}` |
 | `POST /inventory` | yes | `{protocol, schemaVersion, inventory}` | `{protocol, schemaVersion, inventory, serverTime}` |
 | `POST /exchange` | yes | `{protocol, schemaVersion, mode, inventory, package}` | `{status, package, summary, serverTime}` |
+| `GET /images?hashes=h1,h2,…` | yes | — | `{images: [{hash, bytesBase64}]}` (up to 100 hashes; unknown hashes are absent) |
+| `POST /images` | yes | `{images: [{hash, bytesBase64}], total}` | `{status, stored}` (up to 100 images; inserts missing, never overwrites) |
 
-`inventory` is `{vacancies: [{externalId, lastSeenAt}], ownerUpdatedAt}` and
-lists every vacancy id the device has, stubs included. `package` is an
-`OwnerPackage`: `{protocol, device, generatedAt, stubs, state, hidden, tags,
-links, tombstones}`. A wrong token answers 401/403; a different `protocol` or
-`schemaVersion` answers 409 with a Russian message starting «Обновите
-приложение». `mode` is `merge` (default), `server-source` or `client-source`.
+`inventory` is `{vacancies: [{externalId, lastSeenAt, contentHash,
+removedAt}], images: [hash], ocr: [{imageHash, engine, valid, attempts}],
+ownerUpdatedAt}` and lists every row the device has, stubs included.
+`package` is an `OwnerPackage`: `{protocol, device, generatedAt, stubs,
+vacancies, contacts, ocrCache, state, hidden, tags, links, tombstones}`.
+A wrong token answers 401/403; a different `protocol` or `schemaVersion`
+answers 409 with a Russian message starting «Обновите приложение». `mode` is
+`merge` (default), `server-source` or `client-source`.
+
+A sync is: `inventory`, `exchange`, upload of the phone's missing images,
+applying the reply, download of the phone's missing images. Selection helpers
+in `core/use-cases/device-sync.ts` compare the two inventories:
+`missingVacancyIds` (real rows only; a peer stub counts as missing),
+`missingImageHashes`, `missingOcrKeys` (missing key, valid over invalid, more
+attempts when both are invalid) and `missingIds` (stubs for owner data).
 
 `POST /exchange` in `merge` mode applies the phone's package, then builds the
-desktop's package with stubs for the ids the phone lacks; both sides touch
-`last_sync_at` after applying (the server after the exchange, the phone after
-applying the reply). Every merge is idempotent, so a retried exchange changes
-nothing the second time.
+desktop's package for the rows the phone's posted inventory lacks; both sides
+touch `last_sync_at` after applying (the server after the exchange, the
+phone after applying the reply and its images). Every merge is idempotent, so
+a retried exchange writes nothing the second time. Images are selected by
+inventory, not by the exchange reply, so a retry after a dropped image batch
+still fetches what is missing. The server emits `progress` events
+(`exchange` 0/1, then 1/1; `images` done/total from the uploaded batches) and
+the client reports `SyncProgress` (`inventory`, `exchange`, `images`, `apply`)
+to the guest state; both screens show it.
 
 ## Merge rules
 
@@ -85,6 +110,20 @@ Rows are matched by natural keys, never by local integer ids. Timestamps are
 ISO 8601 UTC strings compared as text. The pure rules live in
 `core/domain/device-sync.ts`, the SQL in both device-sync adapters.
 
+- `vacancies` (`pickVacancy`) — match `external_id`. A stub always loses to a
+  real row, whatever the timestamps say. Between two real rows the newer
+  `last_seen_at` wins the mutable fields; `first_seen_at` is the earliest of
+  the two; `removed_at` is cleared when an incoming row was seen after the
+  local removal.
+- `vacancy_contacts` (`pickContact`) — match `(external_id, kind, image_hash)`.
+  A non-null `value` wins; then `valid = 1`; otherwise the local row stays.
+  Contacts of a vacancy absent locally are skipped.
+- `ocr_cache` (`pickOcrCache`) — match `(image_hash, engine)`. `valid = 1`
+  wins; when both are invalid the higher `attempts` wins; a tie keeps local.
+  Engine keys stay apart (desktop and phone engines differ), while the
+  recognised text itself travels on the contact rows.
+- `contact_images` (`applyImages`) — match `image_hash`; insert when missing,
+  never overwrite. Images move only as base64 in `GET`/`POST /images`.
 - `vacancy_state` — match `external_id` (through the vacancy row); the newer
   `updated_at` wins, equal keeps the local row. `status = 'none'` with no note
   is a real row and travels as an unmark.
@@ -118,8 +157,9 @@ ISO 8601 UTC strings compared as text. The pure rules live in
   everywhere else.
 - A state row whose vacancy is neither local nor stubbed is skipped and
   counted in `summary.dropped`.
-- `summary` counts rows written: `{stubs, state, hidden, tags, links, dropped}`.
-  A repeated package reports zeros.
+- The catalogue is applied before the owner layer in the same transaction.
+- `summary` counts rows written: `{stubs, vacancies, contacts, images, ocr,
+  state, hidden, tags, links, dropped}`. A repeated package reports zeros.
 
 ## First sync: merge or replace
 
@@ -128,10 +168,14 @@ to do (`DeviceSyncGuestBridge`):
 
 - **Объединить данные** — `mode: "merge"`.
 - **Заменить данные на телефоне данными с компьютера** — `mode:
-  "server-source"`: the desktop ignores the phone's rows and sends its own
-  package; the phone applies it with `applyOwnerPackage(..., {replace: true})`.
+  "server-source"`: the desktop ignores the phone's rows and sends its full
+  package (`buildOwnerPackage(..., {full: true})` — every vacancy, stub,
+  contact and OCR row); the phone applies it with `applyOwnerPackage(...,
+  {replace: true})` and then downloads all images named in the desktop's
+  inventory.
 - **Заменить данные на компьютере данными с телефона** — `mode:
-  "client-source"`: the desktop holds the request (`202 {status:
+  "client-source"`: the phone sends its full package and, once accepted, all
+  its images. The desktop holds the request (`202 {status:
   "awaiting-confirmation"}`), emits `pending-replace` to the window, and
   applies the phone's package with `replace: true` only after the owner presses
   «Подтвердить» (`answerReplace(true)`). «Отклонить» answers 403 on the next
@@ -139,10 +183,11 @@ to do (`DeviceSyncGuestBridge`):
   a minute (`REPLACE_POLL_MS`, `REPLACE_TIMEOUT_MS`).
 
 A replace wipes `vacancy_state`, `employer_hidden`, `vacancy_tags`, `tags`,
-`sync_tombstones` and `action_log` on the target and inserts the source's
-owner data without merging; the source is untouched. `settings`, `sync_runs`
-and the catalogue stay with the device (Phase 18 extends replace to the
-catalogue). "Заменить данные…" on the phone reopens the same choice later.
+`sync_tombstones`, `action_log` and the catalogue (`vacancy_contacts`,
+`vacancies`, `contact_images`, `ocr_cache`) on the target and inserts the
+source's data without merging; the source is untouched. `settings` and
+`sync_runs` stay with the device. "Заменить данные…" on the phone reopens the
+same choice later.
 
 ## Clock skew
 
@@ -155,10 +200,15 @@ phone's clock (or reverse, on the desktop) raises a warning in the outcome
 - Desktop: «Синхронизация» in the sidebar footer opens `/sync`
   (`DeviceSyncScreen`, role host) with four states: idle with «Принимать
   телефон», the last sync time and the paired phones with «Забыть»; waiting
-  with the code, expiry and the manual address; the pending-replace box; done
+  with the code, expiry, the manual address and the live progress line
+  («Сверка данных…», «Обмен данными…», «Картинки: N из M», «Сохранение
+  данных…»); the pending-replace box; done
   with the summary «Готово: Метки: N, теги: N, скрытые работодатели: N,
-  вакансии: N». A plain browser without `window.bobrbyApp` says sync is
-  available in the apps. The Next dev page `app/sync/page.tsx` does the same.
+  вакансии: N, контакты: N, картинки: N, OCR: N» (вакансии counts full rows
+  and stubs). `DeviceSyncState.progress` and `DeviceSyncGuestState.progress`
+  carry the current `SyncProgress`. A plain browser without `window.bobrbyApp`
+  says sync is available in the apps. The Next dev page `app/sync/page.tsx`
+  does the same.
 - Android: the same screen with role guest; the boot (`bootFromDriver`)
   builds the guest bridge from the repositories, CapacitorHttp and the native
   discovery plugin; `web/src/native.ts` passes it to the app runtime.
@@ -185,9 +235,11 @@ Hyper-V / WSL / Docker / VPN virtual one (`pickLanAddress`).
 ## Tests and checks
 
 `tests/core-device-sync.test.ts`, `tests/core-device-sync-usecase.test.ts`,
+`tests/core-device-sync-catalogue.test.ts`,
 `tests/helpers/device-sync-contract.ts` (run by `tests/desktop-device-sync.test.ts`
 and `tests/capacitor-device-sync.test.ts`, plus the cross-adapter equality
 test), `tests/device-sync-server.test.ts`,
+`tests/device-sync-catalogue-integration.test.ts`,
 `tests/device-sync-discovery.test.ts`,
 `tests/desktop-device-sync-ipc.test.ts`,
 `tests/capacitor-device-sync-client.test.ts`,
@@ -197,4 +249,4 @@ test), `tests/device-sync-server.test.ts`,
 rename aliases (a detach or tag deletion sent under the old name), the
 refreshed hide timestamp and the refreshed discovery address. Verify with `npm test`,
 `npm run typecheck`, `npm run build`, `npm run android:sync`,
-`npm run android:debug` and the phone checklist in the Phase 17 plan.
+`npm run android:debug` and the phone checklists in the Phase 17 and Phase 18 plans.
