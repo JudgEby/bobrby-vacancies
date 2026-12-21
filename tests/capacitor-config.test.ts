@@ -46,9 +46,9 @@ describe("Capacitor Android configuration", () => {
     expect(manifest).toMatch(/android:fullBackupContent="false"/);
     expect(manifest).toMatch(/android:dataExtractionRules="@xml\/data_extraction_rules"/);
     const rules = text("android/app/src/main/res/xml/data_extraction_rules.xml");
-    const keepOut = ["root", "file", "database", "sharedpref"];
+    const keepOut = ["root", "file", "database", "sharedpref", "external"];
     for (const domain of keepOut) {
-      expect(rules).toContain(`<exclude domain="${domain}" path="." />`);
+      expect(rules.split(`<exclude domain="${domain}" path="." />`).length - 1).toBe(2);
     }
     expect(rules).toContain("<cloud-backup>");
     expect(rules).toContain("<device-transfer>");
