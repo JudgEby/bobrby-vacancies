@@ -233,7 +233,7 @@ function HostSyncScreen({
             </p>
           )}
 
-          {state.progress !== null && (
+          {state.progress !== null && state.result === null && (
             <p className="device-sync-message" role="status">
               {progressLine(state.progress)}
             </p>

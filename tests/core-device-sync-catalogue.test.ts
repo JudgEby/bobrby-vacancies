@@ -116,7 +116,7 @@ describe("pickVacancy", () => {
     expect(pickVacancy(stub, real)).toEqual(real);
   });
 
-  it("clears removedAt when the incoming row was seen after the local removal", () => {
+  it("clears removedAt when the newer incoming row was seen alive after the local removal", () => {
     const local = vacancy({
       lastSeenAt: "2026-12-10T10:00:00.000Z",
       removedAt: "2026-12-11T10:00:00.000Z",
@@ -126,12 +126,18 @@ describe("pickVacancy", () => {
       removedAt: null,
     });
     expect(pickVacancy(local, remote).removedAt).toBeNull();
+  });
 
-    const aliveAgain = vacancy({
+  it("keeps the newer row's own removedAt when that row is archived", () => {
+    const local = vacancy({
+      lastSeenAt: "2026-12-10T10:00:00.000Z",
+      removedAt: "2026-12-11T10:00:00.000Z",
+    });
+    const archivedAgain = vacancy({
       lastSeenAt: "2026-12-12T10:00:00.000Z",
       removedAt: "2026-12-13T10:00:00.000Z",
     });
-    expect(pickVacancy(local, aliveAgain).removedAt).toBeNull();
+    expect(pickVacancy(local, archivedAgain).removedAt).toBe("2026-12-13T10:00:00.000Z");
   });
 
   it("keeps removedAt when the incoming row is older than the local removal", () => {

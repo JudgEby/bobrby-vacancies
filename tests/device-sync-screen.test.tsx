@@ -161,4 +161,29 @@ describe("DeviceSyncScreen (desktop host)", () => {
     );
     expect(exchange).toContain("Обмен данными…");
   });
+
+  it("hides a late progress line once the summary is shown", () => {
+    const html = render(
+      idleState({
+        open: true,
+        phase: "done",
+        code: "482913",
+        result: {
+          stubs: 0,
+          vacancies: 1,
+          contacts: 1,
+          images: 1,
+          ocr: 1,
+          state: 0,
+          hidden: 0,
+          tags: 0,
+          links: 0,
+          dropped: 0,
+        },
+        progress: { stage: "images", done: 1, total: 1 },
+      }),
+    );
+    expect(html).toContain("Готово:");
+    expect(html).not.toContain("Картинки: 1 из 1");
+  });
 });

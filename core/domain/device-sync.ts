@@ -281,11 +281,7 @@ export function pickVacancy(local: VacancyRow | null, remote: VacancyRow): Vacan
   if (!isNewer(remote.lastSeenAt, local.lastSeenAt)) return local;
   const firstSeenAt =
     remote.firstSeenAt < local.firstSeenAt ? remote.firstSeenAt : local.firstSeenAt;
-  const removedAt =
-    local.removedAt !== null && isNewer(remote.lastSeenAt, local.removedAt)
-      ? null
-      : remote.removedAt;
-  return { ...remote, firstSeenAt, removedAt };
+  return { ...remote, firstSeenAt };
 }
 
 /** The contact row a merge keeps: a non-null value first, then `valid`, else local. */

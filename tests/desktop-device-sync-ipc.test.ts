@@ -292,4 +292,68 @@ describe("device-sync controller with a real receiver", () => {
     expect(closed.open).toBe(false);
     expect(closed.phase).toBe("idle");
   });
+
+  it("does not revive the progress line from image uploads after the summary", async () => {
+    const test = createTestDatabase();
+    dbs.push(test);
+    const repos = createDesktopRepositories(test.db);
+    const controller = createDeviceSyncController({
+      repositories: repos,
+      now: () => NOW,
+      discovery: false,
+      bind: "127.0.0.1",
+    });
+    controllers.push(controller);
+    const opened = await controller.open();
+    const port = Number(new URL(opened.url as string).port);
+    const paired = await postJson(Number(port), "/pair", {
+      protocol: DEVICE_SYNC_PROTOCOL,
+      schemaVersion: 2,
+      code: opened.code,
+      device: PHONE,
+    });
+    const token = String(paired.body.token);
+
+    const exchange = await postJson(
+      port,
+      "/exchange",
+      {
+        protocol: DEVICE_SYNC_PROTOCOL,
+        schemaVersion: 2,
+        mode: "merge",
+        inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
+        package: {
+          protocol: DEVICE_SYNC_PROTOCOL,
+          device: PHONE,
+          generatedAt: NOW.toISOString(),
+          stubs: [],
+          vacancies: [],
+          contacts: [],
+          ocrCache: [],
+          state: [],
+          hidden: [],
+          tags: [],
+          links: [],
+          tombstones: [],
+        },
+      },
+      token,
+    );
+    expect(exchange.status).toBe(200);
+    const done = await controller.state();
+    expect(done.phase).toBe("done");
+    expect(done.result).not.toBeNull();
+    expect(done.progress).toBeNull();
+
+    const upload = await postJson(
+      port,
+      "/images",
+      { images: [{ hash: "img-1", bytesBase64: Buffer.from("png").toString("base64") }], total: 1 },
+      token,
+    );
+    expect(upload.status).toBe(200);
+    const afterUpload = await controller.state();
+    expect(afterUpload.phase).toBe("done");
+    expect(afterUpload.progress).toBeNull();
+  });
 });

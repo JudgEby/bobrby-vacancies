@@ -113,8 +113,8 @@ ISO 8601 UTC strings compared as text. The pure rules live in
 - `vacancies` (`pickVacancy`) — match `external_id`. A stub always loses to a
   real row, whatever the timestamps say. Between two real rows the newer
   `last_seen_at` wins the mutable fields; `first_seen_at` is the earliest of
-  the two; `removed_at` is cleared when an incoming row was seen after the
-  local removal.
+  the two; `removed_at` comes from the newer row (null when it was seen alive
+  after the local removal, and its own value when it was archived again).
 - `vacancy_contacts` (`pickContact`) — match `(external_id, kind, image_hash)`.
   A non-null `value` wins; then `valid = 1`; otherwise the local row stays.
   Contacts of a vacancy absent locally are skipped.

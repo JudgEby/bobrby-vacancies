@@ -154,7 +154,15 @@ export function createDeviceSyncController(
         if (event.kind === "pending-replace") {
           pendingReplace = { deviceId: event.deviceId, deviceName: event.deviceName };
         } else if (event.kind === "progress") {
-          progress = event.progress;
+          if (phase === "done" && event.progress.stage !== "exchange") {
+            // Image uploads arrive after «done»; they must not revive the line.
+          } else {
+            if (event.progress.stage === "exchange" && event.progress.done === 0) {
+              result = null;
+              phase = "syncing";
+            }
+            progress = event.progress;
+          }
         } else if (event.kind === "done") {
           pendingReplace = null;
           progress = null;
