@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createDesktopRepositories } from "../adapters/desktop/repositories";
 import { createDesktopBackend } from "../electron/app-backend";
-import { createDeviceSyncController } from "../electron/device-sync-controller";
+import { createDeviceSyncController, pickLanAddress } from "../electron/device-sync-controller";
 import { DEVICE_SYNC_PROTOCOL } from "../core/domain/device-sync";
 import type {
   DesktopDeviceSyncController,
@@ -188,6 +188,27 @@ function postJson(
     req.end(payload);
   });
 }
+
+describe("pickLanAddress", () => {
+  const entry = (address: string, internal = false) => [
+    { address, netmask: "255.255.255.0", family: "IPv4", mac: "00", internal, cidr: `${address}/24` },
+  ];
+
+  it("prefers a real 192.168 adapter over a Hyper-V switch", () => {
+    expect(
+      pickLanAddress({
+        "vEthernet (Default Switch)": entry("172.18.112.1") as never,
+        Ethernet: entry("192.168.0.101") as never,
+      }),
+    ).toBe("192.168.0.101");
+  });
+
+  it("still returns an address when only a virtual adapter exists, and null with none", () => {
+    expect(pickLanAddress({ Docker: entry("172.18.0.1") as never })).toBe("172.18.0.1");
+    expect(pickLanAddress({})).toBeNull();
+    expect(pickLanAddress({ Loopback: entry("127.0.0.1", true) as never })).toBeNull();
+  });
+});
 
 describe("device-sync controller with a real receiver", () => {
   it("opens the receiver with a code, lists paired devices, forgets them and closes", async () => {

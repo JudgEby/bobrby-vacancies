@@ -15,19 +15,45 @@ export interface DeviceSyncControllerOptions {
   repositories: Repositories;
   deviceName?: string;
   bind?: string;
+  /** Tests pin the port to reuse a paired phone's saved address; production uses 0. */
+  port?: number;
   now?: () => Date;
   replaceTimeoutMs?: number;
   /** Tests turn the UDP responder off so parallel files never fight over the port. */
   discovery?: boolean;
 }
 
-function lanAddress(): string | null {
-  for (const entries of Object.values(networkInterfaces())) {
+const VIRTUAL_ADAPTER = /vEthernet|Hyper-V|WSL|Docker|VirtualBox|VMware|Loopback|Tailscale|ZeroTier|Radmin|VPN|TAP|TUN/i;
+
+function isPrivateLan(address: string): boolean {
+  return (
+    address.startsWith("192.168.") ||
+    address.startsWith("10.") ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(address)
+  );
+}
+
+/**
+ * The address a phone on the home Wi-Fi can reach: real adapters beat virtual
+ * ones (Hyper-V, WSL, Docker, VPN), and private LAN ranges beat anything else.
+ */
+export function pickLanAddress(
+  interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces(),
+): string | null {
+  const candidates: { name: string; address: string }[] = [];
+  for (const [name, entries] of Object.entries(interfaces)) {
     for (const entry of entries ?? []) {
-      if (entry.family === "IPv4" && !entry.internal) return entry.address;
+      if (entry.family === "IPv4" && !entry.internal) {
+        candidates.push({ name, address: entry.address });
+      }
     }
   }
-  return null;
+  const score = (candidate: { name: string; address: string }): number =>
+    (VIRTUAL_ADAPTER.test(candidate.name) ? 0 : 2) +
+    (isPrivateLan(candidate.address) ? 1 : 0) +
+    (candidate.address.startsWith("192.168.") ? 1 : 0);
+  candidates.sort((a, b) => score(b) - score(a));
+  return candidates[0]?.address ?? null;
 }
 
 /**
@@ -70,7 +96,7 @@ export function createDeviceSyncController(
         .at(-1) ?? null;
     let url: string | null = null;
     if (server !== null) {
-      const lan = lanAddress();
+      const lan = pickLanAddress();
       url = lan === null ? server.url : `http://${lan}:${server.port}`;
     }
     return {
@@ -112,7 +138,7 @@ export function createDeviceSyncController(
         repositories,
         device,
         bind,
-        port: 0,
+        port: options.port ?? 0,
         now,
         ...(options.replaceTimeoutMs === undefined ? {} : { replaceTimeoutMs: options.replaceTimeoutMs }),
       });

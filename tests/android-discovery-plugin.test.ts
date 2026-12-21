@@ -22,6 +22,11 @@ describe("Android native discovery plugin", () => {
     expect(manifest).toContain("android.permission.INTERNET");
   });
 
+  it("allows cleartext HTTP for the home-LAN sync receiver", () => {
+    const manifest = text("android/app/src/main/AndroidManifest.xml");
+    expect(manifest).toContain('android:usesCleartextTraffic="true"');
+  });
+
   it("sends the sync ping to the broadcast addresses and parses only pong replies", () => {
     const plugin = text(PLUGIN_PATH);
     expect(plugin).toContain('"bobrby-sync:ping"');

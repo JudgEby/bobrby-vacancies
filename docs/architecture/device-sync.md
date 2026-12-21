@@ -153,7 +153,11 @@ phone's clock (or reverse, on the desktop) raises a warning in the outcome
 The receiver binds only while the sync window is open; port is ephemeral.
 No TLS: the home LAN is trusted and the token is the protection. `ping` is
 the only unauthenticated read and reveals only device name, protocol, schema
-and whether pairing is open.
+and whether pairing is open. Because the receiver speaks plain HTTP, the
+Android manifest sets `android:usesCleartextTraffic="true"`; without it
+Android 9+ refuses LAN requests with «Cleartext HTTP traffic … not
+permitted». The controller shows the address of a real LAN adapter, never a
+Hyper-V / WSL / Docker / VPN virtual one (`pickLanAddress`).
 
 ## Tests and checks
 

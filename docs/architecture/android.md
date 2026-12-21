@@ -146,8 +146,9 @@ server. The `/inventory` then `/exchange` flow, the merge-or-replace first
 sync and the polling for the desktop's replace confirmation live in
 `device-sync-client.ts`; `BobrbyDiscoveryPlugin.java` broadcasts the UDP ping
 on 47812 and returns the answering computers. The paired computer's address
-is kept in `settings` under `sync-address:<device id>`. Protocol details are in
-`device-sync.md`.
+is kept in `settings` under `sync-address:<device id>`. The manifest sets
+`android:usesCleartextTraffic="true"` so OkHttp may reach the PC's plain-HTTP
+receiver on Android 9+. Protocol details are in `device-sync.md`.
 
 ## OCR: engine, preprocessing and bundled assets
 
@@ -374,3 +375,35 @@ the owner's Windows PC against release `v1.2.0` (tag at `58e88ad`).
   and the click-only support link; OCR assets load from the APK (`https://localhost/`).
 - Honor 7C (Android 8) was not connected; the old-WebView compatibility
   remains unmeasured.
+
+## Acceptance results (Phase 17, live on the phone)
+
+Run on 2026-12-21 on the realme RMX3636 (Android 15) with a signed release
+build (debugging off) installed over 1.2.0 with `adb install -r`, the data
+kept; the receiver ran on the PC against a scratch copy of the desktop
+database with discovery and the real controller (never the owner's live
+desktop file).
+
+- The phone found the PC over the home Wi-Fi through `BobrbyDiscovery` (UDP
+  broadcast 47812) and showed «Компьютер — 192.168.0.101:63360»; the manual
+  address field and the code field paired the phone.
+- First sync offered «Объединить данные» / both replacement directions;
+  «Объединить данные» sent the phone's 4 states, 3 tags and 3 links to the
+  PC and brought down 960 states, 23 tags and 218 vacancy stubs (about 20 s
+  on the phone's SQLite plugin). After a page reload the PC's tag
+  «живой синк 13:18» was in the phone's tag dictionary next to the phone's own
+  tags.
+- A mark made on the phone («Охранник», Корона. Торговый центр) arrived on
+  the PC as a stub with `status = 'favorite'`; the second sync reported
+  `stubs: 1, state: 1` on the server.
+- «Заменить данные на компьютере данными с телефона» showed «Подтвердите
+  замену на компьютере…», the server answered at once, applied with replace
+  (`state: 965, tags: 26, links: 14`) and cleared its `action_log` (20 → 0).
+  The phone stayed the source and kept its data.
+- Defects found and fixed in this pass: Android refused LAN HTTP (cleartext)
+  until `android:usesCleartextTraffic="true"`; `pickLanAddress` preferred the
+  Hyper-V adapter over Ethernet and now scores real private LAN adapters
+  first.
+- Not exercised live: «Заменить данные на телефоне данными с компьютера»
+  (it would wipe the owner's phone data) — pinned by the contract and server
+  tests (`server-source`).
