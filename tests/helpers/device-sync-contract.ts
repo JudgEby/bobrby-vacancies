@@ -185,7 +185,7 @@ export function runDeviceSyncContractTests(label: string, make: DeviceSyncContra
       expect(second).toEqual({ stubs: 0, state: 0, hidden: 0, tags: 0, links: 0, dropped: 0 });
     });
 
-    it("keeps a real vacancy over an arriving stub and leaves it out of the inventory only while it is a stub", async () => {
+    it("keeps a real vacancy over an arriving stub and lists both in the inventory", async () => {
       const real = await repos.vacancies.upsert(await prepare({ externalId: "15_1001" }), NOW);
       expect(real.id).toBeGreaterThan(0);
 
@@ -202,7 +202,7 @@ export function runDeviceSyncContractTests(label: string, make: DeviceSyncContra
       expect(list.find((row) => row.externalId === "15_1001")?.title).toBe("Продавец");
 
       const inventory = await deviceSync.readInventory();
-      expect(inventory.vacancies.map((row) => row.externalId)).toEqual(["15_1001"]);
+      expect(inventory.vacancies.map((row) => row.externalId)).toEqual(["15_1001", "15_2002"]);
     });
 
     it("keeps the later state row, lets an unmark travel and keeps local on a tie", async () => {

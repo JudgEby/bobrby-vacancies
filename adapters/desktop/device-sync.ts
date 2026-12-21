@@ -154,10 +154,8 @@ export function createDesktopDeviceSyncRepository(db: Database.Database): Device
   return {
     async readInventory(): Promise<SyncInventory> {
       const vacancies = db
-        .prepare(
-          "SELECT external_id, last_seen_at FROM vacancies WHERE content_hash <> ? ORDER BY external_id",
-        )
-        .all(STUB_HASH) as { external_id: string; last_seen_at: string }[];
+        .prepare("SELECT external_id, last_seen_at FROM vacancies ORDER BY external_id")
+        .all() as { external_id: string; last_seen_at: string }[];
       const latest = db
         .prepare(
           `SELECT MAX(ts) AS ts FROM (

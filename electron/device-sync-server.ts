@@ -1,0 +1,415 @@
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { gunzipSync, gzipSync } from "node:zlib";
+
+import {
+  DEVICE_SYNC_PROTOCOL,
+  type ApplySummary,
+  type DeviceInfo,
+  type OwnerPackage,
+  type SyncInventory,
+} from "../core/domain/device-sync";
+import type { PairedDevice } from "../core/ports/device-sync";
+import type { Repositories } from "../core/ports/repositories";
+import { deviceSyncProtocolMismatch, missingIds } from "../core/use-cases/device-sync";
+import { SCHEMA_VERSION } from "../lib/migrations";
+
+const PREFIX = "/device-sync/v1";
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
+export type DeviceSyncServerEvent =
+  | { kind: "paired"; device: PairedDevice }
+  | { kind: "pending-replace"; deviceId: string; deviceName: string }
+  | { kind: "done"; deviceId: string; summary: ApplySummary };
+
+export interface DeviceSyncServerOptions {
+  repositories: Repositories;
+  device: DeviceInfo;
+  bind?: string;
+  port?: number;
+  now?: () => Date;
+  codeTtlMs?: number;
+  replaceTimeoutMs?: number;
+  maxAttempts?: number;
+}
+
+export interface DeviceSyncServer {
+  port: number;
+  code: string;
+  expiresAt: string;
+  url: string;
+  close(): Promise<void>;
+  onEvent(listener: (event: DeviceSyncServerEvent) => void): () => void;
+  answerReplace(accept: boolean): void;
+}
+
+interface PendingReplace {
+  state: "pending" | "accepted" | "declined";
+  package: OwnerPackage;
+  inventory: SyncInventory;
+  requestedAt: number;
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new HttpError(400, "Некорректный запрос");
+  }
+  return value as Record<string, unknown>;
+}
+
+function readInventory(value: unknown): SyncInventory {
+  const source = asRecord(value);
+  const vacancies = source.vacancies;
+  if (!Array.isArray(vacancies)) throw new HttpError(400, "Некорректный список вакансий");
+  const list = vacancies.map((entry) => {
+    const row = asRecord(entry);
+    if (typeof row.externalId !== "string" || typeof row.lastSeenAt !== "string") {
+      throw new HttpError(400, "Некорректный список вакансий");
+    }
+    return { externalId: row.externalId, lastSeenAt: row.lastSeenAt };
+  });
+  const ownerUpdatedAt = source.ownerUpdatedAt;
+  if (ownerUpdatedAt !== null && typeof ownerUpdatedAt !== "string") {
+    throw new HttpError(400, "Некорректное поле ownerUpdatedAt");
+  }
+  return { vacancies: list, ownerUpdatedAt: ownerUpdatedAt as string | null };
+}
+
+function readPackage(value: unknown): OwnerPackage {
+  const source = asRecord(value);
+  const device = asRecord(source.device);
+  if (typeof device.id !== "string" || typeof device.name !== "string") {
+    throw new HttpError(400, "Некорректные данные устройства");
+  }
+  for (const field of ["stubs", "state", "hidden", "tags", "links", "tombstones"] as const) {
+    if (!Array.isArray(source[field])) throw new HttpError(400, `Некорректное поле ${field}`);
+  }
+  return {
+    protocol: Number(source.protocol),
+    device: {
+      id: device.id,
+      name: device.name,
+      platform: device.platform === "desktop" ? "desktop" : "android",
+    },
+    generatedAt: typeof source.generatedAt === "string" ? source.generatedAt : "",
+    stubs: source.stubs as OwnerPackage["stubs"],
+    state: source.state as OwnerPackage["state"],
+    hidden: source.hidden as OwnerPackage["hidden"],
+    tags: source.tags as OwnerPackage["tags"],
+    links: source.links as OwnerPackage["links"],
+    tombstones: source.tombstones as OwnerPackage["tombstones"],
+  };
+}
+
+function emptySummary(): ApplySummary {
+  return { stubs: 0, state: 0, hidden: 0, tags: 0, links: 0, dropped: 0 };
+}
+
+/**
+ * The desktop side of device sync while the sync window is open: a small HTTP
+ * server on the home network that pairs a phone with a six-digit code and
+ * exchanges owner-layer packages. It closes with the window; nothing listens
+ * outside it.
+ */
+export async function startDeviceSyncServer(
+  options: DeviceSyncServerOptions,
+): Promise<DeviceSyncServer> {
+  const { repositories, device } = options;
+  const now = options.now ?? ((): Date => new Date());
+  const bind = options.bind ?? "0.0.0.0";
+  const requestedPort = options.port ?? 0;
+  const codeTtlMs = options.codeTtlMs ?? 5 * 60_000;
+  const replaceTimeoutMs = options.replaceTimeoutMs ?? 60_000;
+  const maxAttempts = options.maxAttempts ?? 5;
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  const expiresAt = new Date(now().getTime() + codeTtlMs).toISOString();
+  let failedAttempts = 0;
+  let closed = false;
+  const pendingReplaces = new Map<string, PendingReplace>();
+  const listeners = new Set<(event: DeviceSyncServerEvent) => void>();
+
+  function emit(event: DeviceSyncServerEvent): void {
+    for (const listener of listeners) listener(event);
+  }
+
+  function pairingOpen(): boolean {
+    return !closed && now().getTime() < Date.parse(expiresAt) && failedAttempts < maxAttempts;
+  }
+
+  function requirePairing(): void {
+    if (!pairingOpen()) {
+      throw new HttpError(403, "Код неверен или устарел — откройте окно синхронизации заново");
+    }
+  }
+
+  async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of req) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+      total += buffer.length;
+      if (total > MAX_BODY_BYTES) throw new HttpError(413, "Слишком большой запрос");
+      chunks.push(buffer);
+    }
+    let payload = Buffer.concat(chunks);
+    if (req.headers["content-encoding"] === "gzip") {
+      payload = gunzipSync(payload);
+    }
+    if (payload.length === 0) return {};
+    try {
+      return asRecord(JSON.parse(payload.toString("utf8")));
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(400, "Некорректный JSON");
+    }
+  }
+
+  function sendJson(
+    req: IncomingMessage,
+    res: ServerResponse,
+    status: number,
+    body: unknown,
+  ): void {
+    let payload = Buffer.from(JSON.stringify(body), "utf8");
+    const headers: Record<string, string | number> = { "content-type": "application/json; charset=utf-8" };
+    if (String(req.headers["accept-encoding"] ?? "").includes("gzip")) {
+      payload = gzipSync(payload);
+      headers["content-encoding"] = "gzip";
+    }
+    headers["content-length"] = payload.length;
+    res.writeHead(status, headers);
+    res.end(payload);
+  }
+
+  function checkMeta(body: Record<string, unknown>): void {
+    const mismatch = deviceSyncProtocolMismatch(
+      { protocol: Number(body.protocol), schemaVersion: Number(body.schemaVersion) },
+      { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION },
+    );
+    if (mismatch !== null) throw new HttpError(409, mismatch);
+  }
+
+  async function authenticate(req: IncomingMessage): Promise<PairedDevice> {
+    const header = String(req.headers.authorization ?? "");
+    if (!header.startsWith("Bearer ")) throw new HttpError(401, "Нужен токен устройства");
+    const token = header.slice("Bearer ".length).trim();
+    if (token === "") throw new HttpError(401, "Нужен токен устройства");
+    const hash = sha256Hex(token);
+    const deviceRow = (await repositories.deviceSync.listDevices()).find(
+      (row) => row.tokenHash === hash,
+    );
+    if (deviceRow === undefined) throw new HttpError(403, "Устройство не спарено");
+    return deviceRow;
+  }
+
+  async function handlePair(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readJson(req);
+    checkMeta(body);
+    requirePairing();
+    const given = typeof body.code === "string" ? body.code.trim() : "";
+    if (given !== code) {
+      failedAttempts += 1;
+      throw new HttpError(403, "Код неверен или устарел — откройте окно синхронизации заново");
+    }
+    const peer = asRecord(body.device);
+    if (typeof peer.id !== "string" || typeof peer.name !== "string") {
+      throw new HttpError(400, "Некорректные данные устройства");
+    }
+    const token = randomBytes(32).toString("hex");
+    const paired: PairedDevice = {
+      id: peer.id,
+      name: peer.name,
+      platform: peer.platform === "desktop" ? "desktop" : "android",
+      tokenHash: sha256Hex(token),
+      createdAt: now().toISOString(),
+      lastSyncAt: null,
+    };
+    await repositories.deviceSync.saveDevice(paired);
+    emit({ kind: "paired", device: paired });
+    sendJson(req, res, 200, { token, device, serverTime: now().toISOString() });
+  }
+
+  async function handleInventory(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const row = await authenticate(req);
+    void row;
+    const body = await readJson(req);
+    checkMeta(body);
+    readInventory(body.inventory);
+    const inventory = await repositories.deviceSync.readInventory();
+    sendJson(req, res, 200, {
+      protocol: DEVICE_SYNC_PROTOCOL,
+      schemaVersion: SCHEMA_VERSION,
+      inventory,
+      serverTime: now().toISOString(),
+    });
+  }
+
+  async function serverReply(inventory: SyncInventory, time: Date): Promise<OwnerPackage> {
+    const serverInventory = await repositories.deviceSync.readInventory();
+    return repositories.deviceSync.buildOwnerPackage({
+      device,
+      onlyStubs: missingIds(inventory, serverInventory),
+      now: time,
+    });
+  }
+
+  async function handleExchange(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const deviceRow = await authenticate(req);
+    const body = await readJson(req);
+    checkMeta(body);
+    const mode = body.mode ?? "merge";
+    if (mode !== "merge" && mode !== "server-source" && mode !== "client-source") {
+      throw new HttpError(400, "Неизвестный режим обмена");
+    }
+    const inventory = readInventory(body.inventory);
+    const incoming = readPackage(body.package);
+    const time = now();
+
+    if (mode === "merge") {
+      const summary = await repositories.deviceSync.applyOwnerPackage(incoming, time);
+      const reply = await serverReply(inventory, time);
+      await repositories.deviceSync.touchDevice(deviceRow.id, time);
+      emit({ kind: "done", deviceId: deviceRow.id, summary });
+      sendJson(req, res, 200, { status: "ok", package: reply, summary, serverTime: time.toISOString() });
+      return;
+    }
+
+    if (mode === "server-source") {
+      const reply = await serverReply(inventory, time);
+      await repositories.deviceSync.touchDevice(deviceRow.id, time);
+      const summary = emptySummary();
+      emit({ kind: "done", deviceId: deviceRow.id, summary });
+      sendJson(req, res, 200, { status: "ok", package: reply, summary, serverTime: time.toISOString() });
+      return;
+    }
+
+    const pending = pendingReplaces.get(deviceRow.id);
+    if (pending === undefined) {
+      pendingReplaces.set(deviceRow.id, {
+        state: "pending",
+        package: incoming,
+        inventory,
+        requestedAt: time.getTime(),
+      });
+      emit({ kind: "pending-replace", deviceId: deviceRow.id, deviceName: deviceRow.name });
+      sendJson(req, res, 202, { status: "awaiting-confirmation" });
+      return;
+    }
+    if (pending.state === "pending") {
+      if (time.getTime() - pending.requestedAt > replaceTimeoutMs) {
+        pendingReplaces.delete(deviceRow.id);
+        throw new HttpError(408, "Время подтверждения истекло");
+      }
+      sendJson(req, res, 202, { status: "awaiting-confirmation" });
+      return;
+    }
+    if (pending.state === "declined") {
+      pendingReplaces.delete(deviceRow.id);
+      throw new HttpError(403, "Замена данных на компьютере отклонена");
+    }
+    pendingReplaces.delete(deviceRow.id);
+    const summary = await repositories.deviceSync.applyOwnerPackage(pending.package, time, {
+      replace: true,
+    });
+    const reply = await serverReply(pending.inventory, time);
+    await repositories.deviceSync.touchDevice(deviceRow.id, time);
+    emit({ kind: "done", deviceId: deviceRow.id, summary });
+    sendJson(req, res, 200, { status: "ok", package: reply, summary, serverTime: time.toISOString() });
+  }
+
+  async function handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    const url = (req.url ?? "").split("?")[0] ?? "";
+    if (!url.startsWith(PREFIX)) throw new HttpError(404, "Не найдено");
+    const route = url.slice(PREFIX.length);
+    const method = req.method ?? "GET";
+    if (method === "GET" && route === "/ping") {
+      sendJson(req, res, 200, {
+        app: "bobrby-vacancies",
+        protocol: DEVICE_SYNC_PROTOCOL,
+        schemaVersion: SCHEMA_VERSION,
+        device,
+        pairingOpen: pairingOpen(),
+        serverTime: now().toISOString(),
+      });
+      return;
+    }
+    if (method === "POST" && route === "/pair") {
+      await handlePair(req, res);
+      return;
+    }
+    if (method === "POST" && route === "/inventory") {
+      await handleInventory(req, res);
+      return;
+    }
+    if (method === "POST" && route === "/exchange") {
+      await handleExchange(req, res);
+      return;
+    }
+    throw new HttpError(404, "Не найдено");
+  }
+
+  const server: Server = createServer((req, res) => {
+    void handle(req, res).catch((error: unknown) => {
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      if (error instanceof HttpError) {
+        sendJson(req, res, error.status, { error: error.message });
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      sendJson(req, res, 500, { error: message });
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(requestedPort, bind, () => {
+      server.removeListener("error", reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : requestedPort;
+
+  return {
+    port,
+    code,
+    expiresAt,
+    url: `http://${bind === "0.0.0.0" || bind === "::" ? "127.0.0.1" : bind}:${port}`,
+    async close(): Promise<void> {
+      closed = true;
+      pendingReplaces.clear();
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+    onEvent(listener): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    answerReplace(accept: boolean): void {
+      for (const pending of pendingReplaces.values()) {
+        if (pending.state === "pending") pending.state = accept ? "accepted" : "declined";
+      }
+    },
+  };
+}

@@ -99,8 +99,7 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
   return {
     async readInventory(): Promise<SyncInventory> {
       const vacancies = await all(
-        "SELECT external_id, last_seen_at FROM vacancies WHERE content_hash <> ? ORDER BY external_id",
-        [STUB_HASH],
+        "SELECT external_id, last_seen_at FROM vacancies ORDER BY external_id",
       );
       const latest = await first(
         `SELECT MAX(ts) AS ts FROM (
