@@ -250,6 +250,35 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ---
 
+## Phase 17 — Device sync: the owner's layer
+
+- [ ] **Goal:** the desktop app and the Android app share marks, notes, tags,
+  hidden employers and the stubs they belong to over the home Wi-Fi.
+- **Build:** schema version 2 (`sync_tombstones`, `sync_devices`,
+  `tags.updated_at`); merge rules in `core/domain/device-sync.ts` with the
+  port and use case; desktop and Capacitor repositories on one contract;
+  Electron HTTP receiver and UDP discovery; Android client, discovery plugin
+  and a shared sync screen; first-sync choice to merge or replace one base
+  with the other. Design: `docs/superpowers/specs/2026-12-21-device-sync-design.md`
+  (git-ignored).
+- **Done when:** a paired phone and PC exchange owner data both ways after
+  the phone checklist in the plan, the first-sync merge-or-replace choice
+  works, and `npm test`, `npm run typecheck`, `npm run build` are green.
+- **Depends on:** Phase 16.
+
+## Phase 18 — Device sync: the catalogue
+
+- [ ] **Goal:** a device that lacks vacancies, contacts, contact images or
+  OCR readings receives only those from the other device.
+- **Build:** the same protocol extended with full vacancy rows, contacts,
+  contact images and `ocr_cache`, missing rows only; progress on the screen;
+  replacement also covers the catalogue.
+- **Done when:** a fresh phone receives the desktop catalogue over the home
+  Wi-Fi without crawling, and the phone checklist passes.
+- **Depends on:** Phase 17.
+
+---
+
 ## After the roadmap
 
 Ideas that are explicitly **not** in scope now, kept so they are not invented
