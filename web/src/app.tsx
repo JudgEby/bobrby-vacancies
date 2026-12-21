@@ -10,6 +10,7 @@ import { AboutRoute } from "./routes/about-route";
 import { DetailRoute } from "./routes/detail-route";
 import { ListRoute } from "./routes/list-route";
 import { NotFoundRoute } from "./routes/not-found-route";
+import { SyncRoute } from "./routes/sync-route";
 import { ViteRuntimeProvider, connectResume } from "./runtime";
 import { LoadingScreen, ScreenError } from "./screens";
 import { scrollAddress, shouldResetScroll } from "./scroll";
@@ -131,6 +132,7 @@ export function App({
             <Route path="/" element={<ListRoute />} />
             <Route path="/vacancy/:id" element={<DetailRoute />} />
             <Route path="/about" element={<AboutRoute />} />
+            <Route path="/sync" element={<SyncRoute />} />
             <Route path="*" element={<NotFoundRoute />} />
           </Routes>
         </Frame>

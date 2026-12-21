@@ -2347,3 +2347,183 @@ h1 {
     padding: 2rem 1rem;
   }
 }
+
+/* Device sync screen (desktop host and phone guest) */
+.device-sync {
+  max-width: 46rem;
+}
+
+.device-sync h1 {
+  font-family: var(--display);
+  margin: 0 0 0.5rem;
+}
+
+.device-sync-lead {
+  color: var(--muted);
+  margin: 0 0 1.5rem;
+}
+
+.device-sync-idle,
+.device-sync-waiting {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.device-sync-start,
+.device-sync-stop,
+.device-sync-confirm-buttons button,
+.device-sync-devices button,
+.device-sync-guest-form button {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  border-radius: var(--radius);
+  padding: 0.55rem 1rem;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.device-sync-stop {
+  background: transparent;
+  color: var(--accent);
+}
+
+.device-sync button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.device-sync-hint,
+.device-sync-last,
+.device-sync-expires,
+.device-sync-address,
+.device-sync-message {
+  color: var(--muted);
+  margin: 0.75rem 0 0;
+}
+
+.device-sync-label {
+  margin: 0;
+}
+
+.device-sync-code {
+  font-family: var(--display);
+  font-size: 2.6rem;
+  letter-spacing: 0.35rem;
+  margin: 0.25rem 0 0.25rem;
+  color: var(--accent);
+}
+
+.device-sync-result {
+  margin: 0.75rem 0 0;
+  font-weight: 600;
+}
+
+.device-sync-error {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+}
+
+.device-sync-confirm {
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  margin: 1rem 0 0;
+}
+
+.device-sync-confirm-buttons {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.device-sync-confirm-buttons button + button {
+  background: transparent;
+  color: var(--accent);
+}
+
+.device-sync-devices h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.5rem;
+}
+
+.device-sync-devices ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.device-sync-devices li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.device-sync-name {
+  font-weight: 600;
+}
+
+.device-sync-when {
+  color: var(--muted);
+  flex: 1;
+}
+
+.device-sync-devices button {
+  background: transparent;
+  color: var(--accent);
+  padding: 0.35rem 0.75rem;
+}
+
+.device-sync-address code {
+  word-break: break-all;
+}
+
+.device-sync-guest-list ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+}
+
+.device-sync-guest-list li {
+  margin-bottom: 0.5rem;
+}
+
+.device-sync-guest-list button {
+  width: 100%;
+  text-align: left;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.device-sync-guest-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+
+.device-sync-guest-form input {
+  font-size: 1rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-width: 10rem;
+}
+
+.device-sync-guest-form input.device-sync-code-input {
+  font-family: var(--display);
+  letter-spacing: 0.25rem;
+  width: 8rem;
+  min-width: 0;
+}

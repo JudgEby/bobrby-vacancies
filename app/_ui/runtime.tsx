@@ -22,6 +22,8 @@ export interface AppRuntime {
   href(path: string): string;
   /** Whether internal link clicks are routed by `navigate` instead of the browser. */
   clientNavigation: boolean;
+  /** Which side of the device sync this runtime is: the desktop host or the phone guest. */
+  deviceSyncRole?: "host" | "guest";
 }
 
 export const defaultRuntime: AppRuntime = {

@@ -155,6 +155,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
             />
             <TagSettings tags={tags} />
             <div className="sidebar-footer">
+              <AppLink href="/sync">Синхронизация</AppLink>
               <AppLink href="/about">О программе</AppLink>
               <a
                 href={SUPPORT_URL}
