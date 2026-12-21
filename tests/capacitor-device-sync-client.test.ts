@@ -1,0 +1,367 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { migrateCapacitorDatabase } from "../adapters/capacitor/migrations";
+import {
+  DeviceSyncRequestError,
+  normalizeAddress,
+  pairWithComputer,
+  syncWithComputer,
+  type DeviceSyncHttp,
+} from "../adapters/capacitor/device-sync-client";
+import { createCapacitorRepositories } from "../adapters/capacitor/repositories";
+import {
+  DEVICE_SYNC_PROTOCOL,
+  type OwnerPackage,
+} from "../core/domain/device-sync";
+import { SCHEMA_VERSION } from "../lib/migrations";
+import { createNodeDriver, type NodeDriver } from "./helpers/sqlite-node-driver";
+import { createTempStorage } from "./helpers/temp-storage";
+
+const NOW = new Date("2026-12-21T12:00:00.000Z");
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  while (cleanups.length > 0) cleanups.pop()?.();
+});
+
+async function openPhone() {
+  const dir = mkdtempSync(join(tmpdir(), "bobrby-sync-client-"));
+  const file = join(dir, "databases", "app.db");
+  mkdirSync(join(dir, "databases"), { recursive: true });
+  const driver = createNodeDriver(file);
+  await migrateCapacitorDatabase(driver, createTempStorage(file));
+  cleanups.push(() => {
+    driver.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { repos: createCapacitorRepositories(driver), driver };
+}
+
+interface RequestOptions {
+  url: string;
+  method: string;
+  headers?: Record<string, string>;
+  data?: unknown;
+}
+
+interface FakeResponse {
+  status: number;
+  data: unknown;
+}
+
+function fakeHttp(handler: (options: RequestOptions) => FakeResponse | Promise<FakeResponse>) {
+  const calls: RequestOptions[] = [];
+  const http: DeviceSyncHttp = {
+    async request(options) {
+      calls.push(options);
+      return handler(options);
+    },
+  };
+  return { http, calls };
+}
+
+const PHONE = { id: "phone-1", name: "realme", platform: "android" as const };
+const PC = { id: "pc-1", name: "PC", platform: "desktop" as const };
+
+const stub = (externalId: string) => ({
+  externalId,
+  url: `https://bobr.by/job/vacancy/${externalId}.html`,
+  title: "Продавец",
+  company: null,
+  unp: null,
+  salaryRaw: null,
+  city: null,
+  publishedRaw: "9 декабря 15:26",
+  publishedAt: "2026-12-09T12:26:00.000Z",
+  firstSeenAt: "2026-12-10T10:00:00.000Z",
+  lastSeenAt: "2026-12-10T10:00:00.000Z",
+});
+
+function pkg(parts: Partial<OwnerPackage>): OwnerPackage {
+  return {
+    protocol: DEVICE_SYNC_PROTOCOL,
+    device: PC,
+    generatedAt: NOW.toISOString(),
+    stubs: [],
+    state: [],
+    hidden: [],
+    tags: [],
+    links: [],
+    tombstones: [],
+    ...parts,
+  };
+}
+
+function deps(repos: Awaited<ReturnType<typeof openPhone>>["repos"], http: DeviceSyncHttp, extra: { sleep?: (ms: number) => Promise<void> } = {}) {
+  return { repositories: repos, http, now: () => NOW, makeId: () => "phone-uuid", ...extra };
+}
+
+function peer(id = "pc-1") {
+  return {
+    id,
+    name: "PC",
+    platform: "desktop" as const,
+    tokenHash: "secret-token",
+    createdAt: "2026-12-21T09:00:00.000Z",
+    lastSyncAt: null,
+  };
+}
+
+describe("normalizeAddress", () => {
+  it("adds http:// and strips a trailing slash", () => {
+    expect(normalizeAddress("192.168.1.5:51823")).toBe("http://192.168.1.5:51823");
+    expect(normalizeAddress("http://192.168.1.5:51823/")).toBe("http://192.168.1.5:51823");
+    expect(() => normalizeAddress("  ")).toThrow(DeviceSyncRequestError);
+  });
+});
+
+describe("pairWithComputer", () => {
+  it("stores the computer, its token and the local device identity", async () => {
+    const { repos } = await openPhone();
+    const { http, calls } = fakeHttp((options) => {
+      expect(options.url).toBe("http://192.168.1.5:51823/device-sync/v1/pair");
+      const body = options.data as Record<string, unknown>;
+      expect(body).toMatchObject({ code: "482913", protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION });
+      expect(body.device).toMatchObject({ platform: "android", id: "phone-uuid", name: "Телефон" });
+      return {
+        status: 200,
+        data: { token: "secret-token", device: PC, serverTime: NOW.toISOString() },
+      };
+    });
+    const paired = await pairWithComputer(deps(repos, http), "192.168.1.5:51823", " 482913 ");
+    expect(calls).toHaveLength(1);
+    expect(paired).toEqual({
+      id: "pc-1",
+      name: "PC",
+      platform: "desktop",
+      tokenHash: "secret-token",
+      createdAt: NOW.toISOString(),
+      lastSyncAt: null,
+    });
+    expect(await repos.deviceSync.listDevices()).toEqual([paired]);
+    expect(await repos.settings.get("device-id")).toBe("phone-uuid");
+    expect(await repos.settings.get("device-name")).toBe("Телефон");
+  });
+
+  it("surfaces the wrong-code refusal", async () => {
+    const { repos } = await openPhone();
+    const { http } = fakeHttp(() => ({ status: 403, data: { error: "Код неверен или устарел" } }));
+    await expect(pairWithComputer(deps(repos, http), "192.168.1.5:51823", "000000")).rejects.toMatchObject({
+      name: "DeviceSyncRequestError",
+      status: 403,
+      message: "Код неверен или устарел",
+    });
+    expect(await repos.deviceSync.listDevices()).toEqual([]);
+  });
+});
+
+describe("syncWithComputer", () => {
+  it("runs inventory then exchange, sends its own package and applies the reply", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.deviceSync.applyOwnerPackage(
+      pkg({
+        device: PHONE,
+        stubs: [stub("15_2002")],
+        state: [{ externalId: "15_2002", status: "responded", note: "моя", updatedAt: "2026-12-21T10:05:00.000Z" }],
+      }),
+      NOW,
+    );
+    const serverReply = pkg({
+      stubs: [stub("15_1001")],
+      state: [{ externalId: "15_1001", status: "favorite", note: null, updatedAt: "2026-12-21T10:00:00.000Z" }],
+    });
+    const { http, calls } = fakeHttp((options) => {
+      expect(options.headers?.authorization).toBe("Bearer secret-token");
+      if (options.url.endsWith("/inventory")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            inventory: { vacancies: [], ownerUpdatedAt: null },
+            serverTime: NOW.toISOString(),
+          },
+        };
+      }
+      expect(options.url.endsWith("/exchange")).toBe(true);
+      const body = options.data as Record<string, unknown>;
+      expect(body.mode).toBe("merge");
+      const sent = body.package as OwnerPackage;
+      expect(sent.state.map((row) => row.externalId)).toEqual(["15_2002"]);
+      expect(sent.stubs.map((row) => row.externalId)).toEqual(["15_2002"]);
+      return {
+        status: 200,
+        data: { status: "ok", package: serverReply, summary: { stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 }, serverTime: NOW.toISOString() },
+      };
+    });
+    const outcome = await syncWithComputer(deps(repos, http), peerRow, {
+      address: "192.168.1.5:51823",
+    });
+    expect(calls.map((entry) => entry.url)).toEqual([
+      "http://192.168.1.5:51823/device-sync/v1/inventory",
+      "http://192.168.1.5:51823/device-sync/v1/exchange",
+    ]);
+    expect(outcome.applied).toEqual({ stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 });
+    expect(outcome.warning).toBeNull();
+    const own = await repos.deviceSync.buildOwnerPackage({ device: PHONE, onlyStubs: [], now: NOW });
+    expect(own.state.map((row) => row.externalId).sort()).toEqual(["15_1001", "15_2002"]);
+    expect((await repos.deviceSync.listDevices())[0]?.lastSyncAt).toBe(NOW.toISOString());
+  });
+
+  it("surfaces the «Обновите приложение» refusal on a version mismatch", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    const { http } = fakeHttp(() => ({
+      status: 409,
+      data: { error: "Обновите приложение: версии базы данных не совпадают." },
+    }));
+    await expect(
+      syncWithComputer(deps(repos, http), peerRow, { address: "192.168.1.5:51823" }),
+    ).rejects.toThrow(/Обновите приложение/);
+  });
+
+  it("leaves the local data untouched and reports a dead computer", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.deviceSync.applyOwnerPackage(
+      pkg({
+        device: PHONE,
+        stubs: [stub("15_2002")],
+        state: [{ externalId: "15_2002", status: "responded", note: "остаётся", updatedAt: "2026-12-21T10:05:00.000Z" }],
+      }),
+      NOW,
+    );
+    const { http } = fakeHttp(() => {
+      throw new Error("ECONNREFUSED");
+    });
+    await expect(
+      syncWithComputer(deps(repos, http), peerRow, { address: "192.168.1.5:51823" }),
+    ).rejects.toThrow(/Компьютер недоступен/);
+    const own = await repos.deviceSync.buildOwnerPackage({ device: PHONE, onlyStubs: [], now: NOW });
+    expect(own.state).toEqual([
+      { externalId: "15_2002", status: "responded", note: "остаётся", updatedAt: "2026-12-21T10:05:00.000Z" },
+    ]);
+    expect((await repos.deviceSync.listDevices())[0]?.lastSyncAt).toBeNull();
+  });
+
+  it("server-source replaces the phone's owner layer with the computer's package", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.deviceSync.applyOwnerPackage(
+      pkg({
+        device: PHONE,
+        stubs: [stub("15_2002")],
+        state: [{ externalId: "15_2002", status: "responded", note: "сотрётся", updatedAt: "2026-12-21T10:05:00.000Z" }],
+      }),
+      NOW,
+    );
+    const serverReply = pkg({
+      stubs: [stub("15_1001")],
+      state: [{ externalId: "15_1001", status: "favorite", note: null, updatedAt: "2026-12-21T10:00:00.000Z" }],
+    });
+    const { http, calls } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+      }
+      expect((options.data as Record<string, unknown>).mode).toBe("server-source");
+      return { status: 200, data: { status: "ok", package: serverReply, summary: { stubs: 0, state: 0, hidden: 0, tags: 0, links: 0, dropped: 0 }, serverTime: NOW.toISOString() } };
+    });
+    await syncWithComputer(deps(repos, http), peerRow, {
+      address: "192.168.1.5:51823",
+      mode: "server-source",
+    });
+    expect(calls).toHaveLength(2);
+    const own = await repos.deviceSync.buildOwnerPackage({ device: PHONE, onlyStubs: [], now: NOW });
+    expect(own.state.map((row) => row.externalId)).toEqual(["15_1001"]);
+  });
+
+  it("client-source polls every two seconds while the computer asks its owner", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    const serverReply = pkg({
+      stubs: [stub("15_1001")],
+      state: [{ externalId: "15_1001", status: "favorite", note: null, updatedAt: "2026-12-21T10:00:00.000Z" }],
+    });
+    let exchanges = 0;
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+      }
+      exchanges += 1;
+      if (exchanges < 3) return { status: 202, data: { status: "awaiting-confirmation" } };
+      return { status: 200, data: { status: "ok", package: serverReply, summary: { stubs: 1, state: 1, hidden: 0, tags: 0, links: 0, dropped: 0 }, serverTime: NOW.toISOString() } };
+    });
+    const sleeps: number[] = [];
+    const outcome = await syncWithComputer(
+      deps(repos, http, {
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+      }),
+      peerRow,
+      { address: "192.168.1.5:51823", mode: "client-source" },
+    );
+    expect(sleeps).toEqual([2000, 2000]);
+    expect(exchanges).toBe(3);
+    expect(outcome.applied.state).toBe(1);
+  });
+
+  it("client-source stops at once when the computer declines", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+      }
+      return { status: 403, data: { error: "Замена данных на компьютере отклонена" } };
+    });
+    const sleeps: number[] = [];
+    await expect(
+      syncWithComputer(deps(repos, http, { sleep: async (ms) => { sleeps.push(ms); } }), peerRow, {
+        address: "192.168.1.5:51823",
+        mode: "client-source",
+      }),
+    ).rejects.toThrow(/отклонена/);
+    expect(sleeps).toEqual([]);
+  });
+
+  it("client-source gives up after a minute of waiting for confirmation", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+      }
+      return { status: 202, data: { status: "awaiting-confirmation" } };
+    });
+    const sleeps: number[] = [];
+    await expect(
+      syncWithComputer(deps(repos, http, { sleep: async (ms) => { sleeps.push(ms); } }), peerRow, {
+        address: "192.168.1.5:51823",
+        mode: "client-source",
+      }),
+    ).rejects.toMatchObject({ status: 408 });
+    expect(sleeps).toHaveLength(30);
+  });
+
+  it("warns about a clock skew above five minutes", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    const serverTime = new Date(NOW.getTime() - 10 * 60_000).toISOString();
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], ownerUpdatedAt: null }, serverTime } };
+      }
+      return { status: 200, data: { status: "ok", package: pkg({}), summary: { stubs: 0, state: 0, hidden: 0, tags: 0, links: 0, dropped: 0 }, serverTime } };
+    });
+    const outcome = await syncWithComputer(deps(repos, http), peerRow, { address: "192.168.1.5:51823" });
+    expect(outcome.clockSkewMinutes).toBe(10);
+    expect(outcome.warning).toMatch(/Часы на телефоне спешат на 10 мин/);
+  });
+});
