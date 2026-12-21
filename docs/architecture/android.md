@@ -407,3 +407,31 @@ desktop file).
 - Not exercised live: «Заменить данные на телефоне данными с компьютера»
   (it would wipe the owner's phone data) — pinned by the contract and server
   tests (`server-source`).
+
+## Acceptance results (Phase 18, live on the phone)
+
+Run on 2026-12-21 on the realme RMX3636 (Android 15) with the signed release
+build (debugging off; `pm clear` was refused by the device, so the app was
+uninstalled and installed clean). The receiver ran on the PC against a
+temporary copy of the desktop database (1004 vacancies, 2004 contacts, 895
+images, 1734 OCR rows, 964 states, 22 tags) with the real controller and
+discovery; the owner's live desktop file was not touched.
+
+- The fresh install had 0 vacancies. With Wi-Fi and mobile data off its
+  automatic crawl failed at 20:10 («Собрать вакансии не удалось»). Wi-Fi was
+  switched on; the pairing used the manual address `192.168.0.101:52698` and
+  the six-digit code from the receiver.
+- The first sync offered the merge-or-replace dialog; «Объединить данные»
+  sent an empty package from the phone and brought the whole catalogue down.
+  The phone showed «Готово: Метки: 964, теги: 22, скрытые работодатели: 0,
+  вакансии: 1004, контакты: 2004, картинки: 895, OCR: 1734.» — the same
+  numbers as the source database. The tabs summed to 1004 («Все» 49,
+  «Архивные» 44, «Скрытые» 911), and after a relaunch the header showed
+  «49 вакансий в базе» with the same tabs, so the catalogue persisted. No
+  crawl ran: the failed run blocked automatic retry for 15 minutes and none
+  was started by hand.
+- A repeated sync right after showed all zeros: «Метки: 0, теги: 0, скрытые
+  работодатели: 0, вакансии: 0, контакты: 0, картинки: 0, OCR: 0.»
+- Not exercised live in this pass: the two replacement directions (covered by
+  the contract, server and client tests). The list header count on the first
+  visit after sync stayed at its pre-sync value until the app was reopened.

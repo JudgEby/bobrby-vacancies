@@ -268,7 +268,7 @@ Rule of thumb: a phase ends with something the owner can see or run, and with
 
 ## Phase 18 — Device sync: the catalogue
 
-- [ ] **Goal:** a device that lacks vacancies, contacts, contact images or
+- [x] **Goal:** a device that lacks vacancies, contacts, contact images or
   OCR readings receives only those from the other device.
 - **Build:** the same protocol extended with full vacancy rows, contacts,
   contact images and `ocr_cache`, missing rows only; progress on the screen;
