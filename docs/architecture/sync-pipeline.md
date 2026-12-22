@@ -9,7 +9,8 @@ recognition), the desktop HTTP and repository adapters (`adapters/desktop/`),
 `lib/sync-control.ts` (the lock check and the detached spawn),
 `lib/sync-poll.ts` (what one status answer means), `lib/sync-summary.ts`
 (the last-run report), the routes under `app/api/sync/`, `app/api/settings/` and
-`app/_components/sync-panel.tsx`.
+`app/_components/sync-panel.tsx` and the shared crawl watch
+`app/_ui/sync-watch.tsx`.
 Read when: changing the crawl, the retrying, the archiving rule, the run lock,
 the OCR pass, the «Обновить» button, the progress bar or the auto-refresh
 timers.
@@ -113,7 +114,8 @@ empty devices syncing nothing do not delay the first crawl. `shouldAutoSync`
 in `lib/sync-control.ts` reads the same inputs from the database;
 `buildSyncStatus` reads them through the repositories.
 
-The client (`SyncPanel`) starts at most one crawl per page load, only when the
+The client (`useSyncWatch`, owned by `Sidebar` and used through `SyncPanel`)
+starts at most one crawl per page load, only when the
 server said `autoSyncDue` — or when the owner pressed «Обновить сейчас» in the
 first-run question, whatever the automatic switch says — and never from a route
 that can be hit many times per second.

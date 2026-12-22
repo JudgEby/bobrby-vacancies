@@ -2,7 +2,8 @@
 
 Covers: `app/` (layouts, pages, components, route handlers), `app/_data/`
 (the typed client data layer, its HTTP and desktop IPC implementations),
-`app/_ui/` (the shared runtime context and `AppLink`), `app/next-runtime.tsx`,
+`app/_ui/` (the shared runtime context, `AppLink` and the crawl watcher
+`sync-watch.tsx`), `app/next-runtime.tsx`,
 `web/` (the static Vite app: shell, hash routes, loaders, `client-choice.ts`,
 `native.ts`), `lib/desktop-bridge.ts`, `adapters/shared/app-client.ts` (the
 shared in-process client), `adapters/capacitor/client.ts` (the Android client
@@ -17,7 +18,8 @@ its dialog), `lib/state.ts` (re-exports the state command parser and messages),
 (which tags narrow the list and how), `lib/tag-client.ts` (the browser's way to
 the dictionary), `lib/tag-menu-placement.ts` (which way the tag menu opens and
 how tall it may be), `lib/first-run.ts` (whether an empty app opens the
-first-run update-or-sync question), the device-sync screen (`app/_components/device-sync-screen.tsx`,
+first-run update-or-sync question), `lib/sync-progress.ts` (the crawl progress
+texts shared by the panel and the phone header strip), the device-sync screen (`app/_components/device-sync-screen.tsx`,
 `app/_ui/device-sync.ts`, `web/src/routes/sync-route.tsx`, `app/sync/page.tsx`,
 `device-sync.md`) and the routes the browser calls.
 Read when: adding a screen, changing the frame or the sidebar, changing a tab or
@@ -168,6 +170,9 @@ to the frame's sidebar. The `SyncPanel` island
 - the last-run line from `describeLastRun`, a `<details>` with
   `describeRunDetails` behind it, and the error text of a failed run.
 
+The progress texts come from `crawlProgress` and `crawlStripLine` in
+`lib/sync-progress.ts`, shared with the phone header strip.
+
 `TextSizeControl` (`app/_components/text-size-control.tsx`) in the settings view
 is the «Размер текста» slider: a small «а», the track, a large «А» and the saved
 percent. It is the only place the size is changed, on every screen. Every font
@@ -188,9 +193,16 @@ request carried, never after whatever the thumb did meanwhile. A control mounted
 after a client-side navigation takes the size the page is actually drawn at
 (`percentOfScale`) rather than the possibly older server value.
 
-The panel polls `/api/sync/status` once a second while a run exists and calls
-`router.refresh()` when it ends; on the first render it starts a crawl itself if
-the server said `autoSyncDue`.
+`Sidebar` owns one `useSyncWatch` (`app/_ui/sync-watch.tsx`) for the whole
+frame. It polls `/api/sync/status` once a second while a run exists, calls
+`refresh()` (after `rememberScroll()`) when the run ends, starts at most one
+crawl per page load on its own when the server said `autoSyncDue` — or at once
+for «Обновить сейчас» — and holds the starting state, the 409 «Сбор уже идёт»
+message and the failed-start message. It publishes the watch through
+`SyncWatchProvider`; `SyncPanel` receives the same watch as a prop, so after
+the owner closes the drawer the panel and the phone header strip keep drawing
+the same run under one timer. Rendered alone, `SyncPanel` starts its own watch
+with the same rules.
 
 Tabs are plain links (`/?tab=…`, and plain `/` for the default «Без метки»), so
 the whole list works without JavaScript.
@@ -668,12 +680,20 @@ without losing scroll or `?shown=`.
 ### Phone layout
 
 At `max-width: 48rem` the sidebar becomes a compact sticky top bar
-(`.sidebar-mobile-bar`): the brand, the count and a «Меню» button
+(`.sidebar-mobile-bar`): a `.sidebar-mobile-row` holds the brand, the count and
+a «Меню» button
 (`aria-controls="sidebar-panel"`, `aria-expanded`) that opens the same panel as
 a fixed left drawer (`.sidebar-panel`, backdrop, «Закрыть», Escape, focus back
 to «Меню», body scroll locked; a pathname change closes it; Escape closes it
 only when no modal `<dialog>` owns the key — `closesDrawerOnEscape` in
-`app/_ui/escape.ts`). The desktop
+`app/_ui/escape.ts`). Under that row, while a crawl runs (`watch.current` is
+not null), `CrawlStrip` (`app/_components/crawl-strip.tsx`) shows a thin
+progress bar and one line from `crawlStripLine` — «Обновляю: 7 из 19 страниц ·
+37%», «Распознаю контакты: 12 из 40 · 30%», or «Обновляю: читаю первую
+страницу» with a moving bar while the page count is unknown; a press opens the
+drawer. The strip is hidden on desktop (`.crawl-strip { display: none }`),
+where the sidebar panel already shows the crawl; like the panel's bar, its
+motion is kept under `prefers-reduced-motion`. The desktop
 breakpoint at `60rem` still stacks the full column for tablet widths. Phone
 rules also shrink the frame padding, wrap tabs and chips, enlarge touch targets
 (card checkbox, tag remove/add, action buttons, dialog buttons), cap the undo
