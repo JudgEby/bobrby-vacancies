@@ -5,13 +5,17 @@ Covers: `core/domain/device-sync.ts`, `core/ports/device-sync.ts`,
 `adapters/capacitor/device-sync.ts`, `adapters/capacitor/device-sync-client.ts`,
 `adapters/capacitor/device-sync-http.ts`, `adapters/capacitor/discovery.ts`,
 `electron/device-sync-server.ts`, `electron/device-sync-discovery.ts`,
-`electron/device-sync-controller.ts`, `lib/device-sync-types.ts`,
+`electron/device-sync-controller.ts`, `electron/quit-dialogs.ts`,
+`lib/device-sync-types.ts`, `lib/device-sync-view.ts`,
 `app/_ui/device-sync.ts`, `app/_components/device-sync-screen.tsx`,
+`app/_components/device-sync-progress.tsx`, `app/_components/device-sync-strip.tsx`,
 `BobrbyDiscoveryPlugin.java`.
 Read when: changing the sync protocol, the merge rules, the desktop receiver,
-the phone client or the merge-or-replace choice on the first sync.
+the phone client, the merge-or-replace choice on the first sync, the progress
+and report shown during and after a sync.
 
-Status: implemented (Phase 17, the owner's layer; Phase 18, the catalogue).
+Status: implemented (Phase 17, the owner's layer; Phase 18, the catalogue;
+protocol 3, progress and report 2026-12-22).
 
 ## What travels
 
@@ -45,12 +49,17 @@ separately in batches of up to 100 (`IMAGE_BATCH_LIMIT`).
   (`resolveDeviceInfo`: a random UUID and a default name).
 - The desktop receiver shows a six-digit code while the sync window is open.
   The code lives five minutes (`codeTtlMs`) and allows five wrong attempts;
-  after them, or after expiry, pairing is closed until the window is reopened.
+  after them, or after expiry, pairing is closed until a new code is issued
+  or the window is reopened.
 - `POST /pair` with the right code answers a random token; the desktop stores
   `sha256(token)` in `sync_devices.token_hash`, the phone stores the token
   itself in its own row. Every other call carries `Authorization: Bearer <token>`.
 - Pairing a device a second time replaces its row; "Забыть" (`forget` /
-  `deviceSync.forget`) deletes the row on that side.
+  `deviceSync.forget`) deletes the row on that side. A phone whose token the
+  desktop no longer knows (401/403 «не спарено») drops its pairing row on the
+  next sync, keeps `sync-address:<id>` and opens the pairing form prefilled
+  with that address, showing «Компьютер больше не узнаёт этот телефон —
+  введите новый код с компьютера».
 - Discovery: the desktop answers `bobrby-sync:ping` on UDP port 47812 with
   `bobrby-sync:pong:{port,name,protocol,id}` (`startDiscoveryResponder`). The
   phone's `BobrbyDiscoveryPlugin` broadcasts the ping to `255.255.255.255` and
@@ -58,24 +67,31 @@ separately in batches of up to 100 (`IMAGE_BATCH_LIMIT`).
   owner types `host:port` by hand. When a pong carries the id of the paired
   computer, the phone refreshes its saved `sync-address:<id>` and the paired
   screen's «Найти компьютер заново» re-runs discovery, so a new DHCP address
-  does not need a new pairing.
+  does not need a new pairing. A sync whose saved address stops answering
+  (transport failure, status 0) runs discovery once itself: a pong with the
+  paired id and a different address updates `sync-address:<id>` and the sync
+  is retried once; otherwise the original failure is shown.
 
-## Protocol (v2, prefix `/device-sync/v1`)
+## Protocol (v3, prefix `/device-sync/v1`)
 
 The client (Android) drives every call; the desktop never connects out.
 Bodies are JSON; requests may be gzip-encoded, answers are gzipped when the
-request accepts gzip. Body limit 8 MB. Protocol 2 widened the inventory and
-the exchange package with catalogue rows; the prefix stayed `/device-sync/v1`,
-so an old app gets the «Обновите приложение» refusal.
+request accepts gzip. Body limit 8 MB. Protocol 2 added the catalogue; protocol
+3 added the sync session — `/status`, `/progress`, `/receipt`, named phases
+and the lost-phone timer. The prefix stayed `/device-sync/v1`, so an older app
+gets the «Обновите приложение» refusal.
 
 | Endpoint | Auth | Body | Answer |
 |---|---|---|---|
 | `GET /ping` | no | — | `{app, protocol, schemaVersion, device, pairingOpen, serverTime}` |
 | `POST /pair` | no | `{protocol, schemaVersion, code, device}` | `{token, device, serverTime}` |
 | `POST /inventory` | yes | `{protocol, schemaVersion, inventory}` | `{protocol, schemaVersion, inventory, serverTime}` |
-| `POST /exchange` | yes | `{protocol, schemaVersion, mode, inventory, package}` | `{status, package, summary, serverTime}` |
+| `GET /status` | yes | — | `{protocol, schemaVersion, serverTime, phase, progress, peerProgress}` |
+| `POST /progress` | yes | `{stage, done, total}` | `{status:"ok"}` |
+| `POST /exchange` | yes | `{protocol, schemaVersion, mode, inventory, package}` | `{status, package, summary, serverTime}` (or 202 awaiting confirmation) |
 | `GET /images?hashes=h1,h2,…` | yes | — | `{images: [{hash, bytesBase64}]}` (up to 100 hashes; unknown hashes are absent) |
 | `POST /images` | yes | `{images: [{hash, bytesBase64}], total}` | `{status, stored}` (up to 100 images; inserts missing, never overwrites) |
+| `POST /receipt` | yes | `{ok, summary, error, durationMs}` | `{status:"ok", report}` (report null on a failed receipt) |
 
 `inventory` is `{vacancies: [{externalId, lastSeenAt, contentHash,
 removedAt}], images: [hash], ocr: [{imageHash, engine, valid, attempts}],
@@ -86,26 +102,84 @@ A wrong token answers 401/403; a different `protocol` or `schemaVersion`
 answers 409 with a Russian message starting «Обновите приложение». `mode` is
 `merge` (default), `server-source` or `client-source`.
 
-A sync is: `inventory`, `exchange`, upload of the phone's missing images,
-applying the reply, download of the phone's missing images. Selection helpers
-in `core/use-cases/device-sync.ts` compare the two inventories:
-`missingVacancyIds` (real rows only; a peer stub counts as missing),
-`missingImageHashes`, `missingOcrKeys` (missing key, valid over invalid, more
-attempts when both are invalid) and `missingIds` (stubs for owner data).
+### Sync session
 
-`POST /exchange` in `merge` mode applies the phone's package, then builds the
-desktop's package for the rows the phone's posted inventory lacks; both sides
-touch `last_sync_at` after applying (the server after the exchange, the
-phone after applying the reply and its images). That timestamp also feeds the
-automatic refresh rule (`sync-pipeline.md` §Automatic refresh): a successful
-sync that left vacancies in the base counts as fresh data for 12 hours on both
-sides. Every merge is idempotent, so
-a retried exchange writes nothing the second time. Images are selected by
-inventory, not by the exchange reply, so a retry after a dropped image batch
-still fetches what is missing. The server emits `progress` events
-(`exchange` 0/1, then 1/1; `images` done/total from the uploaded batches) and
-the client reports `SyncProgress` (`inventory`, `exchange`, `images`, `apply`)
-to the guest state; both screens show it.
+The receiver owns one sync session at a time (`ActiveSync`): the device that
+started it, the desktop's applied summary, the phone's reported progress and
+the hashes still to send. `phase` in `GET /status` is one of `idle`,
+`receiving` (applying the phone's package), `building` (building the reply),
+`images-in`, `images-out`, `awaiting-confirm`, `waiting-phone`, `done`,
+`error`. `progress` is the desktop's own stage, `peerProgress` is the phone's
+last `POST /progress`.
+
+- A second phone sending `/exchange` while a session is active answers 409
+  «Подождите: компьютер уже синхронизируется с другим телефоном»; the first
+  sync is untouched. A repeated `/exchange` from the same phone starts its
+  session over (idempotent), except a confirmed `client-source` request,
+  which resumes from its held package.
+- `POST /exchange` no longer ends a sync: it records the desktop's applied
+  summary (`ownSummary`; zeros for `server-source`), the phone's inventory
+  (for `images-out` progress) and enters `waiting-phone`.
+- `POST /images` and `GET /images` need an active session (otherwise 409
+  «Синхронизация не идёт»), so a late upload can never revive progress after
+  «Готово». `POST /images` emits `upload` progress; `GET /images` marks the
+  hashes the phone lacked and emits `download` progress (`done/total`).
+- Stages are `inventory`, `exchange`, `upload` (phone → PC images), `apply`,
+  `download` (PC → phone images). The phone reports each of its stages with
+  `POST /progress` (best-effort, failures ignored) and polls `GET /status`
+  every ~0.7 s while it waits for a long `/exchange` (and during the
+  `client-source` confirmation loop), forwarding the computer's phase to its
+  screen.
+- `POST /receipt` closes the session. A successful receipt builds the
+  `SyncReport` (`completedAt`, `durationMs` from the receipt, `toPhone` = the
+  receipt summary, `toDesktop` = `ownSummary`, `warning`/`error`/`lost`) and
+  emits `done`; the receipt answer carries the same report so both screens
+  store one object. A failed receipt (`ok:false, error`) emits `failed` with
+  that message and nothing is saved as the last report. A receipt outside a
+  session answers 409.
+- Lost timer: while a session is active and no authenticated request of that
+  phone arrives for 30 s (`lostTimeoutMs`), the receiver clears the session
+  (and any pending replace) and emits `lost`; the controller shows «Связь с
+  телефоном потеряна — телефон больше не отвечает» and returns to waiting.
+  The receiver stays open and a new sync works at once.
+- `status()` reports `code`, `expiresAt`, `pairingOpen`, `blocked` (five
+  wrong codes), `expired` and `busy`. `newCode()` issues a fresh six-digit
+  code with a new five-minute expiry, resets the wrong-attempt counter and
+  keeps the receiver open (`deviceSync.newCode`).
+
+### The report
+
+`SyncReport` (`core/domain/device-sync.ts`) is the same object on both
+screens. `lib/device-sync-view.ts` turns it into text: headline «Готово за
+1 мин 12 с» (or «Не удалось за …» / «Связь потеряна за …»), then
+«Компьютер → телефон: …» and «Телефон → компьютер: …» with counters in a fixed
+order (вакансии = vacancies + stubs, контакты, картинки, метки и заметки,
+теги, привязки тегов, скрытые работодатели, OCR, «пропущено N» only when
+N > 0); empty categories are omitted; a direction with nothing reads
+«изменений нет»; both empty reads «Изменений нет — устройства уже совпадали».
+
+Both sides persist the finished report in `settings` under
+`last-sync-report` (`LAST_SYNC_REPORT_KEY`, JSON, `parseSyncReport` tolerates
+broken JSON as no report). Failed and lost syncs are not persisted. The
+desktop controller loads it on first `state()`; the phone bridge on first
+`state()`. It is shown on the idle sync screen under «Прошлая синхронизация».
+
+Progress percent (`syncPercent`) uses stage weights: inventory 5, exchange 25,
+upload 20, apply 20, download 30. Stages without a counter (inventory,
+exchange, apply, a single-image batch) show the moving indeterminate bar.
+`formatDuration` gives «8 с», «1 мин 12 с», «2 мин»; `formatElapsed` gives the
+running clock «0:14», «1:05». Stage lines: phone `progressLine` (Сверка
+данных…, Обмен данными…, Отдаю картинки: N из M, Сохранение данных…, Принимаю
+картинки: N из M), desktop `hostProgressLine` (Принимаю картинки for upload,
+Отдаю картинки for download), the phone's reported activity on the desktop
+`phoneActivityLine` (Телефон готовит данные…, Телефон сохраняет данные…,
+Телефон отдаёт/принимает картинки: N из M) and the computer's live phase on
+the phone `serverActionLine` (Компьютер сохраняет данные…, Компьютер собирает
+данные для телефона…, Компьютер принимает/отдаёт картинки…, Ждём
+подтверждения на компьютере…, Компьютер ждёт телефон…).
+
+`SyncProgress` from the phone's `onProgress` keeps the stage names above
+(`upload`/`download` replaced the old `images`).
 
 ## Merge rules
 
@@ -195,34 +269,63 @@ same choice later.
 ## Clock skew
 
 Exchange answers carry `serverTime`. A difference above five minutes from the
-phone's clock (or reverse, on the desktop) raises a warning in the outcome
+phone's clock (or reverse, on the desktop) raises a warning in the report
 (`warning`, `clockSkewMinutes`); the sync still runs.
 
 ## UI
 
 - Desktop: «Синхронизация» in the sidebar footer opens `/sync`
-  (`DeviceSyncScreen`, role host) with four states: idle with «Принимать
-  телефон», the last sync time and the paired phones with «Забыть»; waiting
-  with the code, expiry, the manual address and the live progress line
-  («Сверка данных…», «Обмен данными…», «Картинки: N из M», «Сохранение
-  данных…»); the pending-replace box; done
-  with the summary «Готово: Метки: N, теги: N, скрытые работодатели: N,
-  вакансии: N, контакты: N, картинки: N, OCR: N» (вакансии counts full rows
-  and stubs). `DeviceSyncState.progress` and `DeviceSyncGuestState.progress`
-  carry the current `SyncProgress`. A plain browser without `window.bobrbyApp`
-  says sync is available in the apps. The Next dev page `app/sync/page.tsx`
-  does the same.
-- Android: the same screen with role guest; the boot (`bootFromDriver`)
-  builds the guest bridge from the repositories, CapacitorHttp and the native
+  (`DeviceSyncScreen`, role host). Idle: «Принимать телефон», the last sync
+  time, the saved `lastReport` under «Прошлая синхронизация» and the paired
+  phones with «Забыть». Waiting: the code with the countdown «Код действует
+  ещё 4:32», or «Код истёк» / «Слишком много неверных попыток» with «Новый
+  код»; the manual address; the shared `DeviceSyncProgress` block (bar, stage
+  line, percent, «идёт 0:14», the phone's reported activity); the
+  pending-replace box; done with the report headline and direction lines
+  (`ReportBlock`). A plain browser without `window.bobrbyApp` says sync is
+  available in the apps. The Next dev page `app/sync/page.tsx` does the same.
+- Leaving `/sync` does not abort a running sync: the unmount calls
+  `leave()` (`deviceSync.leave`). The controller sets `autoClose` when a sync
+  is busy, and once the sync settles (`done`/`failed`/`lost`) it stops the
+  receiver; a `done` sync then sets `unseenReport` with `result` kept. While
+  idle, `leave()` closes like `close()`. The screen calls `acknowledge()`
+  (`deviceSync.acknowledge`) on mount, clearing `unseenReport`. The screen
+  exports `syncScreenEntered` / `syncScreenLeft` for those two calls.
+- `DeviceSyncStrip` in the sidebar (hidden on `/sync` and when no bridge
+  exists) polls `deviceSync.state` once a second: while `open` and phase
+  `syncing` it shows the shared bar, `hostProgressLine`, percent and elapsed;
+  while `unseenReport` it shows «Готово за …» with the report lines; clicking
+  opens `/sync`.
+- Quitting the program while a sync runs asks for confirmation:
+  `quitDialogs({crawl, sync})` (`electron/quit-dialogs.ts`) returns the crawl
+  warning first and then «Идёт синхронизация с телефоном»; `confirmQuit` in
+  `electron/main.ts` shows them in order, «Отмена» returns to the window.
+- `deviceSync.state` carries `progress`, `startedAt`, `peerActivity`,
+  `codeExpired`, `codeBlocked`, `lastReport`, `unseenReport`; `result` is a
+  `SyncReport | null`.
+- Android: the same screen with role guest. `DeviceSyncGuestState` carries
+  `progress`, `startedAt`, `peerActivity`, `serverPhase`, `result`
+  (`SyncReport | null`, its `warning` inside), `lastReport`, `prefillAddress`,
+  `message`. The guest screen shows the shared `DeviceSyncProgress` with the
+  phone's own stage line and `serverActionLine(state.serverPhase)` (or the
+  computer's own progress line), the report block after a sync, «Прошлая
+  синхронизация» when idle, and the pairing form prefilled with
+  `prefillAddress` after a pairing loss. The boot (`bootFromDriver`) builds
+  the guest bridge from the repositories, CapacitorHttp and the native
   discovery plugin; `web/src/native.ts` passes it to the app runtime.
 - `electron/ipc-backend.ts` commands: `deviceSync.state`, `deviceSync.open`,
-  `deviceSync.close`, `deviceSync.forget`, `deviceSync.answerReplace`. The
-  controller (`createDeviceSyncController`) owns the receiver and the UDP
-  responder and closes both on «Отменить», when the host screen unmounts (the
-  owner left `/sync`), on window close and before quit.
+  `deviceSync.close`, `deviceSync.leave`, `deviceSync.forget`,
+  `deviceSync.answerReplace`, `deviceSync.newCode`, `deviceSync.acknowledge`.
+  The controller (`createDeviceSyncController`) owns the receiver and the UDP
+  responder, persists the report, and closes both on explicit «Отменить»,
+  after a sync settled when the owner had left, on window close and before
+  quit.
 - A failed guest sync stays in `DeviceSyncGuestState.message` (the bridge
   does not also throw it), so the screen renders the error once; the pairing
   form still reports its own errors through the local `error` banner.
+- Transport failures on the phone read «Компьютер не отвечает — проверьте, что
+  на нём открыт экран «Синхронизация» и оба устройства в одной сети Wi-Fi.»
+  instead of the raw platform error.
 
 ## Security
 
@@ -238,18 +341,21 @@ Hyper-V / WSL / Docker / VPN virtual one (`pickLanAddress`).
 ## Tests and checks
 
 `tests/core-device-sync.test.ts`, `tests/core-device-sync-usecase.test.ts`,
-`tests/core-device-sync-catalogue.test.ts`,
-`tests/helpers/device-sync-contract.ts` (run by `tests/desktop-device-sync.test.ts`
-and `tests/capacitor-device-sync.test.ts`, plus the cross-adapter equality
-test), `tests/device-sync-server.test.ts`,
-`tests/device-sync-catalogue-integration.test.ts`,
+`tests/core-device-sync-catalogue.test.ts`, `tests/device-sync-view.test.ts`,
+`tests/helpers/device-sync-contract.ts` (run by
+`tests/desktop-device-sync.test.ts` and `tests/capacitor-device-sync.test.ts`,
+plus the cross-adapter equality test), `tests/device-sync-server.test.ts`
+(including protocol 3: status, peer progress, receipt, lost timer, concurrent
+phone refusal, `newCode`), `tests/device-sync-catalogue-integration.test.ts`,
 `tests/device-sync-discovery.test.ts`,
-`tests/desktop-device-sync-ipc.test.ts`,
-`tests/capacitor-device-sync-client.test.ts`,
-`tests/android-discovery-plugin.test.ts`,
-`tests/device-sync-screen.test.tsx`,
-`tests/device-sync-screen-guest.test.tsx`. The contract suite also covers
-rename aliases (a detach or tag deletion sent under the old name), the
-refreshed hide timestamp and the refreshed discovery address. Verify with `npm test`,
-`npm run typecheck`, `npm run build`, `npm run android:sync`,
-`npm run android:debug` and the phone checklists in the Phase 17 and Phase 18 plans.
+`tests/desktop-device-sync-ipc.test.ts` (report persistence, leave/auto-close,
+newCode, expiry, lost), `tests/quit-dialogs.test.ts`,
+`tests/capacitor-device-sync-client.test.ts` (stages, status polling, receipt
+retry and failure receipt, persisted report, pairing loss, discovery retry),
+`tests/android-discovery-plugin.test.ts`, `tests/device-sync-screen.test.tsx`,
+`tests/device-sync-screen-guest.test.tsx`, `tests/device-sync-strip.test.tsx`.
+The contract suite also covers rename aliases (a detach or tag deletion sent
+under the old name), the refreshed hide timestamp and the refreshed discovery
+address. Verify with `npm test`, `npm run typecheck`, `npm run build`,
+`npm run web:build`, `npm run android:sync`, `npm run android:debug` and the
+phone checklist in the 2026-12-22 live-check plan.
