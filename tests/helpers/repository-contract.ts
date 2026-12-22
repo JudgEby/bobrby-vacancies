@@ -98,6 +98,13 @@ export function runRepositoryContractTests(label: string, make: ContractFactory)
       expect((await repos.vacancies.get(id, now))?.title).toBe("Новый заголовок");
     });
 
+    it("reports whether the base holds any vacancy in any state", async () => {
+      expect(await repos.vacancies.hasAny()).toBe(false);
+      const stored = await repos.vacancies.upsert(await prepare(makeCard({ externalId: "15_1" })), now);
+      await repos.state.setVacancyState(stored.id, { status: "hidden" }, now);
+      expect(await repos.vacancies.hasAny()).toBe(true);
+    });
+
     it("lists, counts, searches and filters vacancies by tab and tag", async () => {
       const older = await prepare({ externalId: "15_1", title: "Продавец", unp: "100" });
       const newer = await prepare({

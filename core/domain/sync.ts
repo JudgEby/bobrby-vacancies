@@ -82,6 +82,8 @@ export interface AutoSyncInput {
   current: Pick<SyncRun, "heartbeatAt"> | null;
   newest: (Pick<SyncRun, "finishedAt"> & { error?: string | null }) | null;
   lastCompleted: Pick<SyncRun, "finishedAt"> | null;
+  /** Time of the newest successful device sync that left vacancies in the base; null otherwise. */
+  lastSyncedAt: string | null;
 }
 
 /**
@@ -108,13 +110,20 @@ export function isAutoSyncDue(input: AutoSyncInput, now: Date): boolean {
     if (silent < AUTO_SYNC_RETRY_MINUTES) return false;
   }
 
-  const completed = input.lastCompleted;
-  if (completed !== null && completed.finishedAt !== null) {
-    const age = (now.getTime() - Date.parse(completed.finishedAt)) / HOUR_MS;
+  const completed = input.lastCompleted?.finishedAt ?? null;
+  const newestFresh = freshestTime(completed, input.lastSyncedAt);
+  if (newestFresh !== null) {
+    const age = (now.getTime() - Date.parse(newestFresh)) / HOUR_MS;
     return age >= AUTO_SYNC_INTERVAL_HOURS;
   }
 
   return true;
+}
+
+function freshestTime(a: string | null, b: string | null): string | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Date.parse(a) >= Date.parse(b) ? a : b;
 }
 
 /** Another crawl holds the lock and reported progress recently. */

@@ -69,12 +69,19 @@ describe("core domain rules", () => {
     const old = { finishedAt: new Date(now.getTime() - (AUTO_SYNC_INTERVAL_HOURS + 1) * hour).toISOString() };
     const recentFail = { finishedAt: new Date(now.getTime() - (AUTO_SYNC_RETRY_MINUTES - 1) * minute).toISOString() };
 
-    expect(isAutoSyncDue({ enabled: false, current: null, newest: null, lastCompleted: null }, now)).toBe(false);
-    expect(isAutoSyncDue({ enabled: true, current: live, newest: null, lastCompleted: null }, now)).toBe(false);
-    expect(isAutoSyncDue({ enabled: true, current: dead, newest: recentFail, lastCompleted: fresh }, now)).toBe(false);
-    expect(isAutoSyncDue({ enabled: true, current: null, newest: fresh, lastCompleted: fresh }, now)).toBe(false);
-    expect(isAutoSyncDue({ enabled: true, current: null, newest: old, lastCompleted: old }, now)).toBe(true);
-    expect(isAutoSyncDue({ enabled: true, current: null, newest: null, lastCompleted: null }, now)).toBe(true);
+    expect(isAutoSyncDue({ enabled: false, current: null, newest: null, lastCompleted: null, lastSyncedAt: null }, now)).toBe(false);
+    expect(isAutoSyncDue({ enabled: true, current: live, newest: null, lastCompleted: null, lastSyncedAt: null }, now)).toBe(false);
+    expect(isAutoSyncDue({ enabled: true, current: dead, newest: recentFail, lastCompleted: fresh, lastSyncedAt: null }, now)).toBe(false);
+    expect(isAutoSyncDue({ enabled: true, current: null, newest: fresh, lastCompleted: fresh, lastSyncedAt: null }, now)).toBe(false);
+    expect(isAutoSyncDue({ enabled: true, current: null, newest: old, lastCompleted: old, lastSyncedAt: null }, now)).toBe(true);
+    expect(isAutoSyncDue({ enabled: true, current: null, newest: null, lastCompleted: null, lastSyncedAt: null }, now)).toBe(true);
+
+    const syncedFresh = new Date(now.getTime() - 1 * hour).toISOString();
+    const syncedOld = new Date(now.getTime() - (AUTO_SYNC_INTERVAL_HOURS + 1) * hour).toISOString();
+    expect(isAutoSyncDue({ enabled: true, current: null, newest: null, lastCompleted: null, lastSyncedAt: syncedFresh }, now)).toBe(false);
+    expect(isAutoSyncDue({ enabled: true, current: null, newest: null, lastCompleted: null, lastSyncedAt: syncedOld }, now)).toBe(true);
+    expect(isAutoSyncDue({ enabled: true, current: null, newest: null, lastCompleted: { finishedAt: old.finishedAt }, lastSyncedAt: syncedFresh }, now)).toBe(false);
+    expect(isAutoSyncDue({ enabled: true, current: null, newest: null, lastCompleted: fresh, lastSyncedAt: syncedOld }, now)).toBe(false);
   });
 
   it("keeps the tag rules and palette in the shared core", () => {

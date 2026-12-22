@@ -44,7 +44,7 @@ describe("interrupted run rule", () => {
     };
     expect(
       isAutoSyncDue(
-        { enabled: true, current: null, newest: interrupted, lastCompleted: null },
+        { enabled: true, current: null, newest: interrupted, lastCompleted: null, lastSyncedAt: null },
         NOW,
       ),
     ).toBe(true);
@@ -55,7 +55,7 @@ describe("interrupted run rule", () => {
     const completed = { finishedAt: new Date(NOW.getTime() - 3_600_000).toISOString() };
     expect(
       isAutoSyncDue(
-        { enabled: true, current: null, newest: interrupted, lastCompleted: completed },
+        { enabled: true, current: null, newest: interrupted, lastCompleted: completed, lastSyncedAt: null },
         NOW,
       ),
     ).toBe(false);
@@ -68,7 +68,7 @@ describe("interrupted run rule", () => {
     };
     expect(
       isAutoSyncDue(
-        { enabled: true, current: null, newest: failed, lastCompleted: null },
+        { enabled: true, current: null, newest: failed, lastCompleted: null, lastSyncedAt: null },
         NOW,
       ),
     ).toBe(false);

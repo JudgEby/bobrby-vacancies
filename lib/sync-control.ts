@@ -16,12 +16,20 @@ import { holdsLock, isAutoSyncDue } from "../core/domain/sync";
 
 export { AUTO_SYNC_INTERVAL_HOURS, AUTO_SYNC_RETRY_MINUTES, holdsLock } from "../core/domain/sync";
 
+function lastSyncedAtWithData(db: Database.Database): string | null {
+  if (db.prepare("SELECT 1 FROM vacancies LIMIT 1").get() === undefined) return null;
+  const row = db.prepare("SELECT MAX(last_sync_at) AS at FROM sync_devices").get() as
+    | { at: string | null }
+    | undefined;
+  return row?.at ?? null;
+}
+
 /**
  * Whether the list should start a crawl on its own right now.
  *
- * Reads the three run rows and the switch, then hands them to the shared pure
- * rule. A finished failed run buys a pause, so a site that is down is not asked
- * again every few seconds.
+ * Reads the three run rows, the last successful device sync and the switch,
+ * then hands them to the shared pure rule. A finished failed run buys a pause,
+ * so a site that is down is not asked again every few seconds.
  */
 export function shouldAutoSync(db: Database.Database, now: Date = new Date(), enabled?: boolean): boolean {
   return isAutoSyncDue(
@@ -30,6 +38,7 @@ export function shouldAutoSync(db: Database.Database, now: Date = new Date(), en
       current: getCurrentSyncRun(db),
       newest: getLastSyncRun(db),
       lastCompleted: getLastCompletedSyncRun(db),
+      lastSyncedAt: lastSyncedAtWithData(db),
     },
     now,
   );

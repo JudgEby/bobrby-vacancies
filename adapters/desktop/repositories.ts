@@ -98,6 +98,8 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
         list: (tab, now, window) => run(() => listVacancies(db, tab, now, window)),
         count: (tab, now, search = null, filter) =>
           run(() => countVacancies(db, tab, now, search, filter)),
+        hasAny: () =>
+          run(() => db.prepare("SELECT 1 AS present FROM vacancies LIMIT 1").get() !== undefined),
         get: (id, now) => run(() => getVacancy(db, id, now)),
         getFacts: (id) =>
           run(() => {

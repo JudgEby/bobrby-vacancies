@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAutoSyncEnabled } from "../lib/settings";
+import { upsertVacancy } from "../lib/repository";
+import { makeCard } from "./helpers/card";
 import {
   AUTO_SYNC_INTERVAL_HOURS,
   AUTO_SYNC_RETRY_MINUTES,
@@ -101,6 +103,15 @@ describe("shouldAutoSync", () => {
   it("ignores a run whose heartbeat went silent", () => {
     startSyncRun(db, null, ago((STALE_LOCK_MINUTES + 10) * MINUTE));
     expect(shouldAutoSync(db, NOW, true)).toBe(true);
+  });
+
+  it("treats a successful sync that left vacancies as fresh", () => {
+    upsertVacancy(db, makeCard({ externalId: "15_1" }), ago(HOUR));
+    db.prepare(
+      `INSERT INTO sync_devices (id, name, platform, token_hash, created_at, last_sync_at)
+       VALUES ('phone-1', 'Телефон', 'android', 'hash', ?, ?)`,
+    ).run(ago(2 * HOUR).toISOString(), ago(2 * HOUR).toISOString());
+    expect(shouldAutoSync(db, NOW, true)).toBe(false);
   });
 });
 

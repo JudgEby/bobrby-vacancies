@@ -795,6 +795,11 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
     return Number(row?.count ?? 0);
   }
 
+  async function hasAnyVacancy(): Promise<boolean> {
+    const row = await first("SELECT 1 AS present FROM vacancies LIMIT 1");
+    return row !== undefined;
+  }
+
   async function getVacancy(id: number, now: Date): Promise<VacancyDetail | null> {
     const row = (await first(
       `SELECT ${DETAIL_COLUMNS}
@@ -1218,6 +1223,7 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
         list: (tab, now, window) => run(() => listVacancies(tab, now, window)),
         count: (tab, now, search = null, filter) =>
           run(() => countVacancies(tab, now, search, filter)),
+        hasAny: () => run(() => hasAnyVacancy()),
         get: (id, now) => run(() => getVacancy(id, now)),
         getFacts: (id) => run(() => getFacts(id)),
         readContactImages: (imageHashes) => run(() => readContactImages(imageHashes)),

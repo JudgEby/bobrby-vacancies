@@ -42,6 +42,53 @@ describe("core sync status", () => {
     expect(status.lastCompleted?.id).toBe(run.id);
     expect(status.autoSyncDue).toBe(false);
   });
+
+  it("treats a successful sync with vacancies as fresh for twelve hours", async () => {
+    upsertVacancy(test.db, makeCard({ externalId: "15_1" }), NOW);
+    const syncAt = new Date(NOW.getTime() - 3 * 3_600_000).toISOString();
+    await repos.deviceSync.saveDevice({
+      id: "phone-1",
+      name: "Телефон",
+      platform: "android",
+      tokenHash: "hash",
+      createdAt: syncAt,
+      lastSyncAt: syncAt,
+    });
+    expect((await buildSyncStatus(repos, NOW)).autoSyncDue).toBe(false);
+    expect(
+      (await buildSyncStatus(repos, new Date(NOW.getTime() + 9 * 3_600_000 - 60_000)))
+        .autoSyncDue,
+    ).toBe(false);
+    expect(
+      (await buildSyncStatus(repos, new Date(NOW.getTime() + 9 * 3_600_000))).autoSyncDue,
+    ).toBe(true);
+  });
+
+  it("ignores the sync time while the base is still empty", async () => {
+    const syncAt = new Date(NOW.getTime() - 60_000).toISOString();
+    await repos.deviceSync.saveDevice({
+      id: "phone-1",
+      name: "Телефон",
+      platform: "android",
+      tokenHash: "hash",
+      createdAt: syncAt,
+      lastSyncAt: syncAt,
+    });
+    expect((await buildSyncStatus(repos, NOW)).autoSyncDue).toBe(true);
+  });
+
+  it("ignores a paired device that never synced", async () => {
+    upsertVacancy(test.db, makeCard({ externalId: "15_1" }), NOW);
+    await repos.deviceSync.saveDevice({
+      id: "phone-1",
+      name: "Телефон",
+      platform: "android",
+      tokenHash: "hash",
+      createdAt: NOW.toISOString(),
+      lastSyncAt: null,
+    });
+    expect((await buildSyncStatus(repos, NOW)).autoSyncDue).toBe(true);
+  });
 });
 
 describe("core sidebar", () => {

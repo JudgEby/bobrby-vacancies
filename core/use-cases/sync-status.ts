@@ -13,6 +13,22 @@ export interface SyncStatus {
 }
 
 /**
+ * The newest successful device sync, but only while the base holds vacancies:
+ * two empty devices syncing nothing must not count as a refresh.
+ */
+async function lastSyncedAtWithData(repos: Repositories): Promise<string | null> {
+  if (!(await repos.vacancies.hasAny())) return null;
+  const devices = await repos.deviceSync.listDevices();
+  let newest: string | null = null;
+  for (const device of devices) {
+    const at = device.lastSyncAt;
+    if (at === null) continue;
+    if (newest === null || Date.parse(at) > Date.parse(newest)) newest = at;
+  }
+  return newest;
+}
+
+/**
  * The run rows and the automatic-refresh switch, read through the repositories
  * and judged by the shared pure rule. A run whose heartbeat stopped is dead
  * whatever its row says: showing it as current would freeze the button and the
@@ -29,7 +45,13 @@ export async function buildSyncStatus(
   return {
     autoSyncEnabled,
     autoSyncDue: isAutoSyncDue(
-      { enabled: autoSyncEnabled, current: running, newest: last, lastCompleted },
+      {
+        enabled: autoSyncEnabled,
+        current: running,
+        newest: last,
+        lastCompleted,
+        lastSyncedAt: await lastSyncedAtWithData(repos),
+      },
       now,
     ),
     current: running !== null && holdsLock(running, now) ? running : null,

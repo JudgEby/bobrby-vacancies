@@ -28,6 +28,8 @@ export interface VacancyRepository {
     search?: string | null,
     filter?: TagFilterState,
   ): Promise<number>;
+  /** Whether the base holds at least one vacancy row, hidden and archived included. */
+  hasAny(): Promise<boolean>;
   get(id: number, now: Date): Promise<VacancyDetail | null>;
   getFacts(id: number): Promise<VacancyFacts | null>;
   readContactImages(imageHashes: string[]): Promise<Map<string, string>>;
