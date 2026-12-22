@@ -3,8 +3,9 @@
 Covers: `adapters/capacitor/**` (`sql-driver`, `plugin-driver`, `bytes`,
 `repositories`, `migrations`, `database`, `storage`, `http`, `hash`,
 `ocr-preprocess`, `ocr-engine`, `ocr-key`, `sync-controller`, `client`,
-`lifecycle`, `boot`, `updater`, `updater-native`, `device-sync`,
-`device-sync-client`, `device-sync-http`, `discovery`), `adapters/shared/app-client.ts`,
+`lifecycle`, `boot`, `updater`, `updater-native`, `actions-native`,
+`device-sync`, `device-sync-client`, `device-sync-http`, `discovery`),
+`adapters/shared/app-client.ts`,
 `capacitor.config.ts`, `android/**`, `scripts/web-assets.mjs`,
 `scripts/android/gradle.mjs`, `scripts/android/icons.mjs`,
 `scripts/android/collect-apk.mjs`, `web/src/native.ts`,
@@ -15,7 +16,8 @@ rule in `core/domain/sync.ts`, and the phone side of device sync
 Read when: building or installing the Android APK, changing a SQLite adapter or
 migration on Android, changing OCR preprocessing or bundled assets, changing
 the launcher icon or splash, changing startup reconciliation, lifecycle,
-in-app updates or release signing, running the phone acceptance checklist, or
+in-app updates, the Android dialer or share buttons, or release signing,
+running the phone acceptance checklist, or
 updating the Android owner guide (`docs/android/install-ru.md`).
 
 Status: **Phase 16 done** (Android milestone 6) — the Vite SPA runs in a
@@ -276,6 +278,37 @@ receiver on Android 9+. Protocol details are in `device-sync.md`.
   `npm run android:sync` and `npm run android:release`, attaches the APK as the
   third release asset, and refuses to start when any `BOBRBY_ANDROID_*`
   variable is missing.
+
+## Call and share buttons
+
+- The shared screens draw no call or share buttons unless the runtime carries
+  `AppRuntime.actions` (`lib/android-actions.ts`: `dial(number)` and
+  `share(text, subject)`). Only `web/src/native.ts` fills it, on the Android
+  boot, with `createNativeActionsBridge()` from
+  `adapters/capacitor/actions-native.ts`; desktop, the plain browser and Next
+  leave it absent, so the same screens stay unchanged there.
+- `BobrbyActionsPlugin.java` (registered in `MainActivity`) backs the bridge:
+  - `dial({ number })` starts `Intent.ACTION_DIAL` with
+    `Uri.fromParts("tel", number, null)` from the current activity — the phone
+    opens the dialer with the number already typed in and the owner presses
+    call; no `CALL_PHONE` permission is requested. An empty number answers
+    `{ ok: false, code: "no-number" }`, a missing dialer `code: "no-dialer"`.
+  - `share({ text, subject })` starts `Intent.createChooser` around an
+    `ACTION_SEND` intent of type `text/plain` with `EXTRA_SUBJECT` and
+    `EXTRA_TEXT`; a missing share target answers `code: "no-share"`, empty text
+    `code: "no-text"`.
+  - Both post to the main looper and resolve with `{ ok, code? }`; the bridge
+    turns a non-`ok` answer into a Russian `Error` the button shows beside
+    itself.
+- `CallButton` and `ShareButton` in `app/_components/android-actions.tsx` read
+  `useRuntime().actions` and render nothing when it is absent. `CallButton` sits
+  after the copy button of every phone contact (not e-mail) on the card and on
+  the detail page and dials the digits of the recognised text. `ShareButton`
+  is an icon button in the card title row (after «на сайте ↗») and in the
+  detail page's title row (`.detail-title-row`); on press it builds the text
+  with `buildVacancyShareText` (`lib/share-text.ts`: title, full description,
+  `Телефон: …` / `Почта: …` lines with the approximate mark on doubtful
+  contacts, and the listing URL) and passes the title as the subject.
 
 ## Build, toolchain and signing
 

@@ -14,7 +14,11 @@ and its matching error statuses, `android.md`) and `vite.config.mts`,
 `lib/repositories.ts` (the desktop repository bridge), `lib/update-view.ts`,
 `lib/update-types.ts` and `lib/update-bridge.ts` (the sidebar update button and
 its dialog), `lib/state.ts` (re-exports the state command parser and messages),
-`lib/search.ts` (the search word and the list addresses), `lib/tag-filter.ts`
+`lib/search.ts` (the search word and the list addresses), `lib/share-text.ts`
+(the plain-text vacancy sent through Android's share sheet),
+`lib/android-actions.ts` (the optional `AppRuntime.actions` surface:
+`dial` and `share`; `app/_components/android-actions.tsx` draws the call and
+share buttons that need it), `lib/tag-filter.ts`
 (which tags narrow the list and how), `lib/tag-client.ts` (the browser's way to
 the dictionary), `lib/tag-menu-placement.ts` (which way the tag menu opens and
 how tall it may be), `lib/first-run.ts` (whether an empty app opens the
@@ -355,7 +359,10 @@ A card (`VacancyCard` in `app/_components/vacancy-card.tsx`) shows: VIP and
 «новое» badges, the title linking to the vacancy's own page at `/vacancy/<id>`
 with a small «на сайте ↗» link to the original listing in a new tab,
 company · city · publication date, salary, the contact name, every recognised
-phone and e-mail as a `tel:`/`mailto:` link with its own copy button, the
+phone and e-mail as a `tel:`/`mailto:` link with its own copy button (on
+Android a phone also gets a «позвонить» button and the title row a share icon
+— `android.md` §Call and share buttons; both render only when the runtime
+carries `actions`), the
 employer's UNP row (`UnpContact` in `app/_components/unp-contact.tsx`) as
 plain monospace text with its own copy button (`what="УНП"`), the note
 block, and the description. The contacts block renders when there is at least
