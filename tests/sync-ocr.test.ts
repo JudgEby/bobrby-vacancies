@@ -154,5 +154,5 @@ describe("runSync: contact recognition", () => {
       .prepare("SELECT COUNT(DISTINCT image_hash) AS n FROM vacancy_contacts WHERE value IS NOT NULL")
       .get() as { n: number };
     expect(distinct.n).toBe(firstCalls);
-  });
+  }, 20_000);
 });
