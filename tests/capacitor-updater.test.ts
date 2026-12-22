@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { bootFromDriver } from "../adapters/capacitor/boot";
+import { allowsInAppUpdates, bootFromDriver } from "../adapters/capacitor/boot";
 import { migrateCapacitorDatabase } from "../adapters/capacitor/migrations";
 import { createCapacitorRepositories } from "../adapters/capacitor/repositories";
 import {
@@ -516,6 +516,13 @@ async function openBootHarness(): Promise<{
   await migrateCapacitorDatabase(driver, storage);
   return { driver, storage, file, dir };
 }
+
+describe("development build updater wiring", () => {
+  it("keeps the in-app updater off for -dev builds and on for release builds", () => {
+    expect(allowsInAppUpdates("1.3.0-dev")).toBe(false);
+    expect(allowsInAppUpdates("1.3.0")).toBe(true);
+  });
+});
 
 describe("Capacitor boot updater wiring", () => {
   it("hands the updater factory repos and a crawl check, returns the updater and closes it", async () => {

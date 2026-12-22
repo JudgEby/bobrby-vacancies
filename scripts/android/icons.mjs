@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -12,6 +12,7 @@ import sharp from "sharp";
  */
 
 export const BRAND_COLOR = "#6D28D9";
+export const DEBUG_BRAND_COLOR = "#EA580C";
 export const LETTER = { centerX: 95.75, centerY: 96.5, width: 86.5, height: 126 };
 export const ADAPTIVE_FOREGROUND_HEIGHT_DP = 54;
 
@@ -86,6 +87,34 @@ function adaptiveForegroundSvg(size, d) {
   </svg>`;
 }
 
+const DEV_LABEL_FONT = 'font-family="Arial, Helvetica, sans-serif" font-weight="bold" fill="#ffffff"';
+
+function debugSquareIconSvg(size, d) {
+  const scale = 0.68;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 192 192">
+    <rect width="192" height="192" fill="${DEBUG_BRAND_COLOR}"/>
+    <path fill="#ffffff" fill-rule="evenodd" d="${d}" transform="${letterTransform(scale, 96, 76)}"/>
+    <text x="96" y="168" text-anchor="middle" font-size="40" ${DEV_LABEL_FONT}>DEV</text>
+  </svg>`;
+}
+
+function debugRoundIconSvg(size, d) {
+  const scale = 0.68;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 192 192">
+    <circle cx="96" cy="96" r="96" fill="${DEBUG_BRAND_COLOR}"/>
+    <path fill="#ffffff" fill-rule="evenodd" d="${d}" transform="${letterTransform(scale, 96, 76)}"/>
+    <text x="96" y="168" text-anchor="middle" font-size="40" ${DEV_LABEL_FONT}>DEV</text>
+  </svg>`;
+}
+
+function debugAdaptiveForegroundSvg(size, d) {
+  const scale = 36 / LETTER.height;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 108 108">
+    <path fill="#ffffff" fill-rule="evenodd" d="${d}" transform="${letterTransform(scale, 54, 45)}"/>
+    <text x="54" y="82" text-anchor="middle" font-size="13" ${DEV_LABEL_FONT}>DEV</text>
+  </svg>`;
+}
+
 function splashSvg(width, height, d) {
   const letterHeight = Math.round(Math.min(width, height) * SPLASH_LETTER_SHARE);
   const scale = letterHeight / LETTER.height;
@@ -129,6 +158,32 @@ export async function renderAll(root = process.cwd()) {
   for (const spec of SPLASH_SPECS) {
     written.push(await render(res, spec.path, splashSvg(spec.width, spec.height, d)));
   }
+
+  const debugRes = join(root, "android", "app", "src", "debug", "res");
+  for (const [density, size] of Object.entries(LEGACY_SIZES)) {
+    written.push(
+      await render(debugRes, `mipmap-${density}/ic_launcher.png`, debugSquareIconSvg(size, d)),
+    );
+    written.push(
+      await render(debugRes, `mipmap-${density}/ic_launcher_round.png`, debugRoundIconSvg(size, d)),
+    );
+  }
+  for (const [density, size] of Object.entries(FOREGROUND_SIZES)) {
+    written.push(
+      await render(
+        debugRes,
+        `mipmap-${density}/ic_launcher_foreground.png`,
+        debugAdaptiveForegroundSvg(size, d),
+      ),
+    );
+  }
+  const debugBackground = join(debugRes, "values", "ic_launcher_background.xml");
+  mkdirSync(dirname(debugBackground), { recursive: true });
+  writeFileSync(
+    debugBackground,
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">${DEBUG_BRAND_COLOR}</color>\n</resources>\n`,
+  );
+  written.push(debugBackground);
 
   return written;
 }

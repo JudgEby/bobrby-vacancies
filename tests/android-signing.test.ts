@@ -70,6 +70,24 @@ describe("Android release signing configuration", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("builds debug as a separate dev app while release keeps the production id and version", () => {
+    expect(gradle).toMatch(
+      /debug\s*\{[^}]*applicationIdSuffix\s+"\.dev"[^}]*versionNameSuffix\s+"-dev"[^}]*\}/s,
+    );
+    const debugStrings = text("android/app/src/debug/res/values/strings.xml");
+    expect(debugStrings).toContain(
+      '<string name="app_name">Вакансии Бобруйска (разработка)</string>',
+    );
+    expect(debugStrings).toContain(
+      '<string name="title_activity_main">Вакансии Бобруйска (разработка)</string>',
+    );
+    const mainStrings = text("android/app/src/main/res/values/strings.xml");
+    expect(mainStrings).toContain('<string name="app_name">Вакансии Бобруйска</string>');
+    expect(mainStrings).toContain(
+      '<string name="title_activity_main">Вакансии Бобруйска</string>',
+    );
+  });
+
   it("ships the Android Gradle wrapper script and package scripts", () => {
     const pkg = JSON.parse(text("package.json")) as { scripts: Record<string, string> };
     expect(pkg.scripts["android:sync"]).toBe("npm run web:build && cap sync android");

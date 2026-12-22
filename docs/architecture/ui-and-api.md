@@ -109,7 +109,8 @@ settings view is showing. `UpdateFooterButton` is the accented pill «Обнов
 (`updateFooterButton` in `lib/update-view.ts`), and stays after «Позже» so the
 offer can be reopened. `UpdateCheckButton` is «Проверить обновление» in the
 settings view, under the version line, whenever a platform exposes
-`window.bobrbyUpdater` (the packaged Windows app and the Android app); it opens
+`window.bobrbyUpdater` (the packaged Windows app and the release Android app;
+the `-dev` debug build publishes none, so its update controls stay hidden); it opens
 the same dialog and asks GitHub again only when no fresh answer is known
 (`updateNeedsCheck`). The dialog is a native `<dialog class="undo-dialog
 update-dialog">` with wording from `updateView`: the offer with the current and
@@ -645,7 +646,8 @@ clocks as ISO strings and returns `{ ok: true, value }` or
 Android native boot (`web/src/native.ts`) calls `bootCapacitorClient`
 (database, migrations, reconciliation before the first render), publishes the
 updater bridge as `window.bobrbyUpdater` (`publishUpdater`) and starts its
-silent startup check, then returns `{ client, subscribeResume }`; `App` passes
+silent startup check on release builds (a `-dev` debug build has no updater
+bridge at all), then returns `{ client, subscribeResume }`; `App` passes
 them to `ViteRuntimeProvider` (which accepts a `client` prop, defaulting to the
 HTTP client) and to `ResumeRefresh`, which uses `connectResume` to refresh the
 current screen when the app returns to the foreground. A boot failure renders a

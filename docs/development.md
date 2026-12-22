@@ -52,21 +52,27 @@ recognition needs no network after this step.
 | `npm run desktop:build` | build the static UI, crawl bundle, installer and portable zip into `build/desktop/release` |
 | `npm run web:assets` | copy the OCR worker, LSTM core and raw `eng.traineddata` into `web/public/` (git-ignored) |
 | `npm run android:sync` | build the static UI and run `cap sync android` |
-| `npm run android:debug` | Gradle `assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk` (debug key) |
-| `npm run android:release` | Gradle `assembleRelease` → `android/app/build/outputs/apk/release/app-release.apk` (signed from env) |
+| `npm run android:debug` | Gradle `assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk` (debug key, id `by.bobrby.vacancies.dev`, package version + `-dev`) |
+| `npm run android:debug:install` | build the debug APK, verify its dev package id with `aapt`, and `adb install -r` it on the connected phone |
+| `npm run android:release` | Gradle `assembleRelease` → `android/app/build/outputs/apk/release/app-release.apk` (signed from env; production id `by.bobrby.vacancies`, owner's release pipeline only) |
 | `npm run release -- <version> --notes <file>` | publish a release: desktop build, signed APK, GitHub release (owner's request only) |
 
 ### Android APK
 
-The Android project lives in `android/` (Capacitor 8, app id
+The Android project lives in `android/` (Capacitor 8, production app id
 `by.bobrby.vacancies`); `android.md` describes the adapters and the phone
 acceptance checklist. Builds run on the owner's PC with Android Studio's
 Android SDK (`android/local.properties`, `sdk.dir`, not committed) and a JDK 21
 toolchain: `android/gradle.properties` sets `org.gradle.java.home` to Temurin 21
 in `C:\Users\blood\.jdks\jdk-21.0.13.1+2` (JBR 25 is too new for Gradle 8.14.3,
-JDK 20 fails Java 21 sources). Install the debug APK with
-`adb install -r android\app\build\outputs\apk\debug\app-debug.apk` (`adb` sits in
-`%LOCALAPPDATA%\Android\Sdk\platform-tools`).
+JDK 20 fails Java 21 sources). Debug builds are a separate app
+(`by.bobrby.vacancies.dev`, package version + `-dev`, label «Вакансии
+Бобруйска (разработка)», orange B + DEV icon, no in-app updater) that installs beside
+production. Install it with `npm run android:debug:install` (or manually
+`adb install -r android\app\build\outputs\apk\debug\app-debug.apk`; `adb` sits
+in `%LOCALAPPDATA%\Android\Sdk\platform-tools`). Agents install only this debug
+APK and never install, rebuild or replace production `by.bobrby.vacancies`;
+the owner installs production from GitHub Releases.
 
 A release build reads `BOBRBY_ANDROID_KEYSTORE`,
 `BOBRBY_ANDROID_KEYSTORE_PASSWORD`, `BOBRBY_ANDROID_KEY_ALIAS` and

@@ -183,6 +183,14 @@ export async function bootFromDriver(
 }
 
 /**
+ * Debug builds carry a "-dev" version suffix and must never offer or install
+ * the production GitHub release APK over themselves.
+ */
+export function allowsInAppUpdates(version: string): boolean {
+  return !version.endsWith("-dev");
+}
+
+/**
  * The Android entry point: opens the plugin's database, then boots on it.
  * Only this module touches the native plugins; the browser build never loads it.
  */
@@ -192,6 +200,7 @@ export async function bootCapacitorClient(deps: BootDeps = {}): Promise<BootedCa
     deps.createUpdater ??
     (async ({ syncRunning }: UpdaterBootContext) => {
       const info = await App.getInfo();
+      if (!allowsInAppUpdates(info.version)) return undefined;
       return createCapacitorUpdater({
         currentVersion: info.version,
         syncRunning,

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BRAND_COLOR,
+  DEBUG_BRAND_COLOR,
   FOREGROUND_SIZES,
   LEGACY_SIZES,
   SPLASH_SPECS,
@@ -13,6 +14,7 @@ import {
 
 const ROOT = join(__dirname, "..");
 const RES = join(ROOT, "android", "app", "src", "main", "res");
+const DEBUG_RES = join(ROOT, "android", "app", "src", "debug", "res");
 
 interface RgbaImage {
   width: number;
@@ -21,12 +23,16 @@ interface RgbaImage {
   data: Buffer;
 }
 
-async function readPixels(relativePath: string): Promise<RgbaImage> {
-  const { data, info } = await sharp(join(RES, relativePath))
+async function readPixelsFrom(res: string, relativePath: string): Promise<RgbaImage> {
+  const { data, info } = await sharp(join(res, relativePath))
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
   return { width: info.width, height: info.height, channels: info.channels, data };
+}
+
+async function readPixels(relativePath: string): Promise<RgbaImage> {
+  return readPixelsFrom(RES, relativePath);
 }
 
 function pixelAt(image: RgbaImage, x: number, y: number): [number, number, number, number] {
@@ -55,8 +61,16 @@ function hasWhitePixel(image: RgbaImage): boolean {
   return false;
 }
 
-function hasBrandPixel(image: RgbaImage): boolean {
-  const [br, bg, bb] = brandRgb();
+function rgbOf(hex: string): [number, number, number] {
+  return [
+    Number.parseInt(hex.slice(1, 3), 16),
+    Number.parseInt(hex.slice(3, 5), 16),
+    Number.parseInt(hex.slice(5, 7), 16),
+  ];
+}
+
+function hasRgbPixel(image: RgbaImage, rgb: [number, number, number]): boolean {
+  const [red, green, blue] = rgb;
   for (let index = 0; index < image.data.length; index += image.channels) {
     const [r, g, b, alpha] = [
       image.data[index],
@@ -64,9 +78,13 @@ function hasBrandPixel(image: RgbaImage): boolean {
       image.data[index + 2],
       image.data[index + 3],
     ];
-    if (alpha > 250 && r === br && g === bg && b === bb) return true;
+    if (alpha > 250 && r === red && g === green && b === blue) return true;
   }
   return false;
+}
+
+function hasBrandPixel(image: RgbaImage): boolean {
+  return hasRgbPixel(image, brandRgb());
 }
 
 function maxPaintedRadiusDp(image: RgbaImage): number {
@@ -160,6 +178,48 @@ describe("Android brand assets", () => {
     expect(() =>
       extractLetterPath('<svg><path fill="#6D28D9" d="M0 0h1v1z"/></svg>'),
     ).toThrow(/expected one white letter path, found 0/);
+  });
+
+  it("renders a distinct orange launcher icon with a DEV label for the debug build at every density", async () => {
+    expect(DEBUG_BRAND_COLOR).toBe("#EA580C");
+    expect(DEBUG_BRAND_COLOR).not.toBe(BRAND_COLOR);
+    expect(readFileSync(join(DEBUG_RES, "values/ic_launcher_background.xml"), "utf8")).toContain(
+      `<color name="ic_launcher_background">${DEBUG_BRAND_COLOR}</color>`,
+    );
+    const debugRgb = rgbOf(DEBUG_BRAND_COLOR);
+
+    for (const [density, size] of Object.entries(LEGACY_SIZES)) {
+      const squarePath = `mipmap-${density}/ic_launcher.png`;
+      const squareMeta = await sharp(join(DEBUG_RES, squarePath)).metadata();
+      expect(squareMeta.width, squarePath).toBe(size);
+      expect(squareMeta.height, squarePath).toBe(size);
+      const square = await readPixelsFrom(DEBUG_RES, squarePath);
+      expect(Array.from(pixelAt(square, 0, 0)), squarePath).toEqual([...debugRgb, 255]);
+      expect(hasWhitePixel(square), squarePath).toBe(true);
+
+      const roundPath = `mipmap-${density}/ic_launcher_round.png`;
+      const roundMeta = await sharp(join(DEBUG_RES, roundPath)).metadata();
+      expect(roundMeta.width, roundPath).toBe(size);
+      expect(roundMeta.height, roundPath).toBe(size);
+      const round = await readPixelsFrom(DEBUG_RES, roundPath);
+      expect(pixelAt(round, 0, 0)[3], roundPath).toBe(0);
+      expect(hasRgbPixel(round, debugRgb), roundPath).toBe(true);
+      expect(hasWhitePixel(round), roundPath).toBe(true);
+
+      const foregroundPath = `mipmap-${density}/ic_launcher_foreground.png`;
+      const foregroundMeta = await sharp(join(DEBUG_RES, foregroundPath)).metadata();
+      expect(foregroundMeta.width, foregroundPath).toBe(
+        FOREGROUND_SIZES[density as keyof typeof FOREGROUND_SIZES],
+      );
+      expect(foregroundMeta.height, foregroundPath).toBe(
+        FOREGROUND_SIZES[density as keyof typeof FOREGROUND_SIZES],
+      );
+      const foreground = await readPixelsFrom(DEBUG_RES, foregroundPath);
+      expect(pixelAt(foreground, 0, 0)[3], foregroundPath).toBe(0);
+      expect(hasWhitePixel(foreground), foregroundPath).toBe(true);
+      expect(hasRgbPixel(foreground, debugRgb), foregroundPath).toBe(false);
+      expect(maxPaintedRadiusDp(foreground), foregroundPath).toBeLessThanOrEqual(33);
+    }
   });
 
   it("renders every splash image at its original size on the brand violet with the white letter", async () => {

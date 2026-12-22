@@ -37,7 +37,7 @@ Node 22.15.0, npm 10.9.2:
 | `npm run desktop:dev` | Electron window against `npm run dev` (needs `npm run dev`) |
 | `npm run desktop:build` | Windows installer + portable zip |
 | `npm run web:dev` / `web:preview` / `web:build` | static UI :5173/:4173 (`/api` -> :3000); build `build/web` |
-| `npm run android:sync` / `android:debug` / `android:release` | Android: assets, Cap sync, Gradle APK (release reads `BOBRBY_ANDROID_*`) |
+| `npm run android:sync` / `android:debug` / `android:debug:install` / `android:release` | Android: assets, Cap sync, APK; debug:install = dev APK only |
 
 Tests use temp SQLite files, never `data/app.db`.
 
@@ -51,7 +51,7 @@ Tests use temp SQLite files, never `data/app.db`.
 | `adapters/desktop/` | desktop ports: `repositories.ts`, `hash.ts`, `http.ts`, `ocr-engine.ts` |
 | `adapters/capacitor/` | Android ports: SQLite, HTTP, hash, OCR, storage, updater, boot, device sync; shared client `adapters/shared/` |
 | `lib/` | facades over core, SQLite/bridge tables, helpers (`search`, `settings`, `sync-*`, `update-*`, `desktop-bridge`) |
-| `scripts/` | `sync.ts`, `release.mjs`, `web-assets.mjs`, `desktop/` and `android/` launchers/`collect-apk.mjs` |
+| `scripts/` | `sync.ts`, `release.mjs`, `web-assets.mjs`, `desktop/`, `android/` |
 | `android/` | Capacitor project: Gradle build/signing, `BobrbyStoragePlugin`, `BobrbyUpdaterPlugin`; config in `capacitor.config.ts` |
 | `electron/` | desktop shell: `main.ts`, `app-*.ts`, `ipc-backend.ts`, `preload.ts`, `packaged-better-sqlite3.ts`, `updater.ts`, `update-*.ts`, `device-sync-*`; `electron-builder*.yml` |
 | `instrumentation.ts` | opens the database on server boot |
@@ -81,12 +81,10 @@ Rules say WHAT and WHEN; skills say HOW.
 ## Gotchas
 
 - **`examples/` holds the owner's browser saves** — leave them; tests use `tests/fixtures/`.
-- **The site's traps are in `parser.md` §Fields.**
-- **The site hides contacts on purpose.** OCR is best-effort; recognised contacts
-  sit by their image, labelled automatic.
+- **Site quirks:** traps in `parser.md` §Fields; hidden contacts — OCR results sit by their image; `robots.txt` lists pagination only (`sync-pipeline.md` §Politeness).
 - **The OCR model ships in `node_modules`**: no network after install.
-- **`robots.txt`** allows listing pagination only (`sync-pipeline.md` §Politeness).
 - `data/` is git-ignored: never commit the database, a WAL file or OCR weights.
+- **Phone installs: dev only.** Install only `by.bobrby.vacancies.dev` (`npm run android:debug:install`); never touch production `by.bobrby.vacancies` (`android.md`).
 
 ## Read Map
 
@@ -111,7 +109,7 @@ Rules say WHAT and WHEN; skills say HOW.
 | change the shared core, a port or a use case | `overview.md` §Shared core, `sync-pipeline.md` | `core/domain/`, `core/ports/`, `core/use-cases/` | `npm test` (core tests) |
 | change desktop ports or adapters | `data-model.md` (Repository ports), `sync-pipeline.md` | `adapters/desktop/` | `npm test` (desktop-repositories), `npm run typecheck` |
 | change the desktop shell, packaging or data location | `desktop.md` | `electron/`, `scripts/desktop/`, `electron-builder*.yml` | `npm test` (electron tests), `npm run desktop:build`, portable smoke |
-| change the Android shell, adapters, OCR assets, updates or signing | `android.md` | `adapters/capacitor/`, `android/`, `scripts/web-assets.mjs`, `scripts/android/`, `web/src/native.ts` | `npm test` (capacitor-* tests), `npm run android:sync`, `npm run android:debug`, phone checklist |
+| change the Android shell, adapters, OCR assets, updates or signing | `android.md` | `adapters/capacitor/`, `android/`, `scripts/web-assets.mjs`, `scripts/android/`, `web/src/native.ts` | `npm test`, `android:sync`, `android:debug`, phone check |
 | change device sync (desktop ↔ Android) | `device-sync.md` | `core/domain/device-sync.ts`, `electron/device-sync-*.ts`, `adapters/capacitor/device-sync-*.ts` | `npm test` (device-sync tests), `npm run build`, phone check |
 | Anything not listed above | `overview.md` | — | — |
 
