@@ -1248,6 +1248,33 @@ describe("syncWithComputer protocol 3", () => {
     expect(finished.result).toEqual(serverReport());
   });
 
+  it("turns a lost session refusal into a human retry message", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    const baseHandler = happyHandler();
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/inventory")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            inventory: { ...emptyInventory, images: ["img-a"] },
+            serverTime: NOW.toISOString(),
+          },
+        };
+      }
+      if (options.method === "GET" && options.url.includes("/images?")) {
+        return { status: 409, data: { error: "Синхронизация не идёт" } };
+      }
+      return baseHandler(options);
+    });
+    await expect(
+      syncWithComputer(deps(repos, http), peerRow, { address: "192.168.1.5:51823" }),
+    ).rejects.toThrow("Связь с компьютером прервалась — нажмите «Синхронизировать» ещё раз");
+  });
+
   it("sends a failure receipt when the sync breaks after the exchange", async () => {
     const { repos } = await openPhone();
     const peerRow = peer();

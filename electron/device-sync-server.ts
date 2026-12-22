@@ -617,11 +617,13 @@ export async function startDeviceSyncServer(
     const body = await readJson(req);
     checkMeta(body);
     const reported = readProgress(body);
-    const time = now();
-    const session = active !== null && active.deviceId === row.id ? active : beginSync(row.id, time);
+    if (active !== null && active.deviceId !== row.id) {
+      throw new HttpError(409, "Подождите: компьютер уже синхронизируется с другим телефоном");
+    }
+    // A progress line reports on an existing session; it never starts one, so
+    // a late report after «Готово» or a lost phone cannot revive the progress.
+    if (active !== null) armLostTimer();
     peerProgress = reported;
-    armLostTimer();
-    void session;
     emit({ kind: "peer-progress", deviceId: row.id, progress: reported });
     sendJson(req, res, 200, { status: "ok" });
   }

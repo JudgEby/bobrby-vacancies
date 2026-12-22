@@ -956,6 +956,16 @@ describe("device sync receiver protocol 3", () => {
     });
     expect(late.status).toBe(409);
     expect(events.some((event) => (event as { kind: string }).kind === "done")).toBe(false);
+    const lateProgress = await request(server, "POST", "/progress", {
+      token,
+      body: { ...meta, stage: "apply", done: 0, total: 1 },
+    });
+    expect(lateProgress.status).toBe(200);
+    expect(server.isBusy()).toBe(false);
+    const afterLost = await request(server, "GET", "/status", { token });
+    expect(afterLost.body).toMatchObject({ phase: "idle", progress: null });
+    const lateImages = await request(server, "GET", "/images?hashes=img-a", { token });
+    expect(lateImages.status).toBe(409);
   });
 
   it("refuses a second phone while a sync runs and lets the first one finish", async () => {

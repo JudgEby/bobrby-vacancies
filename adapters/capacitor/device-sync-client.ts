@@ -273,6 +273,9 @@ function asObject(data: unknown): Record<string, unknown> {
 }
 
 function errorMessage(status: number, body: Record<string, unknown>): string {
+  if (status === 409 && body.error === "Синхронизация не идёт") {
+    return "Связь с компьютером прервалась — нажмите «Синхронизировать» ещё раз";
+  }
   if (typeof body.error === "string" && body.error !== "") return body.error;
   if (status === 401 || status === 403) return "Компьютер не принял устройство — подключите телефон заново.";
   if (status === 404) return "Компьютер не найден по этому адресу.";
