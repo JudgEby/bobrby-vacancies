@@ -186,9 +186,15 @@ hash and no new column was needed.
 1. **Copy what is already known.** Every `ocr_cache` row of the current engine
    version is applied to the contact rows that carry its `image_hash`. A vacancy
    that arrives with an image recognised months ago costs no engine call.
-2. **Read what is missing.** A contact is a candidate when it has no cache entry,
-   or its entry is `valid = 0` with `attempts < 3`. An image whose bytes this run
-   does not hold is skipped and stays out of `total` — a later crawl brings it.
+2. **Read what is missing.** An image is a candidate when this engine has no
+   valid reading of it (no cache entry, or an entry with `valid = 0` and
+   `attempts < 3`) **and** at least one `vacancy_contacts` row with its
+   `image_hash` still lacks a valid value (`value` is null or empty, or
+   `valid = 0`). So an image whose contacts were all recognised — by this
+   engine or by the other device and brought over by a device sync — is not
+   read again, while a new vacancy with the same image and no remembered
+   value makes it a candidate once more. An image whose bytes this run does not
+   hold is skipped and stays out of `total` — a later crawl brings it.
 3. **Recognise, once per image.** Up to two workers; each distinct `image_hash` is
    read once and its text is written to `ocr_cache` and to every contact row
    with that hash.
@@ -217,7 +223,9 @@ and without the median filter the engine splits a `9` and reads eight digits
 where the image holds seven — that cost twelve phones on the live corpus
 (827/839 valid with the filter missing, 839/839 with it). `OCR_ENGINE` in
 `adapters/desktop/ocr-engine.ts` is the cache key and names the engine version,
-the model and the recipe, so changing any of them invalidates the whole cache.
+the model and the recipe, so changing any of them starts a new cache. Only
+images whose contacts are still invalid are read again with the new key: a
+contact that already carries a valid value is trusted and stays as it is.
 
 An OCR failure never changes the run status: the cards are already written. The
 reason lands in the run's `error` column (`ocr: …`), one unreadable image is

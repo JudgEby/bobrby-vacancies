@@ -330,9 +330,12 @@ falls back to 100 % instead of stretching the page to the stored number.
   A vacancy collected before this table existed simply has no image until the
   next sync; the recognised text is still there.
 - **`ocr_cache` is keyed by image bytes plus engine version.** Re-running the
-  same image costs nothing; changing the preprocessing invalidates every entry
-  at once. An entry with `valid = 0` is retried by later syncs until
-  `attempts = 3`.
+  same image costs nothing; changing the preprocessing starts a new cache for
+  the images that still need a reading. An entry with `valid = 0` is retried by
+  later syncs until `attempts = 3`. The contacts decide first: an image whose
+  `vacancy_contacts` rows all carry a non-empty `value` with `valid = 1` is not
+  offered to OCR even without a cache row (contacts delivered by a device
+  sync); any row with no value or `valid = 0` keeps it a candidate.
 - **Recognised contact text survives a re-crawl.** `upsertVacancy` rewrites the
   contact rows of a card but carries `value`, `value_raw` and `valid` over from
   the matching `(kind, image_hash)`, so a sync — with or without `--no-ocr` —

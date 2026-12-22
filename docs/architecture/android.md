@@ -176,6 +176,10 @@ receiver on Android 9+. Protocol details are in `device-sync.md`.
   — the `wasm` mark keeps phone cache rows apart from the desktop `sharp` key,
   and the suffix names the pipeline in its real order so a different order
   never reuses old rows.
+- The OCR pass and its candidate rule are shared with the desktop
+  (`sync-pipeline.md` §Contact recognition): the phone skips an image whose
+  contacts already carry a valid value — for example ones delivered by a
+  desktop sync — and calls the wasm engine only for images that still lack one.
 
 ## In-app updater
 
