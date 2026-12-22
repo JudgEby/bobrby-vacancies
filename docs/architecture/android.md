@@ -37,12 +37,12 @@ acceptance check passed (see Acceptance results (Phase 16)); the Honor 7C
   `build/web`, `server.androidScheme` `https`.
 - Two builds share the source and install side by side on a phone:
   - **Production** (release): `applicationId` `by.bobrby.vacancies`,
-    `versionName` from `package.json` (today `1.3.0`), label «Вакансии
+    `versionName` from `package.json`, label «Вакансии
     Бобруйска», violet B icon, signed with the release key.
   - **Development** (debug): `buildTypes.debug` adds `applicationIdSuffix
     ".dev"` and `versionNameSuffix "-dev"`, giving
-    `by.bobrby.vacancies.dev` and the package version with `-dev` (today
-    `1.3.0-dev`); `android/app/src/debug/res`
+    `by.bobrby.vacancies.dev` and the package version with `-dev`;
+    `android/app/src/debug/res`
     overrides `app_name` and `title_activity_main` to «Вакансии Бобруйска
     (разработка)» and draws the orange **B + DEV** launcher icon. Android
     gives it its own database, settings and paired sync address, so Wi-Fi
