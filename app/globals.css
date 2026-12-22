@@ -2717,3 +2717,586 @@ h1 {
   width: 8rem;
   min-width: 0;
 }
+
+/* Device sync redesign: cards, buttons, fields, choices, progress and report chips */
+.device-sync {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.device-sync-header .device-sync-lead {
+  margin: 0;
+}
+
+.device-sync-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.device-sync-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.device-sync-card .device-sync-hint {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.device-sync-card-title,
+.device-sync-choice-set legend.device-sync-card-title {
+  font-family: var(--display);
+  font-size: 1.2rem;
+  line-height: 1.25;
+  margin: 0;
+  padding: 0;
+  color: var(--ink);
+}
+
+.device-sync-section-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.device-sync-subtitle {
+  margin: 0.3rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.device-sync-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.device-sync-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.device-sync-button-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.device-sync-button-primary:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.device-sync-button-secondary {
+  background: var(--card);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.device-sync-button-secondary:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.device-sync-button-danger {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: #fff;
+}
+
+.device-sync-button-danger-quiet {
+  background: transparent;
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.device-sync-button-danger-quiet:hover:not(:disabled) {
+  background: var(--warn-soft);
+}
+
+.device-sync-notice,
+.device-sync-error {
+  margin: 0;
+  border-radius: var(--radius);
+  padding: 0.65rem 0.8rem;
+  font-size: 0.95rem;
+}
+
+.device-sync-notice.is-info {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.device-sync-notice.is-warning {
+  background: #f7efe2;
+  color: var(--vip);
+  border: 1px solid var(--vip);
+}
+
+.device-sync-error {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border: 1px solid var(--warn);
+}
+
+.device-sync-message {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+/* Pairing: search card, found computers and the manual form */
+.device-sync-search {
+  align-items: flex-start;
+}
+
+.device-sync-found-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.device-sync-found {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.device-sync-found:hover {
+  border-color: var(--accent);
+}
+
+.device-sync-found.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.device-sync-found-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.device-sync-found-name {
+  font-weight: 600;
+}
+
+.device-sync-found-address {
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.device-sync-found-mark {
+  flex: none;
+  color: var(--accent);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.device-sync-or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.device-sync-or::before,
+.device-sync-or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+.device-sync-form {
+  align-items: stretch;
+  gap: 0.9rem;
+}
+
+.device-sync-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.device-sync-field-label {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.device-sync-field input {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.device-sync-field input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.device-sync-field input.device-sync-code-input {
+  font-family: var(--display);
+  font-size: 1.35rem;
+  letter-spacing: 0.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Paired phone: device card, actions and the danger zone */
+.device-sync-device-card {
+  gap: 0.2rem;
+}
+
+.device-sync-device-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.device-sync-device-name {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1.45rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.device-sync-device-meta {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.device-sync-actions {
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+
+.device-sync-danger-zone {
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+
+/* First-sync and replace choice: radio cards and the extra confirm step */
+.device-sync-choice-set {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.device-sync-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.device-sync-choice.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.device-sync-choice input[type="radio"] {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--accent);
+}
+
+.device-sync-choice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.device-sync-choice-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+}
+
+.device-sync-choice-title {
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.device-sync-choice-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.device-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.12rem 0.5rem;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.device-sync-badge.is-danger {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border: 1px solid var(--warn);
+}
+
+.device-sync-choice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.device-sync-confirm-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+}
+
+.device-sync-confirm-box p {
+  margin: 0;
+}
+
+.device-sync-confirm-box .device-sync-card-title {
+  color: var(--warn);
+  font-size: 1.1rem;
+}
+
+/* Progress and report cards shared by phone and desktop */
+.device-sync-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.device-sync-progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.device-sync-stage {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+.device-sync-progress-meta {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.device-sync-percent,
+.device-sync-elapsed {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.device-sync-peer {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.device-sync-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  font-weight: 400;
+}
+
+.device-sync-result p {
+  margin: 0;
+  font-weight: 400;
+}
+
+.device-sync-result p.device-sync-result-headline {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.device-sync-result-directions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.device-sync-result-direction {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.device-sync-result p.device-sync-result-label {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.device-sync-result-counts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.device-sync-count {
+  border-radius: 999px;
+  padding: 0.18rem 0.55rem;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
+.device-sync-result p.device-sync-result-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.device-sync-result .device-sync-error,
+.device-sync-result .device-sync-notice {
+  margin: 0;
+  font-weight: 400;
+}
+
+.device-sync-card.device-sync-last-report h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.device-sync-card.device-sync-last-report .device-sync-when {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 48rem) {
+  .device-sync {
+    gap: 0.85rem;
+  }
+
+  .device-sync-card {
+    padding: 1rem;
+  }
+
+  .device-sync-button {
+    width: 100%;
+    min-height: 2.75rem;
+  }
+
+  .device-sync-field input {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+
+  .device-sync-actions,
+  .device-sync-search,
+  .device-sync-danger-zone {
+    align-items: stretch;
+  }
+
+  .device-sync-choice-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .device-sync-found,
+  .device-sync-choice {
+    min-height: 2.75rem;
+  }
+
+  .device-sync-result p.device-sync-result-headline {
+    font-size: 1.25rem;
+  }
+}

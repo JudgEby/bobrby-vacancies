@@ -36,6 +36,19 @@ export function DeviceSyncProgress({
   const elapsedMs = startedAt === null ? null : Math.max(0, clock.getTime() - Date.parse(startedAt));
   return (
     <div className="device-sync-progress" role="status" aria-live="polite">
+      {stageLine !== null && (
+        <div className="device-sync-progress-head">
+          <p className="device-sync-stage">{stageLine}</p>
+          {(percent !== null || elapsedMs !== null) && (
+            <p className="device-sync-progress-meta">
+              {percent !== null && <span className="device-sync-percent">{percent}%</span>}
+              {elapsedMs !== null && (
+                <span className="device-sync-elapsed">идёт {formatElapsed(elapsedMs)}</span>
+              )}
+            </p>
+          )}
+        </div>
+      )}
       <div
         className={counted ? "device-sync-bar" : "device-sync-bar is-indeterminate"}
         role="progressbar"
@@ -45,15 +58,6 @@ export function DeviceSyncProgress({
       >
         <span className="device-sync-bar-fill" style={{ width: `${percent ?? 0}%` }} />
       </div>
-      {stageLine !== null && (
-        <p className="device-sync-stage">
-          <span>{stageLine}</span>
-          {percent !== null && <span className="device-sync-percent"> · {percent}%</span>}
-          {elapsedMs !== null && (
-            <span className="device-sync-elapsed"> · идёт {formatElapsed(elapsedMs)}</span>
-          )}
-        </p>
-      )}
       {peerLine !== null && <p className="device-sync-peer">{peerLine}</p>}
     </div>
   );

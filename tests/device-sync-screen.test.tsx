@@ -200,8 +200,11 @@ describe("DeviceSyncScreen (desktop host)", () => {
     );
     expect(html).toContain("Прошлая синхронизация");
     expect(html).toContain("Готово за 8 с");
-    expect(html).toContain("Компьютер → телефон: вакансии 1004");
-    expect(html).toContain("Телефон → компьютер: изменений нет");
+    expect(html).toContain("Компьютер → телефон");
+    expect(html).toContain('<li class="device-sync-count">вакансии 1004</li>');
+    expect(html).toContain('<li class="device-sync-count">OCR 1734</li>');
+    expect(html).toContain("Телефон → компьютер");
+    expect(html).toContain("изменений нет");
   });
 
   it("leaves the screen through leave and acknowledges the result on entry", async () => {
@@ -262,10 +265,21 @@ describe("DeviceSyncScreen (desktop host)", () => {
       }),
     );
     expect(html).toContain("Готово за 8 с");
-    expect(html).toContain(
-      "Телефон → компьютер: вакансии 87, контакты 2, картинки 5, метки и заметки 12, теги 3, привязки тегов 4, скрытые работодатели 1, OCR 9",
-    );
-    expect(html).toContain("Компьютер → телефон: изменений нет");
+    expect(html).toContain("Телефон → компьютер");
+    for (const item of [
+      "вакансии 87",
+      "контакты 2",
+      "картинки 5",
+      "метки и заметки 12",
+      "теги 3",
+      "привязки тегов 4",
+      "скрытые работодатели 1",
+      "OCR 9",
+    ]) {
+      expect(html).toContain(`<li class="device-sync-count">${item}</li>`);
+    }
+    expect(html).toContain("Компьютер → телефон");
+    expect(html).toContain("изменений нет");
     expect(html).toContain("Замена данных подтверждена");
     expect(html).toContain("Закрыть");
   });
