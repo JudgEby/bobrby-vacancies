@@ -365,8 +365,8 @@ A description longer than
 whose summary offers «показать полностью»; CSS lifts the clamp while it is open,
 and the shorter ones are shown whole and never clamped — a clipped tail with no
 way to read it would be worse than a few extra lines. The contacts block carries
-«распознано автоматически» only when there is at least one recognised phone
-or e-mail contact; a contact that failed validation shows its raw text
+«распознано автоматически» only when there is at least one phone or e-mail
+contact row (valid or not); a contact that failed validation shows its raw text
 with «распознано приблизительно». An empty description renders nothing at all.
 
 The tags sit in `VacancyTags` (`app/_components/vacancy-tags.tsx`), between the
@@ -544,8 +544,8 @@ falls back to «Без метки».
   drew (`img.detail-image`, `alt` naming the kind) under a contact whose bytes
   are in `contact_images`. The section renders when there is at least one
   recognised contact or a non-empty `unp`; the caption and picture sentence
-  appear only when at least one recognised phone/e-mail contact exists. The
-  caption says «распознано автоматически» and adds
+  appear only when at least one phone or e-mail contact row exists (valid or
+  not). The caption says «распознано автоматически» and adds
   «рядом показана картинка с сайта, сверьте цифры» only when at least one
   picture is actually on the screen; an invalid contact keeps «распознано
   приблизительно». An e-mail goes into `mailto:` through `encodeURI`, so a
