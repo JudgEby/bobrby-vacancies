@@ -96,17 +96,27 @@ page as `autoSyncDue`. The rule, in order:
 2. a run holds the lock → no;
 3. the newest run of any status finished less than `AUTO_SYNC_RETRY_MINUTES`
    (15) ago → no, so a site that is down is not asked again on every reload;
-4. the newest `ok` or `partial` run finished less than `AUTO_SYNC_INTERVAL_HOURS`
-   (12) ago → no;
+4. the newest of the newest `ok` or `partial` run and the newest successful
+   device sync that left vacancies in the base (`sync_devices.last_sync_at`,
+   counted only while `vacancies.hasAny()` is true) is less than
+   `AUTO_SYNC_INTERVAL_HOURS` (12) ago → no;
 5. otherwise → yes, including an empty database, so the first crawl starts by
-   itself.
+   itself — except in the desktop and Android apps, where the sidebar's
+   first-run question holds the automatic start until the owner picks
+   «Обновить сейчас» (`ui-and-api.md` §Frame and sidebar); «Синхронизировать»
+   holds it for the session.
 
 `partial` counts as fresh on purpose: one broken page on the site would
-otherwise restart a several-minute crawl on every page load.
+otherwise restart a several-minute crawl on every page load. A successful
+device sync counts only while the base holds at least one vacancy row, so two
+empty devices syncing nothing do not delay the first crawl. `shouldAutoSync`
+in `lib/sync-control.ts` reads the same inputs from the database;
+`buildSyncStatus` reads them through the repositories.
 
 The client (`SyncPanel`) starts at most one crawl per page load, only when the
-server said `autoSyncDue`, and never from a route that can be hit many times per
-second.
+server said `autoSyncDue` — or when the owner pressed «Обновить сейчас» in the
+first-run question, whatever the automatic switch says — and never from a route
+that can be hit many times per second.
 
 ## Starting the crawl
 

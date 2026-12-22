@@ -16,7 +16,8 @@ its dialog), `lib/state.ts` (re-exports the state command parser and messages),
 `lib/search.ts` (the search word and the list addresses), `lib/tag-filter.ts`
 (which tags narrow the list and how), `lib/tag-client.ts` (the browser's way to
 the dictionary), `lib/tag-menu-placement.ts` (which way the tag menu opens and
-how tall it may be), the device-sync screen (`app/_components/device-sync-screen.tsx`,
+how tall it may be), `lib/first-run.ts` (whether an empty app opens the
+first-run update-or-sync question), the device-sync screen (`app/_components/device-sync-screen.tsx`,
 `app/_ui/device-sync.ts`, `web/src/routes/sync-route.tsx`, `app/sync/page.tsx`,
 `device-sync.md`) and the routes the browser calls.
 Read when: adding a screen, changing the frame or the sidebar, changing a tab or
@@ -121,6 +122,21 @@ the inactive one carries `hidden`, so the sync panel keeps polling and refreshes
 the list while the settings are open. Focus moves to «Назад» on opening and
 back to «Настройки» on return. Because the frame is shared, an automatic crawl
 may start on any screen, not only the list.
+
+#### First run
+
+`needsFirstRunChoice` in `lib/first-run.ts` decides whether the sidebar opens
+`FirstRunDialog` (`app/_components/first-run-dialog.tsx`): only when the runtime
+has `deviceSyncRole` (the packaged desktop and Android apps, not a plain
+browser), the live count `total` is 0, and `sync.last` and `sync.current` are
+both null. The dialog is a native modal `<dialog>` («Обновить вакансии или
+синхронизировать?» with «Обновить сейчас» and «Синхронизировать»); Escape is
+cancelled and a backdrop press does nothing, so it closes only by a choice.
+While unanswered, `SyncPanel` receives `autoStartBlocked`, which holds the
+first crawl; «Обновить сейчас» switches it to `startNow` and `SyncPanel` starts
+one crawl at once, even with the automatic switch off. «Синхронизировать» opens
+`/sync` through `navigate` and keeps the automatic start blocked for the rest
+of the session (`autoStartBlocked`).
 
 ### List — `/`
 

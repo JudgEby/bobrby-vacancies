@@ -96,7 +96,10 @@ attempts when both are invalid) and `missingIds` (stubs for owner data).
 `POST /exchange` in `merge` mode applies the phone's package, then builds the
 desktop's package for the rows the phone's posted inventory lacks; both sides
 touch `last_sync_at` after applying (the server after the exchange, the
-phone after applying the reply and its images). Every merge is idempotent, so
+phone after applying the reply and its images). That timestamp also feeds the
+automatic refresh rule (`sync-pipeline.md` §Automatic refresh): a successful
+sync that left vacancies in the base counts as fresh data for 12 hours on both
+sides. Every merge is idempotent, so
 a retried exchange writes nothing the second time. Images are selected by
 inventory, not by the exchange reply, so a retry after a dropped image batch
 still fetches what is missing. The server emits `progress` events
