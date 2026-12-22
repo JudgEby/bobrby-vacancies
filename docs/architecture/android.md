@@ -297,13 +297,17 @@ receiver on Android 9+. Protocol details are in `device-sync.md`.
     `ACTION_SEND` intent of type `text/plain` with `EXTRA_SUBJECT` and
     `EXTRA_TEXT`; a missing share target answers `code: "no-share"`, empty text
     `code: "no-text"`.
-  - Both post to the main looper and resolve with `{ ok, code? }`; the bridge
-    turns a non-`ok` answer into a Russian `Error` the button shows beside
-    itself.
+  - Both post to the main looper and resolve with `{ ok, code? }`; a missing
+    activity and any other launch failure both answer `{ ok: false, code }`
+    instead of escaping the posted runnable. The bridge turns a non-`ok`
+    answer into a Russian `Error` the button shows beside itself.
 - `CallButton` and `ShareButton` in `app/_components/android-actions.tsx` read
   `useRuntime().actions` and render nothing when it is absent. `CallButton` sits
   after the copy button of every phone contact (not e-mail) on the card and on
-  the detail page and dials the digits of the recognised text. `ShareButton`
+  the detail page and hands the recognised text to `dial`; the bridge strips
+  spaces and brackets, refuses a text without a single digit with «Номер не
+  распознан» (the plugin's `no-number` maps to the same message) and turns any
+  other refusal into «Нет приложения для звонков». `ShareButton`
   is an icon button in the card title row (after «на сайте ↗») and in the
   detail page's title row (`.detail-title-row`); on press it builds the text
   with `buildVacancyShareText` (`lib/share-text.ts`: title, full description,

@@ -48,7 +48,9 @@ public class BobrbyActionsPlugin extends Plugin {
                 Intent intent = new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null));
                 getActivity().startActivity(intent);
                 call.resolve(success());
-            } catch (ActivityNotFoundException | NullPointerException error) {
+            } catch (ActivityNotFoundException error) {
+                call.resolve(failure("no-dialer"));
+            } catch (Exception error) {
                 call.resolve(failure("no-dialer"));
             }
         });
@@ -70,7 +72,9 @@ public class BobrbyActionsPlugin extends Plugin {
                 send.putExtra(Intent.EXTRA_TEXT, text);
                 getActivity().startActivity(Intent.createChooser(send, null));
                 call.resolve(success());
-            } catch (ActivityNotFoundException | NullPointerException error) {
+            } catch (ActivityNotFoundException error) {
+                call.resolve(failure("no-share"));
+            } catch (Exception error) {
                 call.resolve(failure("no-share"));
             }
         });

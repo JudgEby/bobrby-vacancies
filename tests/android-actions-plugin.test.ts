@@ -44,4 +44,14 @@ describe("Android native actions plugin", () => {
     expect(plugin).toContain('"no-dialer"');
     expect(plugin).toContain('"no-share"');
   });
+
+  it("turns any activity launch failure into a status instead of crashing the process", () => {
+    const plugin = text(PLUGIN_PATH);
+    expect(plugin).toMatch(
+      /catch \(ActivityNotFoundException[^)]*\)\s*\{\s*call\.resolve\(failure\("no-dialer"\)\);\s*\}\s*catch \(Exception[^)]*\)\s*\{\s*call\.resolve\(failure\("no-dialer"\)\);/,
+    );
+    expect(plugin).toMatch(
+      /catch \(ActivityNotFoundException[^)]*\)\s*\{\s*call\.resolve\(failure\("no-share"\)\);\s*\}\s*catch \(Exception[^)]*\)\s*\{\s*call\.resolve\(failure\("no-share"\)\);/,
+    );
+  });
 });

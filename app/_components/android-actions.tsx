@@ -19,7 +19,7 @@ export function CallButton({ number }: { number: string }) {
   async function dial(bridge: AndroidActions): Promise<void> {
     setError(null);
     try {
-      await bridge.dial(number.replace(/[^\d+]/g, ""));
+      await bridge.dial(number);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Не удалось открыть набор номера");
     }

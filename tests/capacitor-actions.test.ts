@@ -28,6 +28,41 @@ describe("createNativeActionsBridge", () => {
     expect(seen).toEqual(["+375291111111"]);
   });
 
+  it("cleans spaces and brackets from the phone before dialing", async () => {
+    const seen: string[] = [];
+    const actions = createNativeActionsBridge(
+      fakePlugin({
+        dial: async (options) => {
+          seen.push(options.number);
+          return { ok: true };
+        },
+      }),
+    );
+    await actions.dial("+375 (29) 111-11-11");
+    expect(seen).toEqual(["+375291111111"]);
+  });
+
+  it("rejects a text without digits as an unrecognised number without calling the plugin", async () => {
+    const seen: string[] = [];
+    const actions = createNativeActionsBridge(
+      fakePlugin({
+        dial: async (options) => {
+          seen.push(options.number);
+          return { ok: true };
+        },
+      }),
+    );
+    await expect(actions.dial("нет номера")).rejects.toThrow("Номер не распознан");
+    expect(seen).toEqual([]);
+  });
+
+  it("rejects with an unrecognised-number message for the no-number code", async () => {
+    const actions = createNativeActionsBridge(
+      fakePlugin({ dial: async () => ({ ok: false, code: "no-number" }) }),
+    );
+    await expect(actions.dial("+375291111111")).rejects.toThrow("Номер не распознан");
+  });
+
   it("rejects with a Russian message when the phone has no dialer", async () => {
     const actions = createNativeActionsBridge(
       fakePlugin({ dial: async () => ({ ok: false, code: "no-dialer" }) }),
