@@ -182,6 +182,8 @@ function deps(
   extra: {
     sleep?: (ms: number) => Promise<void>;
     onProgress?: (progress: SyncProgress) => void;
+    onPeerActivity?: (activity: { phase: string; progress: SyncProgress | null } | null) => void;
+    statusPollMs?: number;
   } = {},
 ) {
   return { repositories: repos, http, now: () => NOW, makeId: () => "phone-uuid", ...extra };
@@ -276,6 +278,21 @@ describe("syncWithComputer", () => {
           },
         };
       }
+      if (options.url.endsWith("/progress")) return { status: 200, data: { status: "ok" } };
+      if (options.url.endsWith("/status")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            serverTime: NOW.toISOString(),
+            phase: "waiting-phone",
+            progress: null,
+            peerProgress: null,
+          },
+        };
+      }
+      if (options.url.endsWith("/receipt")) return { status: 200, data: { status: "ok", report: null } };
       expect(options.url.endsWith("/exchange")).toBe(true);
       const body = options.data as Record<string, unknown>;
       expect(body.mode).toBe("merge");
@@ -290,10 +307,10 @@ describe("syncWithComputer", () => {
     const outcome = await syncWithComputer(deps(repos, http), peerRow, {
       address: "192.168.1.5:51823",
     });
-    expect(calls.map((entry) => entry.url)).toEqual([
-      "http://192.168.1.5:51823/device-sync/v1/inventory",
-      "http://192.168.1.5:51823/device-sync/v1/exchange",
-    ]);
+    const endpoints = calls
+      .map((entry) => entry.url.replace("http://192.168.1.5:51823/device-sync/v1/", ""))
+      .filter((endpoint) => endpoint === "inventory" || endpoint === "exchange" || endpoint === "receipt");
+    expect(endpoints).toEqual(["inventory", "exchange", "receipt"]);
     expect(outcome.applied).toEqual(summary({ stubs: 1, state: 1 }));
     expect(outcome.warning).toBeNull();
     const own = await repos.deviceSync.buildOwnerPackage({ device: PHONE, onlyStubs: [], now: NOW });
@@ -330,7 +347,7 @@ describe("syncWithComputer", () => {
     });
     await expect(
       syncWithComputer(deps(repos, http), peerRow, { address: "192.168.1.5:51823" }),
-    ).rejects.toThrow(/Компьютер недоступен/);
+    ).rejects.toThrow(/Компьютер не отвечает/);
     const own = await repos.deviceSync.buildOwnerPackage({ device: PHONE, onlyStubs: [], now: NOW });
     expect(own.state).toEqual([
       { externalId: "15_2002", status: "responded", note: "остаётся", updatedAt: "2026-12-21T10:05:00.000Z" },
@@ -358,6 +375,21 @@ describe("syncWithComputer", () => {
       if (options.url.endsWith("/inventory")) {
         return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
       }
+      if (options.url.endsWith("/progress")) return { status: 200, data: { status: "ok" } };
+      if (options.url.endsWith("/status")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            serverTime: NOW.toISOString(),
+            phase: "waiting-phone",
+            progress: null,
+            peerProgress: null,
+          },
+        };
+      }
+      if (options.url.endsWith("/receipt")) return { status: 200, data: { status: "ok", report: null } };
       expect((options.data as Record<string, unknown>).mode).toBe("server-source");
       return { status: 200, data: { status: "ok", package: serverReply, summary: summary(), serverTime: NOW.toISOString() } };
     });
@@ -365,7 +397,10 @@ describe("syncWithComputer", () => {
       address: "192.168.1.5:51823",
       mode: "server-source",
     });
-    expect(calls).toHaveLength(2);
+    const endpoints = calls
+      .map((entry) => entry.url.replace("http://192.168.1.5:51823/device-sync/v1/", ""))
+      .filter((endpoint) => endpoint === "inventory" || endpoint === "exchange" || endpoint === "receipt");
+    expect(endpoints).toEqual(["inventory", "exchange", "receipt"]);
     const own = await repos.deviceSync.buildOwnerPackage({ device: PHONE, onlyStubs: [], now: NOW });
     expect(own.state.map((row) => row.externalId)).toEqual(["15_1001"]);
   });
@@ -381,6 +416,21 @@ describe("syncWithComputer", () => {
     const { http } = fakeHttp((options) => {
       if (options.url.endsWith("/inventory")) {
         return { status: 200, data: { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null }, serverTime: NOW.toISOString() } };
+      }
+      if (options.url.endsWith("/progress")) return { status: 200, data: { status: "ok" } };
+      if (options.url.endsWith("/receipt")) return { status: 200, data: { status: "ok", report: null } };
+      if (!options.url.endsWith("/exchange")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            serverTime: NOW.toISOString(),
+            phase: "awaiting-confirm",
+            progress: null,
+            peerProgress: null,
+          },
+        };
       }
       exchanges += 1;
       if (exchanges < 3) return { status: 202, data: { status: "awaiting-confirmation" } };
@@ -662,6 +712,21 @@ describe("syncWithComputer", () => {
           },
         };
       }
+      if (options.url.endsWith("/progress")) return { status: 200, data: { status: "ok" } };
+      if (options.url.endsWith("/receipt")) return { status: 200, data: { status: "ok", report: null } };
+      if (options.url.endsWith("/status")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            serverTime: NOW.toISOString(),
+            phase: "waiting-phone",
+            progress: null,
+            peerProgress: null,
+          },
+        };
+      }
       if (options.url.endsWith("/exchange")) {
         const sent = (options.data as Record<string, unknown>).package as OwnerPackage;
         expect(sent.vacancies).toEqual([]);
@@ -679,10 +744,10 @@ describe("syncWithComputer", () => {
       address: "192.168.1.5:51823",
     });
     expect(outcome.applied).toEqual(summary());
-    expect(calls.map((entry) => entry.url)).toEqual([
-      "http://192.168.1.5:51823/device-sync/v1/inventory",
-      "http://192.168.1.5:51823/device-sync/v1/exchange",
-    ]);
+    const endpoints = calls
+      .map((entry) => entry.url.replace("http://192.168.1.5:51823/device-sync/v1/", ""))
+      .filter((endpoint) => endpoint === "inventory" || endpoint === "exchange" || endpoint === "receipt");
+    expect(endpoints).toEqual(["inventory", "exchange", "receipt"]);
   });
 
   it("server-source replaces the catalogue and downloads every referenced image", async () => {
@@ -833,6 +898,21 @@ describe("syncWithComputer", () => {
           data: { status: "ok", package: serverReply, summary: summary(), serverTime: NOW.toISOString() },
         };
       }
+      if (options.url.endsWith("/progress")) return { status: 200, data: { status: "ok" } };
+      if (options.url.endsWith("/receipt")) return { status: 200, data: { status: "ok", report: null } };
+      if (options.url.endsWith("/status")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            serverTime: NOW.toISOString(),
+            phase: "waiting-phone",
+            progress: null,
+            peerProgress: null,
+          },
+        };
+      }
       if (options.url.includes("/images?hashes=")) {
         if (failImages) throw new Error("connection reset");
         return { status: 200, data: { images: [imageRow("pc-img", "pc-bytes")] } };
@@ -842,7 +922,7 @@ describe("syncWithComputer", () => {
 
     await expect(
       syncWithComputer(deps(repos, http), peerRow, { address: "192.168.1.5:51823" }),
-    ).rejects.toThrow(/Компьютер недоступен/);
+    ).rejects.toThrow(/Компьютер не отвечает/);
     expect((await repos.deviceSync.readInventory()).images).toEqual([]);
     expect((await repos.deviceSync.listDevices())[0]?.lastSyncAt).toBeNull();
 
@@ -901,5 +981,320 @@ describe("syncWithComputer", () => {
     expect(requested.map((batch) => batch.length)).toEqual([100, 1]);
     expect(outcome.applied.images).toBe(101);
     expect((await repos.deviceSync.readInventory()).images).toHaveLength(101);
+  });
+});
+
+describe("syncWithComputer protocol 3", () => {
+  const serverReport = (overrides: Record<string, unknown> = {}) => ({
+    completedAt: NOW.toISOString(),
+    durationMs: 4200,
+    toPhone: summary({ stubs: 1, state: 1 }),
+    toDesktop: summary({ state: 2 }),
+    warning: null,
+    error: null,
+    lost: false,
+    ...overrides,
+  });
+
+  function happyHandler(overrides: { report?: unknown; receiptStatus?: number } = {}) {
+    return (options: RequestOptions): FakeResponse => {
+      if (options.url.endsWith("/inventory")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            inventory: emptyInventory,
+            serverTime: NOW.toISOString(),
+          },
+        };
+      }
+      if (options.url.endsWith("/progress")) return { status: 200, data: { status: "ok" } };
+      if (options.url.endsWith("/status")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            serverTime: NOW.toISOString(),
+            phase: "waiting-phone",
+            progress: null,
+            peerProgress: null,
+          },
+        };
+      }
+      if (options.url.endsWith("/receipt")) {
+        return {
+          status: overrides.receiptStatus ?? 200,
+          data: { status: "ok", report: overrides.report ?? serverReport() },
+        };
+      }
+      return {
+        status: 200,
+        data: {
+          status: "ok",
+          package: pkg({
+            stubs: [stub("15_1001")],
+            state: [{ externalId: "15_1001", status: "favorite", note: null, updatedAt: "2026-12-21T10:00:00.000Z" }],
+          }),
+          summary: summary({ state: 2 }),
+          serverTime: NOW.toISOString(),
+        },
+      };
+    };
+  }
+
+  it("reports every stage to the screen and the computer and stores the returned report", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    const { http, calls } = fakeHttp(happyHandler());
+    const progress: SyncProgress[] = [];
+    const outcome = await syncWithComputer(
+      deps(repos, http, { onProgress: (step) => progress.push(step) }),
+      peerRow,
+      { address: "192.168.1.5:51823" },
+    );
+    expect(progress).toEqual([
+      { stage: "inventory", done: 0, total: 1 },
+      { stage: "inventory", done: 1, total: 1 },
+      { stage: "exchange", done: 0, total: 1 },
+      { stage: "exchange", done: 1, total: 1 },
+      { stage: "apply", done: 0, total: 1 },
+      { stage: "apply", done: 1, total: 1 },
+    ]);
+    const progressBodies = calls
+      .filter((entry) => entry.url.endsWith("/progress"))
+      .map((entry) => entry.data as Record<string, unknown>);
+    expect(progressBodies).toContainEqual({ stage: "exchange", done: 0, total: 1 });
+    expect(progressBodies).toContainEqual({ stage: "apply", done: 0, total: 1 });
+    expect(progressBodies).toContainEqual({ stage: "apply", done: 1, total: 1 });
+
+    const receipt = calls.find((entry) => entry.url.endsWith("/receipt"));
+    expect(receipt?.data).toEqual({
+      ok: true,
+      summary: summary({ stubs: 1, state: 1 }),
+      error: null,
+      durationMs: 0,
+    });
+    expect(outcome.report).toEqual(serverReport());
+    expect(outcome.report.toDesktop).toEqual(summary({ state: 2 }));
+  });
+
+  it("polls the computer's status during a slow exchange and reports its activity", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    const pending: { release?: () => void } = {};
+    const gate = new Promise<void>((resolve) => {
+      pending.release = resolve;
+    });
+    const baseHandler = happyHandler();
+    const { http } = fakeHttp(async (options) => {
+      if (options.url.endsWith("/exchange")) {
+        await gate;
+        return baseHandler(options);
+      }
+      if (options.url.endsWith("/status")) {
+        return {
+          status: 200,
+          data: {
+            protocol: DEVICE_SYNC_PROTOCOL,
+            schemaVersion: SCHEMA_VERSION,
+            serverTime: NOW.toISOString(),
+            phase: "receiving",
+            progress: null,
+            peerProgress: null,
+          },
+        };
+      }
+      return baseHandler(options);
+    });
+    const activities: ({ phase: string; progress: SyncProgress | null } | null)[] = [];
+    const running = syncWithComputer(
+      deps(repos, http, {
+        statusPollMs: 5,
+        onPeerActivity: (activity) => activities.push(activity),
+      }),
+      peerRow,
+      { address: "192.168.1.5:51823" },
+    );
+    setTimeout(() => pending.release?.(), 40);
+    await running;
+    expect(activities).toContainEqual({ phase: "receiving", progress: null });
+    expect(activities.at(-1)).toBeNull();
+  });
+
+  it("retries the receipt once after a transport failure and still returns the report", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    const baseHandler = happyHandler();
+    let receipts = 0;
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/receipt")) {
+        receipts += 1;
+        if (receipts === 1) throw new Error("ECONNRESET");
+      }
+      return baseHandler(options);
+    });
+    const outcome = await syncWithComputer(
+      deps(repos, http, { sleep: async () => {} }),
+      peerRow,
+      { address: "192.168.1.5:51823" },
+    );
+    expect(receipts).toBe(2);
+    expect(outcome.report.toPhone).toEqual(summary({ stubs: 1, state: 1 }));
+  });
+
+  it("falls back to its own report when the receipt answer carries none", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    const baseHandler = happyHandler({ report: null });
+    const { http } = fakeHttp(baseHandler);
+    const outcome = await syncWithComputer(deps(repos, http), peerRow, {
+      address: "192.168.1.5:51823",
+    });
+    expect(outcome.report).toMatchObject({
+      toPhone: summary({ stubs: 1, state: 1 }),
+      toDesktop: summary({ state: 2 }),
+      error: null,
+      lost: false,
+    });
+  });
+
+  it("sends a failure receipt when the sync breaks after the exchange", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    const baseHandler = happyHandler();
+    const receipts: Record<string, unknown>[] = [];
+    const { http } = fakeHttp((options) => {
+      if (options.url.endsWith("/receipt")) {
+        receipts.push(options.data as Record<string, unknown>);
+        return { status: 200, data: { status: "ok", report: null } };
+      }
+      if (options.url.endsWith("/exchange")) {
+        return { status: 200, data: { status: "ok", package: { broken: true }, summary: summary(), serverTime: NOW.toISOString() } };
+      }
+      return baseHandler(options);
+    });
+    await expect(
+      syncWithComputer(deps(repos, http), peerRow, { address: "192.168.1.5:51823" }),
+    ).rejects.toThrow(/непонятные данные/);
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({ ok: false, summary: EMPTY_SUMMARY });
+    expect(String(receipts[0]?.error)).toContain("непонятные данные");
+  });
+
+  it("guest bridge persists the last report so a fresh bridge shows it", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.settings.set("sync-address:pc-1", "192.168.1.5:51823", NOW);
+    const { http } = fakeHttp(happyHandler());
+    const bridge = createDeviceSyncGuestBridge({
+      repositories: repos,
+      http,
+      discover: async () => [],
+      now: () => NOW,
+    });
+    const synced = await bridge.sync("merge");
+    expect(synced.result).toEqual(serverReport());
+    expect(synced.lastReport).toEqual(serverReport());
+
+    const fresh = createDeviceSyncGuestBridge({
+      repositories: repos,
+      http,
+      discover: async () => [],
+      now: () => NOW,
+    });
+    expect((await fresh.state()).lastReport).toEqual(serverReport());
+  });
+
+  it("drops the pairing on «не спарено» and keeps the saved address prefilled", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.settings.set("sync-address:pc-1", "http://192.168.1.5:51823", NOW);
+    const { http } = fakeHttp(() => ({
+      status: 403,
+      data: { error: "Устройство не спарено" },
+    }));
+    const bridge = createDeviceSyncGuestBridge({
+      repositories: repos,
+      http,
+      discover: async () => [],
+      now: () => NOW,
+    });
+    const after = await bridge.sync("merge");
+    expect(after.paired).toBeNull();
+    expect(after.prefillAddress).toBe("http://192.168.1.5:51823");
+    expect(after.message).toBe(
+      "Компьютер больше не узнаёт этот телефон — введите новый код с компьютера",
+    );
+    expect(await repos.deviceSync.listDevices()).toEqual([]);
+    expect(await repos.settings.get("sync-address:pc-1")).toBe("http://192.168.1.5:51823");
+
+    const paired = await (async () => {
+      const { http: pairHttp } = fakeHttp((options) => {
+        if (options.url.endsWith("/pair")) {
+          return { status: 200, data: { token: "secret-token", device: PC, serverTime: NOW.toISOString() } };
+        }
+        return happyHandler()(options);
+      });
+      const again = createDeviceSyncGuestBridge({
+        repositories: repos,
+        http: pairHttp,
+        discover: async () => [],
+        now: () => NOW,
+      });
+      return again.pair("192.168.1.5:51823", "482913");
+    })();
+    expect(paired.prefillAddress).toBeNull();
+    expect(paired.message).toBeNull();
+  });
+
+  it("retries once through discovery when the saved address stopped answering", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.settings.set("sync-address:pc-1", "http://192.168.1.5:51823", NOW);
+    const baseHandler = happyHandler();
+    const { http, calls } = fakeHttp((options) => {
+      if (options.url.includes("192.168.1.5:51823")) throw new Error("ECONNREFUSED");
+      return baseHandler(options);
+    });
+    const bridge = createDeviceSyncGuestBridge({
+      repositories: repos,
+      http,
+      discover: async () => [{ address: "192.168.1.5", port: 52000, name: "PC", protocol: 3, id: "pc-1" }],
+      now: () => NOW,
+    });
+    const synced = await bridge.sync("merge");
+    expect(synced.message).toBeNull();
+    expect(synced.result).toEqual(serverReport());
+    expect(await repos.settings.get("sync-address:pc-1")).toBe("http://192.168.1.5:52000");
+    expect(calls.some((entry) => entry.url.includes(":52000/device-sync/v1/inventory"))).toBe(true);
+  });
+
+  it("keeps the original failure when discovery finds no new address for the paired computer", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.settings.set("sync-address:pc-1", "http://192.168.1.5:51823", NOW);
+    const { http } = fakeHttp(() => {
+      throw new Error("ECONNREFUSED");
+    });
+    const bridge = createDeviceSyncGuestBridge({
+      repositories: repos,
+      http,
+      discover: async () => [{ address: "192.168.1.5", port: 52000, name: "PC", protocol: 3, id: "other-pc" }],
+      now: () => NOW,
+    });
+    const failed = await bridge.sync("merge");
+    expect(failed.result).toBeNull();
+    expect(failed.message).toBe(
+      "Компьютер не отвечает — проверьте, что на нём открыт экран «Синхронизация» и оба устройства в одной сети Wi-Fi.",
+    );
+    expect(failed.paired).not.toBeNull();
+    expect(await repos.settings.get("sync-address:pc-1")).toBe("http://192.168.1.5:51823");
   });
 });
