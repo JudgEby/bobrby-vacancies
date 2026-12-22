@@ -548,7 +548,24 @@ describe("syncWithComputer", () => {
     });
     const after = await bridge.discover();
     expect(after.message).toBe("Адрес компьютера обновлён");
+    expect(after.messageTone).toBe("info");
     expect(await repos.settings.get("sync-address:pc-1")).toBe("http://192.168.0.101:63360");
+  });
+
+  it("marks a paired computer that discovery cannot find as a warning", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.settings.set("sync-address:pc-1", "http://192.168.1.5:51823", NOW);
+    const bridge = createDeviceSyncGuestBridge({
+      repositories: repos,
+      http: fakeHttp(() => ({ status: 200, data: {} })).http,
+      discover: async () => [],
+      now: () => NOW,
+    });
+    const after = await bridge.discover();
+    expect(after.message).toBe("Компьютер не найден в сети");
+    expect(after.messageTone).toBe("warning");
   });
 
   it("keeps a failed sync in the state message instead of throwing", async () => {
@@ -570,6 +587,7 @@ describe("syncWithComputer", () => {
     });
     const after = await bridge.sync("merge");
     expect(after.message).toBe("Сбой на компьютере");
+    expect(after.messageTone).toBe("error");
     expect(after.syncing).toBe(false);
     expect(after.result).toBeNull();
   });
@@ -1348,6 +1366,7 @@ describe("syncWithComputer protocol 3", () => {
     expect(after.message).toBe(
       "Компьютер больше не узнаёт этот телефон — введите новый код с компьютера",
     );
+    expect(after.messageTone).toBe("error");
     expect(await repos.deviceSync.listDevices()).toEqual([]);
     expect(await repos.settings.get("sync-address:pc-1")).toBe("http://192.168.1.5:51823");
 
@@ -1368,6 +1387,7 @@ describe("syncWithComputer protocol 3", () => {
     })();
     expect(paired.prefillAddress).toBeNull();
     expect(paired.message).toBeNull();
+    expect(paired.messageTone).toBeNull();
   });
 
   it("retries once through discovery when the saved address stopped answering", async () => {

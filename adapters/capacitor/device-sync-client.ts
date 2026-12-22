@@ -18,6 +18,7 @@ import {
   LAST_SYNC_REPORT_KEY,
   type DeviceSyncGuestBridge,
   type DeviceSyncGuestState,
+  type DeviceSyncMessageTone,
   type DiscoveredComputer,
   type SyncMode,
   type SyncPeerActivity,
@@ -743,6 +744,7 @@ export function createDeviceSyncGuestBridge(deps: {
   let lastReport: SyncReport | null = null;
   let lastReportLoaded = false;
   let message: string | null = null;
+  let messageTone: DeviceSyncMessageTone | null = null;
   let startedAt: string | null = null;
   let peerActivity: SyncProgress | null = null;
   let serverPhase: SyncPhase | null = null;
@@ -785,6 +787,7 @@ export function createDeviceSyncGuestBridge(deps: {
       progress,
       result,
       message,
+      messageTone,
       startedAt,
       peerActivity,
       serverPhase,
@@ -820,6 +823,7 @@ export function createDeviceSyncGuestBridge(deps: {
     discovered = [];
     result = null;
     message = "Компьютер больше не узнаёт этот телефон — введите новый код с компьютера";
+    messageTone = "error";
   }
 
   return {
@@ -850,9 +854,11 @@ export function createDeviceSyncGuestBridge(deps: {
               now(),
             );
             message = "Адрес компьютера обновлён";
+            messageTone = "info";
           }
         } else if (discovered.length === 0) {
           message = "Компьютер не найден в сети";
+          messageTone = "warning";
         }
       }
       return state();
@@ -860,6 +866,7 @@ export function createDeviceSyncGuestBridge(deps: {
 
     async pair(address: string, code: string): Promise<DeviceSyncGuestState> {
       message = null;
+      messageTone = null;
       result = null;
       prefillAddress = null;
       const normalized = normalizeAddress(address);
@@ -882,6 +889,7 @@ export function createDeviceSyncGuestBridge(deps: {
       waitingForConfirm = false;
       progress = null;
       message = null;
+      messageTone = null;
       result = null;
       startedAt = now().toISOString();
       peerActivity = null;
@@ -947,6 +955,7 @@ export function createDeviceSyncGuestBridge(deps: {
         // The failure stays in the state message; the screen shows it once
         // without a second copy from a thrown error.
         message = error instanceof Error ? error.message : String(error);
+        messageTone = "error";
       } finally {
         syncing = false;
         syncingPair = null;
@@ -967,6 +976,7 @@ export function createDeviceSyncGuestBridge(deps: {
       result = null;
       lastReport = null;
       message = null;
+      messageTone = null;
       prefillAddress = null;
       discovered = [];
       try {

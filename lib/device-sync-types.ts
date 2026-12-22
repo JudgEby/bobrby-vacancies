@@ -52,6 +52,9 @@ export interface DeviceSyncState {
 
 export type SyncMode = "merge" | "server-source" | "client-source";
 
+/** How the sync screen styles the guest's `message`: a calm note, a warning or an error. */
+export type DeviceSyncMessageTone = "info" | "warning" | "error";
+
 export interface DiscoveredComputer {
   address: string;
   port: number;
@@ -82,6 +85,8 @@ export interface DeviceSyncGuestState {
   progress: SyncProgress | null;
   result: SyncReport | null;
   message: string | null;
+  /** The tone that belongs to `message`; null when there is no message. */
+  messageTone: DeviceSyncMessageTone | null;
   /** When the running sync started (ISO). */
   startedAt: string | null;
   /** What the computer reports doing now (from `GET /status`). */

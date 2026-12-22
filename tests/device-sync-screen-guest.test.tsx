@@ -19,6 +19,7 @@ function guestState(overrides: Partial<DeviceSyncGuestState> = {}): DeviceSyncGu
     progress: null,
     result: null,
     message: null,
+    messageTone: null,
     startedAt: null,
     peerActivity: null,
     serverPhase: null,
