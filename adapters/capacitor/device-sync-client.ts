@@ -39,6 +39,8 @@ export const REPLACE_TIMEOUT_MS = 60_000;
 export const CLOCK_SKEW_WARN_MS = 5 * 60_000;
 /** How often the phone asks the computer what it is doing during a long call. */
 export const STATUS_POLL_MS = 700;
+/** How often the phone pings the computer while a long local step runs, keeping the lost timer alive. */
+export const KEEPALIVE_MS = 10_000;
 const RECEIPT_RETRY_MS = 500;
 const UNREACHABLE_MESSAGE =
   "Компьютер не отвечает — проверьте, что на нём открыт экран «Синхронизация» и оба устройства в одной сети Wi-Fi.";
@@ -99,6 +101,7 @@ export interface DeviceSyncClientDeps {
   /** True once the computer holds a replace request for its owner's answer. */
   onWaitingConfirm?: (waiting: boolean) => void;
   statusPollMs?: number;
+  heartbeatMs?: number;
 }
 
 function parseInventory(value: unknown): SyncInventory {
@@ -192,6 +195,7 @@ async function uploadImages(
   token: string,
   images: ContactImageRow[],
   notify: NotifyProgress,
+  schemaVersion: number,
 ): Promise<void> {
   const total = images.length;
   let done = 0;
@@ -203,7 +207,7 @@ async function uploadImages(
       base,
       "POST",
       "/images",
-      { images: batch, total },
+      { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion, images: batch, total },
       token,
       60_000,
     );
@@ -385,6 +389,35 @@ function startStatusPolling(
 }
 
 /**
+ * Pings `GET /status` every `ms` while a sync runs. It changes nothing on
+ * screen; it keeps the computer's lost-phone timer alive during long local
+ * steps on the phone (building the package, applying a full replace).
+ */
+function startKeepAlive(
+  http: DeviceSyncHttp,
+  base: string,
+  token: string,
+  ms: number,
+): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const schedule = (): void => {
+    if (stopped) return;
+    timer = setTimeout(() => {
+      void call(http, base, "GET", "/status", undefined, token, 5000)
+        .catch(() => {})
+        .finally(schedule);
+    }, ms);
+    (timer as { unref?: () => void }).unref?.();
+  };
+  schedule();
+  return () => {
+    stopped = true;
+    if (timer !== null) clearTimeout(timer);
+  };
+}
+
+/**
  * Pairs this phone with the computer at `address`: sends the six-digit code
  * and stores the computer's id, name and the returned token in `sync_devices`.
  */
@@ -454,17 +487,21 @@ export async function syncWithComputer(
   const report = deps.onProgress ?? ((): void => {});
   const reportPeer = deps.onPeerActivity ?? ((): void => {});
   const pollMs = deps.statusPollMs ?? STATUS_POLL_MS;
+  const heartbeatMs = deps.heartbeatMs ?? KEEPALIVE_MS;
   const startedAtMs = now().getTime();
   const elapsed = (): number => Math.max(0, now().getTime() - startedAtMs);
   let stopPolling: (() => void) | null = null;
+  let stopKeepAlive: (() => void) | null = null;
   let exchanged = false;
+  const meta = { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion };
   const notify: NotifyProgress = async (next) => {
     report(next);
-    await call(deps.http, base, "POST", "/progress", next, token, 5000).catch(() => {});
+    await call(deps.http, base, "POST", "/progress", { ...meta, ...next }, token, 5000).catch(() => {});
   };
 
   try {
-    report({ stage: "inventory", done: 0, total: 1 });
+    stopKeepAlive = startKeepAlive(deps.http, base, token, heartbeatMs);
+    await notify({ stage: "inventory", done: 0, total: 1 });
     const inventoryReply = await call(
       deps.http,
       base,
@@ -478,7 +515,7 @@ export async function syncWithComputer(
     if (inventoryReply.status !== 200) {
       throw new DeviceSyncRequestError(inventoryReply.status, errorMessage(inventoryReply.status, inventoryBody));
     }
-    report({ stage: "inventory", done: 1, total: 1 });
+    await notify({ stage: "inventory", done: 1, total: 1 });
     const peerInventory = parseInventory(inventoryBody.inventory);
     const myInventory = await deps.repositories.deviceSync.readInventory();
     const full = mode === "client-source";
@@ -562,7 +599,7 @@ export async function syncWithComputer(
       if (ownImageHashes.length > 0) {
         const ownImages = await deps.repositories.deviceSync.getImages(ownImageHashes);
         if (ownImages.length > 0) {
-          await uploadImages(deps.http, base, token, ownImages, notify);
+          await uploadImages(deps.http, base, token, ownImages, notify, schemaVersion);
         }
       }
     }
@@ -616,6 +653,7 @@ export async function syncWithComputer(
     // once after a transport failure and never turns a finished sync into an
     // error: the phone keeps its own report in that case.
     const receiptBody = {
+      ...meta,
       ok: true,
       summary: applied,
       error: null,
@@ -644,9 +682,11 @@ export async function syncWithComputer(
         break;
       }
     }
+    if (stopKeepAlive !== null) stopKeepAlive();
     return { applied, clockSkewMinutes, warning, report: finalReport };
   } catch (error) {
     if (stopPolling !== null) stopPolling();
+    if (stopKeepAlive !== null) stopKeepAlive();
     reportPeer(null);
     deps.onWaitingConfirm?.(false);
     if (exchanged) {
@@ -656,7 +696,7 @@ export async function syncWithComputer(
         base,
         "POST",
         "/receipt",
-        { ok: false, summary: emptySummary(), error: message, durationMs: elapsed() },
+        { ...meta, ok: false, summary: emptySummary(), error: message, durationMs: elapsed() },
         token,
         5000,
       ).catch(() => {});

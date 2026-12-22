@@ -173,6 +173,23 @@ describe("device sync view texts", () => {
     expect(parseSyncReport(null)).toBeNull();
     expect(parseSyncReport("not json")).toBeNull();
     expect(parseSyncReport(JSON.stringify({ foo: 1 }))).toBeNull();
+    expect(parseSyncReport(JSON.stringify({ toPhone: null, toDesktop: null, durationMs: 5 }))).toBeNull();
+    expect(
+      parseSyncReport(
+        JSON.stringify({
+          stubs: 0,
+          vacancies: 1,
+          contacts: 0,
+          images: 0,
+          ocr: 0,
+          state: 0,
+          hidden: 0,
+          tags: 0,
+          links: 0,
+          dropped: 0,
+        }),
+      ),
+    ).toBeNull();
     const saved = report({ toPhone: summary({ images: 3 }) });
     expect(parseSyncReport(JSON.stringify(saved))).toEqual(saved);
   });

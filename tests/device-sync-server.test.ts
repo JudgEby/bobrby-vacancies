@@ -609,7 +609,7 @@ describe("device sync receiver", () => {
     expect((await request(server, "GET", `/images?hashes=${tooMany}`, { token })).status).toBe(413);
     expect((await request(server, "GET", "/images?hashes=img-1", { token })).status).toBe(409);
     expect(
-      (await request(server, "POST", "/images", { token, body: { images: [imageRow("img-1", "png-1")], total: 1 } }))
+      (await request(server, "POST", "/images", { token, body: { ...meta, images: [imageRow("img-1", "png-1")], total: 1 } }))
         .status,
     ).toBe(409);
     const started = await request(server, "POST", "/exchange", {
@@ -625,7 +625,7 @@ describe("device sync receiver", () => {
 
     const uploaded = await request(server, "POST", "/images", {
       token,
-      body: { images: [imageRow("img-1", "png-1")], total: 1 },
+      body: { ...meta, images: [imageRow("img-1", "png-1")], total: 1 },
     });
     expect(uploaded.status).toBe(200);
     expect(uploaded.body.stored).toBe(1);
@@ -633,13 +633,13 @@ describe("device sync receiver", () => {
 
     const repeat = await request(server, "POST", "/images", {
       token,
-      body: { images: [imageRow("img-1", "png-1")], total: 1 },
+      body: { ...meta, images: [imageRow("img-1", "png-1")], total: 1 },
     });
     expect(repeat.body.stored).toBe(0);
 
     const tooBig = await request(server, "POST", "/images", {
       token,
-      body: { images: Array.from({ length: 101 }, (_, index) => imageRow(`img-${index}`, "x")) },
+      body: { ...meta, images: Array.from({ length: 101 }, (_, index) => imageRow(`img-${index}`, "x")) },
     });
     expect(tooBig.status).toBe(413);
   });
@@ -717,7 +717,7 @@ describe("device sync receiver", () => {
 
     const uploaded = await request(server, "POST", "/images", {
       token,
-      body: { images: [imageRow("new-img", "new")], total: 1 },
+      body: { ...meta, images: [imageRow("new-img", "new")], total: 1 },
     });
     expect(uploaded.status).toBe(200);
     expect((await repos.deviceSync.readInventory()).images).toEqual(["new-img"]);
@@ -752,11 +752,11 @@ describe("device sync receiver", () => {
 
     await request(server, "POST", "/images", {
       token,
-      body: { images: [imageRow("img-1", "a")], total: 2 },
+      body: { ...meta, images: [imageRow("img-1", "a")], total: 2 },
     });
     await request(server, "POST", "/images", {
       token,
-      body: { images: [imageRow("img-2", "b")], total: 2 },
+      body: { ...meta, images: [imageRow("img-2", "b")], total: 2 },
     });
     expect(events).toContainEqual({
       kind: "progress",
@@ -799,7 +799,7 @@ describe("device sync receiver protocol 3", () => {
 
     const reported = await request(server, "POST", "/progress", {
       token,
-      body: { stage: "exchange", done: 0, total: 1 },
+      body: { ...meta, stage: "exchange", done: 0, total: 1 },
     });
     expect(reported.status).toBe(200);
     expect(events).toContainEqual({
@@ -856,7 +856,7 @@ describe("device sync receiver protocol 3", () => {
     const phoneApplied = { ...emptySummary(), vacancies: 1, contacts: 2, images: 3 };
     const receipt = await request(server, "POST", "/receipt", {
       token,
-      body: { ok: true, summary: phoneApplied, error: null, durationMs: 72000 },
+      body: { ...meta, ok: true, summary: phoneApplied, error: null, durationMs: 72000 },
     });
     expect(receipt.status).toBe(200);
     expect(receipt.body.report).toMatchObject({
@@ -897,6 +897,7 @@ describe("device sync receiver protocol 3", () => {
     const receipt = await request(server, "POST", "/receipt", {
       token,
       body: {
+        ...meta,
         ok: true,
         summary: { ...emptySummary(), vacancies: 2, images: 1 },
         error: null,
@@ -920,7 +921,7 @@ describe("device sync receiver protocol 3", () => {
     });
     const failed = await request(server, "POST", "/receipt", {
       token,
-      body: { ok: false, summary: emptySummary(), error: "Обрыв связи с картинками", durationMs: 4000 },
+      body: { ...meta, ok: false, summary: emptySummary(), error: "Обрыв связи с картинками", durationMs: 4000 },
     });
     expect(failed.status).toBe(200);
     expect(events).toContainEqual({
@@ -949,7 +950,7 @@ describe("device sync receiver protocol 3", () => {
     expect(ping.status).toBe(200);
     const late = await request(server, "POST", "/receipt", {
       token,
-      body: { ok: true, summary: emptySummary(), error: null, durationMs: 1 },
+      body: { ...meta, ok: true, summary: emptySummary(), error: null, durationMs: 1 },
     });
     expect(late.status).toBe(409);
     expect(events.some((event) => (event as { kind: string }).kind === "done")).toBe(false);
@@ -981,7 +982,7 @@ describe("device sync receiver protocol 3", () => {
     expect(String(conflict.body.error)).toContain("уже синхронизируется");
     const receipt = await request(server, "POST", "/receipt", {
       token: tokenA,
-      body: { ok: true, summary: emptySummary(), error: null, durationMs: 1000 },
+      body: { ...meta, ok: true, summary: emptySummary(), error: null, durationMs: 1000 },
     });
     expect(receipt.status).toBe(200);
   });
@@ -992,22 +993,22 @@ describe("device sync receiver protocol 3", () => {
     const token = await pair(server);
     const noSync = await request(server, "POST", "/receipt", {
       token,
-      body: { ok: true, summary: emptySummary(), error: null, durationMs: 1 },
+      body: { ...meta, ok: true, summary: emptySummary(), error: null, durationMs: 1 },
     });
     expect(noSync.status).toBe(409);
     const badStage = await request(server, "POST", "/progress", {
       token,
-      body: { stage: "nonsense", done: 0, total: 1 },
+      body: { ...meta, stage: "nonsense", done: 0, total: 1 },
     });
     expect(badStage.status).toBe(400);
     const badNumbers = await request(server, "POST", "/progress", {
       token,
-      body: { stage: "exchange", done: -1, total: 1 },
+      body: { ...meta, stage: "exchange", done: -1, total: 1 },
     });
     expect(badNumbers.status).toBe(400);
     const badReceipt = await request(server, "POST", "/receipt", {
       token,
-      body: { ok: true, summary: { stubs: 1 }, error: null, durationMs: 1 },
+      body: { ...meta, ok: true, summary: { stubs: 1 }, error: null, durationMs: 1 },
     });
     expect(badReceipt.status).toBe(400);
   });
@@ -1038,5 +1039,95 @@ describe("device sync receiver protocol 3", () => {
 
     clock = new Date(clock.getTime() + 5 * 60_000 + 1000);
     expect(server.status()).toMatchObject({ expired: true, pairingOpen: false });
+  });
+
+  it("fails the sync when the replace confirmation times out and clears the pending request", async () => {
+    let clock = new Date(NOW);
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => clock, replaceTimeoutMs: 50 });
+    const events: unknown[] = [];
+    server.onEvent((event) => events.push(event));
+    const token = await pair(server);
+    const body = { ...meta, mode: "client-source", inventory: EMPTY_INVENTORY, package: phonePackage() };
+    const pending = await request(server, "POST", "/exchange", { token, body });
+    expect(pending.status).toBe(202);
+
+    clock = new Date(clock.getTime() + 60);
+    const expired = await request(server, "POST", "/exchange", { token, body });
+    expect(expired.status).toBe(408);
+    expect(events).toContainEqual({
+      kind: "failed",
+      deviceId: PHONE.id,
+      message: "Телефон не дождался подтверждения замены",
+    });
+    const status = await request(server, "GET", "/status", { token });
+    expect(status.body.phase).toBe("error");
+
+    server.answerReplace(true);
+    const again = await request(server, "POST", "/exchange", { token, body });
+    expect(again.status).toBe(202);
+    expect(server.isBusy()).toBe(true);
+  });
+
+  it("counts the phone's uploaded images on the phone → desktop side of the report", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW });
+    const token = await pair(server);
+    await request(server, "POST", "/exchange", {
+      token,
+      body: { ...meta, mode: "merge", inventory: EMPTY_INVENTORY, package: phonePackage() },
+    });
+    const uploaded = await request(server, "POST", "/images", {
+      token,
+      body: { ...meta, images: [imageRow("img-1", "a")], total: 1 },
+    });
+    expect(uploaded.status).toBe(200);
+    const receipt = await request(server, "POST", "/receipt", {
+      token,
+      body: { ...meta, ok: true, summary: emptySummary(), error: null, durationMs: 1000 },
+    });
+    expect((receipt.body.report as SyncReport).toDesktop).toMatchObject({ images: 1 });
+  });
+
+  it("announces that its own progress paused before waiting for the phone's receipt", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW });
+    const events: unknown[] = [];
+    server.onEvent((event) => events.push(event));
+    const token = await pair(server);
+    await request(server, "POST", "/exchange", {
+      token,
+      body: { ...meta, mode: "merge", inventory: EMPTY_INVENTORY, package: phonePackage() },
+    });
+    expect(events).toContainEqual({
+      kind: "progress",
+      deviceId: PHONE.id,
+      progress: null,
+    });
+  });
+
+  it("refuses an old protocol on progress, receipt and image upload", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW });
+    const token = await pair(server);
+    const old = { protocol: 2, schemaVersion: SCHEMA_VERSION };
+    const progress = await request(server, "POST", "/progress", {
+      token,
+      body: { ...old, stage: "exchange", done: 0, total: 1 },
+    });
+    expect(progress.status).toBe(409);
+    expect(String(progress.body.error)).toMatch(/Обновите приложение/);
+    const receipt = await request(server, "POST", "/receipt", {
+      token,
+      body: { ...old, ok: true, summary: emptySummary(), error: null, durationMs: 1 },
+    });
+    expect(receipt.status).toBe(409);
+    expect(String(receipt.body.error)).toMatch(/Обновите приложение/);
+    const images = await request(server, "POST", "/images", {
+      token,
+      body: { ...old, images: [imageRow("img-1", "a")], total: 1 },
+    });
+    expect(images.status).toBe(409);
+    expect(String(images.body.error)).toMatch(/Обновите приложение/);
   });
 });

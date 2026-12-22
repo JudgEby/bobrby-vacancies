@@ -38,7 +38,7 @@ const STAGES = new Set<SyncStage>(["inventory", "exchange", "upload", "apply", "
 export type DeviceSyncServerEvent =
   | { kind: "paired"; device: PairedDevice }
   | { kind: "pending-replace"; deviceId: string; deviceName: string }
-  | { kind: "progress"; deviceId: string; progress: SyncProgress }
+  | { kind: "progress"; deviceId: string; progress: SyncProgress | null }
   | { kind: "peer-progress"; deviceId: string; progress: SyncProgress }
   | { kind: "done"; deviceId: string; report: SyncReport }
   | { kind: "failed"; deviceId: string; message: string }
@@ -440,7 +440,7 @@ export async function startDeviceSyncServer(
 
   function setProgress(deviceId: string, next: SyncProgress | null): void {
     progress = next;
-    if (next !== null) emit({ kind: "progress", deviceId, progress: next });
+    emit({ kind: "progress", deviceId, progress: next });
   }
 
   function resetSync(nextPhase: SyncPhase): void {
@@ -611,6 +611,7 @@ export async function startDeviceSyncServer(
   async function handleProgress(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const row = await authenticate(req);
     const body = await readJson(req);
+    checkMeta(body);
     const reported = readProgress(body);
     const time = now();
     const session = active !== null && active.deviceId === row.id ? active : beginSync(row.id, time);
@@ -624,6 +625,7 @@ export async function startDeviceSyncServer(
   async function handleReceipt(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const row = await authenticate(req);
     const body = await readJson(req);
+    checkMeta(body);
     if (typeof body.ok !== "boolean") throw new HttpError(400, "Некорректное поле ok");
     const summary = readSummary(body.summary);
     const error = body.error === null || body.error === undefined ? null : requiredString(body.error, "error");
@@ -662,6 +664,7 @@ export async function startDeviceSyncServer(
   async function handleImagesUpload(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const deviceRow = await authenticate(req);
     const body = await readJson(req);
+    checkMeta(body);
     const raw = body.images;
     if (!Array.isArray(raw)) throw new HttpError(400, "Некорректный список картинок");
     if (raw.length > IMAGE_BATCH_LIMIT) {
@@ -679,6 +682,8 @@ export async function startDeviceSyncServer(
     }
     const session = active;
     const stored = await repositories.deviceSync.applyImages(images, now());
+    // Uploaded images belong to the phone → desktop side of the report.
+    session.ownSummary = { ...session.ownSummary, images: session.ownSummary.images + stored };
     session.uploadDone += images.length;
     const total =
       typeof body.total === "number" && body.total > 0 ? Math.max(body.total, session.uploadDone) : session.uploadDone;
@@ -735,7 +740,7 @@ export async function startDeviceSyncServer(
       phase = "building";
       const { reply, serverInventory } = await buildReply(inventory, time);
       setProgress(deviceRow.id, { stage: "exchange", done: 1, total: 1 });
-      progress = null;
+      setProgress(deviceRow.id, null);
       planOutgoingImages(session, inventory, serverInventory);
       await repositories.deviceSync.touchDevice(deviceRow.id, time);
       phase = "waiting-phone";
@@ -754,7 +759,7 @@ export async function startDeviceSyncServer(
       session.outTotal = session.pendingOutImages.size;
       session.outDone = 0;
       setProgress(deviceRow.id, { stage: "exchange", done: 1, total: 1 });
-      progress = null;
+      setProgress(deviceRow.id, null);
       await repositories.deviceSync.touchDevice(deviceRow.id, time);
       phase = "waiting-phone";
       armLostTimer();
@@ -780,7 +785,12 @@ export async function startDeviceSyncServer(
     if (pending.state === "pending") {
       if (time.getTime() - pending.requestedAt > replaceTimeoutMs) {
         pendingReplaces.delete(deviceRow.id);
-        resetSync("idle");
+        resetSync("error");
+        emit({
+          kind: "failed",
+          deviceId: deviceRow.id,
+          message: "Телефон не дождался подтверждения замены",
+        });
         throw new HttpError(408, "Время подтверждения истекло");
       }
       armLostTimer();
@@ -804,7 +814,7 @@ export async function startDeviceSyncServer(
     phase = "building";
     const { reply, serverInventory } = await buildReply(pending.inventory, time);
     setProgress(deviceRow.id, { stage: "exchange", done: 1, total: 1 });
-    progress = null;
+    setProgress(deviceRow.id, null);
     planOutgoingImages(session, pending.inventory, serverInventory);
     await repositories.deviceSync.touchDevice(deviceRow.id, time);
     phase = "waiting-phone";

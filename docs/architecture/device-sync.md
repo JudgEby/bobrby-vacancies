@@ -122,8 +122,12 @@ last `POST /progress`.
   (for `images-out` progress) and enters `waiting-phone`.
 - `POST /images` and `GET /images` need an active session (otherwise 409
   «Синхронизация не идёт»), so a late upload can never revive progress after
-  «Готово». `POST /images` emits `upload` progress; `GET /images` marks the
-  hashes the phone lacked and emits `download` progress (`done/total`).
+  «Готово». `POST /images` emits `upload` progress and adds the stored images
+  to `ownSummary.images` (they belong to the phone → desktop side of the
+  report); `GET /images` marks the hashes the phone lacked and emits
+  `download` progress (`done/total`). `POST /progress`, `POST /receipt` and
+  `POST /images` carry `protocol` and `schemaVersion` and get the same 409
+  «Обновите приложение» check as the other bodies (`GET /images` has no body).
 - Stages are `inventory`, `exchange`, `upload` (phone → PC images), `apply`,
   `download` (PC → phone images). The phone reports each of its stages with
   `POST /progress` (best-effort, failures ignored) and polls `GET /status`
@@ -141,7 +145,16 @@ last `POST /progress`.
   phone arrives for 30 s (`lostTimeoutMs`), the receiver clears the session
   (and any pending replace) and emits `lost`; the controller shows «Связь с
   телефоном потеряна — телефон больше не отвечает» and returns to waiting.
-  The receiver stays open and a new sync works at once.
+  The receiver stays open and a new sync works at once. While a long local
+  step runs on the phone (building the package, applying a full replace), the
+  phone pings `GET /status` every 10 s (`KEEPALIVE_MS`) so the lost timer does
+  not fire on a working phone.
+- When the owner does not answer a held `client-source` replace within the
+  timeout, the server clears the pending request, emits `failed` «Телефон не
+  дождался подтверждения замены» and answers 408; the controller clears the
+  «подтвердить» box and, if the owner had left the screen, closes the
+  receiver. A `progress` event may carry `null`: the desktop paused its own
+  work and waits for the phone («Ожидаю телефон…» with the moving bar).
 - `status()` reports `code`, `expiresAt`, `pairingOpen`, `blocked` (five
   wrong codes), `expired` and `busy`. `newCode()` issues a fresh six-digit
   code with a new five-minute expiry, resets the wrong-attempt counter and
@@ -150,7 +163,9 @@ last `POST /progress`.
 ### The report
 
 `SyncReport` (`core/domain/device-sync.ts`) is the same object on both
-screens. `lib/device-sync-view.ts` turns it into text: headline «Готово за
+screens: `toPhone` is what the phone applied from the computer (including
+the images it downloaded), `toDesktop` is what the computer applied from the
+phone plus the images the phone uploaded. `lib/device-sync-view.ts` turns it into text: headline «Готово за
 1 мин 12 с» (or «Не удалось за …» / «Связь потеряна за …»), then
 «Компьютер → телефон: …» and «Телефон → компьютер: …» with counters in a fixed
 order (вакансии = vacancies + stubs, контакты, картинки, метки и заметки,
@@ -256,8 +271,9 @@ to do (`DeviceSyncGuestBridge`):
   "awaiting-confirmation"}`), emits `pending-replace` to the window, and
   applies the phone's package with `replace: true` only after the owner presses
   «Подтвердить» (`answerReplace(true)`). «Отклонить» answers 403 on the next
-  poll; no answer within 60 s answers 408. The phone polls every 2 s for up to
-  a minute (`REPLACE_POLL_MS`, `REPLACE_TIMEOUT_MS`).
+  poll; no answer within 60 s answers 408 and emits `failed` (see Sync
+  session), clearing the held request. The phone polls every 2 s for up to a
+  minute (`REPLACE_POLL_MS`, `REPLACE_TIMEOUT_MS`).
 
 A replace wipes `vacancy_state`, `employer_hidden`, `vacancy_tags`, `tags`,
 `sync_tombstones`, `action_log` and the catalogue (`vacancy_contacts`,

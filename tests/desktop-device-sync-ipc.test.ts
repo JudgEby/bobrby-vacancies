@@ -365,12 +365,14 @@ describe("device-sync controller with a real receiver", () => {
     const syncing = await controller.state();
     expect(syncing.phase).toBe("syncing");
     expect(syncing.result).toBeNull();
-    expect(syncing.progress).not.toBeNull();
+    expect(syncing.startedAt).not.toBeNull();
 
     const receipt = await postJson(
       port,
       "/receipt",
       {
+        protocol: DEVICE_SYNC_PROTOCOL,
+        schemaVersion: SCHEMA_VERSION,
         ok: true,
         summary: {
           stubs: 0,
@@ -463,6 +465,8 @@ async function sendReceipt(port: number, token: string): Promise<Record<string, 
     port,
     "/receipt",
     {
+      protocol: DEVICE_SYNC_PROTOCOL,
+      schemaVersion: SCHEMA_VERSION,
       ok: true,
       summary: { ...EMPTY_SUMMARY, state: 2, images: 4 },
       error: null,
@@ -474,7 +478,9 @@ async function sendReceipt(port: number, token: string): Promise<Record<string, 
   return reply.body.report as Record<string, unknown>;
 }
 
-function liveController(options: { now?: () => Date; lostTimeoutMs?: number } = {}) {
+function liveController(
+  options: { now?: () => Date; lostTimeoutMs?: number; replaceTimeoutMs?: number } = {},
+) {
   const test = createTestDatabase();
   dbs.push(test);
   const repos = createDesktopRepositories(test.db);
@@ -484,6 +490,7 @@ function liveController(options: { now?: () => Date; lostTimeoutMs?: number } = 
     discovery: false,
     bind: "127.0.0.1",
     lostTimeoutMs: options.lostTimeoutMs,
+    replaceTimeoutMs: options.replaceTimeoutMs,
   });
   controllers.push(controller);
   return { test, repos, controller };
@@ -510,7 +517,7 @@ describe("device-sync controller: report, progress and lifetime", () => {
     const syncing = await controller.state();
     expect(syncing.phase).toBe("syncing");
     expect(syncing.result).toBeNull();
-    expect(syncing.progress).not.toBeNull();
+    expect(syncing.progress).toBeNull();
     expect(syncing.startedAt).toBe(NOW.toISOString());
 
     const report = await sendReceipt(port, token);
@@ -540,7 +547,13 @@ describe("device-sync controller: report, progress and lifetime", () => {
     await postJson(
       port,
       "/progress",
-      { stage: "apply", done: 0, total: 1 },
+      {
+        protocol: DEVICE_SYNC_PROTOCOL,
+        schemaVersion: SCHEMA_VERSION,
+        stage: "apply",
+        done: 0,
+        total: 1,
+      },
       token,
     );
     const active = await controller.state();
@@ -611,7 +624,7 @@ describe("device-sync controller: report, progress and lifetime", () => {
     const { controller } = liveController({ lostTimeoutMs: 60 });
     const { port, token } = await openAndPair(controller);
     await startMerge(port, token);
-    expect((await controller.state()).progress).not.toBeNull();
+    expect((await controller.state()).phase).toBe("syncing");
     await new Promise((resolve) => setTimeout(resolve, 250));
     const lost = await controller.state();
     expect(lost.open).toBe(true);
@@ -619,5 +632,35 @@ describe("device-sync controller: report, progress and lifetime", () => {
     expect(lost.progress).toBeNull();
     expect(lost.peerActivity).toBeNull();
     expect(lost.message).toBe("Связь с телефоном потеряна — телефон больше не отвечает");
+  });
+
+  it("closes the receiver when a pending replace times out after the owner left the screen", async () => {
+    let clock = new Date(NOW);
+    const { controller } = liveController({ now: () => clock, replaceTimeoutMs: 50 });
+    const { port, token } = await openAndPair(controller);
+    const body = {
+      protocol: DEVICE_SYNC_PROTOCOL,
+      schemaVersion: SCHEMA_VERSION,
+      mode: "client-source",
+      inventory: emptyInventory(),
+      package: emptyPhonePackage(),
+    };
+    const pending = await postJson(port, "/exchange", body, token);
+    expect(pending.status).toBe(202);
+    const waiting = await controller.state();
+    expect(waiting.pendingReplace).toEqual({ deviceId: "phone-1", deviceName: "realme" });
+
+    const left = await controller.leave();
+    expect(left.open).toBe(true);
+
+    clock = new Date(clock.getTime() + 60);
+    const expired = await postJson(port, "/exchange", body, token);
+    expect(expired.status).toBe(408);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const after = await controller.state();
+    expect(after.open).toBe(false);
+    expect(after.pendingReplace).toBeNull();
+    expect(after.unseenReport).toBe(false);
+    expect(after.message).toBe("Телефон не дождался подтверждения замены");
   });
 });

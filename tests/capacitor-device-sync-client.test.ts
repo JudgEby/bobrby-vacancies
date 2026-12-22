@@ -184,6 +184,7 @@ function deps(
     onProgress?: (progress: SyncProgress) => void;
     onPeerActivity?: (activity: { phase: string; progress: SyncProgress | null } | null) => void;
     statusPollMs?: number;
+    heartbeatMs?: number;
   } = {},
 ) {
   return { repositories: repos, http, now: () => NOW, makeId: () => "phone-uuid", ...extra };
@@ -661,7 +662,7 @@ describe("syncWithComputer", () => {
       peerRow,
       { address: "192.168.1.5:51823" },
     );
-    expect(uploaded).toEqual({ images: [imageRow("phone-img", "phone-bytes")], total: 1 });
+    expect(uploaded).toMatchObject({ images: [imageRow("phone-img", "phone-bytes")], total: 1 });
     expect(outcome.applied).toMatchObject({ vacancies: 1, contacts: 1, ocr: 1, images: 1 });
     const inventory = await repos.deviceSync.readInventory();
     expect(inventory.vacancies.map((row) => row.externalId).sort()).toEqual(["15_1001", "15_2002"]);
@@ -851,7 +852,7 @@ describe("syncWithComputer", () => {
       address: "192.168.1.5:51823",
       mode: "client-source",
     });
-    expect(uploaded).toEqual({ images: [imageRow("phone-img", "phone-bytes")], total: 1 });
+    expect(uploaded).toMatchObject({ images: [imageRow("phone-img", "phone-bytes")], total: 1 });
     expect(
       calls.some((entry) => entry.method === "GET" && entry.url.includes("/images")),
     ).toBe(false);
@@ -1066,12 +1067,15 @@ describe("syncWithComputer protocol 3", () => {
     const progressBodies = calls
       .filter((entry) => entry.url.endsWith("/progress"))
       .map((entry) => entry.data as Record<string, unknown>);
-    expect(progressBodies).toContainEqual({ stage: "exchange", done: 0, total: 1 });
-    expect(progressBodies).toContainEqual({ stage: "apply", done: 0, total: 1 });
-    expect(progressBodies).toContainEqual({ stage: "apply", done: 1, total: 1 });
+    const meta = { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION };
+    expect(progressBodies).toContainEqual({ ...meta, stage: "inventory", done: 1, total: 1 });
+    expect(progressBodies).toContainEqual({ ...meta, stage: "exchange", done: 0, total: 1 });
+    expect(progressBodies).toContainEqual({ ...meta, stage: "apply", done: 0, total: 1 });
+    expect(progressBodies).toContainEqual({ ...meta, stage: "apply", done: 1, total: 1 });
 
     const receipt = calls.find((entry) => entry.url.endsWith("/receipt"));
     expect(receipt?.data).toEqual({
+      ...meta,
       ok: true,
       summary: summary({ stubs: 1, state: 1 }),
       error: null,
@@ -1079,6 +1083,27 @@ describe("syncWithComputer protocol 3", () => {
     });
     expect(outcome.report).toEqual(serverReport());
     expect(outcome.report.toDesktop).toEqual(summary({ state: 2 }));
+  });
+
+  it("keeps the computer's lost timer alive while a long local step runs", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    const baseHandler = happyHandler();
+    let statusCalls = 0;
+    const { http } = fakeHttp(async (options) => {
+      if (options.url.endsWith("/inventory")) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      if (options.url.endsWith("/status")) statusCalls += 1;
+      return baseHandler(options);
+    });
+    await syncWithComputer(deps(repos, http, { heartbeatMs: 5 }), peerRow, {
+      address: "192.168.1.5:51823",
+    });
+    expect(statusCalls).toBeGreaterThan(0);
+    const settled = statusCalls;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(statusCalls).toBe(settled);
   });
 
   it("polls the computer's status during a slow exchange and reports its activity", async () => {
