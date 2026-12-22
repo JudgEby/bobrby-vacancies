@@ -4,6 +4,7 @@ import type { DetailPageContact } from "@/lib/detail-page";
 import type { VacancyDetail as VacancyDetailRow } from "@/lib/repository";
 
 import { CopyButton } from "./copy-button";
+import { UnpContact } from "./unp-contact";
 import { VacancyActions } from "./vacancy-actions";
 import { VacancyNote } from "./vacancy-note";
 import { VacancyTags } from "./vacancy-tags";
@@ -59,6 +60,7 @@ export function VacancyDetail({
   /** The list tab the card was opened from, so «назад» lands where the owner was. */
   backHref?: string;
 }) {
+  const unp = vacancy.unp !== null && vacancy.unp !== "" ? vacancy.unp : null;
   const meta = [vacancy.company, vacancy.city].filter(
     (part): part is string => part !== null && part !== "",
   );
@@ -124,17 +126,20 @@ export function VacancyDetail({
         )}
       </header>
 
-      {contacts.length === 0 ? null : (
+      {contacts.length === 0 && unp === null ? null : (
         <section className="detail-contacts">
           <ul className="card-contacts">
             {contacts.map((contact) => (
               <DetailContact key={contact.id} contact={contact} />
             ))}
+            {unp === null ? null : <UnpContact unp={unp} />}
           </ul>
-          <p className="card-caption">
-            распознано автоматически
-            {hasPicture ? " — рядом показана картинка с сайта, сверьте цифры." : "."}
-          </p>
+          {contacts.length === 0 ? null : (
+            <p className="card-caption">
+              распознано автоматически
+              {hasPicture ? " — рядом показана картинка с сайта, сверьте цифры." : "."}
+            </p>
+          )}
         </section>
       )}
 

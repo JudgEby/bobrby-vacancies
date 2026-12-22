@@ -91,7 +91,7 @@ describe("VacancyDetail", () => {
   });
 
   it("shows each contact with its picture, its link and its copy button", () => {
-    const html = render({}, [
+    const html = render({ unp: null }, [
       contact({ id: 1, value: "+375291111111" }),
       contact({
         id: 2,
@@ -135,9 +135,33 @@ describe("VacancyDetail", () => {
   });
 
   it("renders no contacts block when there are none", () => {
-    const html = render({}, []);
+    const html = render({ unp: null }, []);
     expect(html).not.toContain("распознано автоматически");
     expect(html).not.toContain("detail-contacts");
+  });
+
+  it("shows the employer's UNP as the last contact with its own copy button", () => {
+    const html = render({ unp: "790795900" }, [contact({ id: 1, value: "+375291111111" })]);
+    expect(html).toContain("УНП");
+    expect(html).toContain('aria-label="Скопировать УНП: 790795900"');
+    expect(html.match(/class="copy-button"/g)).toHaveLength(2);
+    expect(html.indexOf("790795900")).toBeGreaterThan(html.indexOf("+375291111111"));
+    expect(html).toContain("распознано автоматически");
+  });
+
+  it("shows a UNP-only contacts block without a caption or a picture", () => {
+    const html = render({ unp: "790795900" }, []);
+    expect(html).toContain("detail-contacts");
+    expect(html).toContain("790795900");
+    expect(html).toContain('aria-label="Скопировать УНП: 790795900"');
+    expect(html).not.toContain("распознано автоматически");
+    expect(html).not.toContain("<img");
+  });
+
+  it("treats an empty UNP as absent", () => {
+    const html = render({ unp: "" }, []);
+    expect(html).not.toContain("detail-contacts");
+    expect(html).not.toContain("УНП");
   });
 
   it("shows no «снято с сайта» banner for a live vacancy", () => {
