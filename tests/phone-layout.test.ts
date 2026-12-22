@@ -44,6 +44,11 @@ describe("phone layout stylesheet", () => {
     expect(phone).toMatch(/\.search-field\s*\{[^}]*max-width:\s*none;/);
   });
 
+  it("gives the crawl strip a phone-sized tap target", () => {
+    const phone = phoneBlock();
+    expect(phone).toMatch(/\.crawl-strip\s*\{[^}]*min-height:\s*2\.25rem;/);
+  });
+
   it("sizes the dialogs to the viewport", () => {
     expect(css).toMatch(/\.undo-dialog\s*\{[^}]*width:\s*min\(26rem, calc\(100vw - 1\.5rem\)\);/);
   });
