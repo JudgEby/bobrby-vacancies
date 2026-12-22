@@ -1,15 +1,16 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /**
- * The detached PowerShell helper that finishes an update after the program
- * has closed.
+ * The PowerShell helper that finishes an update after the program has closed.
  *
  * The running app cannot overwrite itself (Windows locks the exe and the
  * loaded DLLs), so it downloads, verifies and — for the portable build —
- * unpacks the update, starts this helper from the temp folder, asks Electron
- * to quit, and the helper does the swap once the old process is gone.
+ * unpacks the update, starts this helper in its own process from the temp
+ * folder, asks Electron to quit, and the helper does the swap once the old
+ * process is gone. `startUpdateHelper` launches it through `launch.ps1` and
+ * resolves only after the helper's first log line confirms it started.
  *
  * - installed: runs the NSIS installer with `/S` (per-user, no elevation),
  *   then starts the exe again. The data folder in `%APPDATA%` is untouched.
@@ -379,32 +380,202 @@ exit $result
 export function writeHelperScript(folder: string): string {
   mkdirSync(folder, { recursive: true });
   const path = join(folder, "apply.ps1");
+  // Keep the script ASCII: Windows PowerShell 5.1 reads BOM-less files as ANSI.
   writeFileSync(path, helperScript(), "utf8");
   return path;
 }
 
+/** The launcher script that puts the real helper into its own process. */
+export const LAUNCHER_SCRIPT = "launch.ps1";
+
 /**
- * Starts PowerShell detached from the app so it survives the app's quit.
- * Resolves once the child process exists, rejects when Windows cannot start it.
+ * The launcher cannot use `detached: true`: on Windows Node then creates the
+ * child with DETACHED_PROCESS, and Windows PowerShell 5.1 exits with code 0
+ * without running a script started that way. So the launcher runs
+ * non-detached, starts `apply.ps1` via `Start-Process -WindowStyle Hidden`
+ * (which survives the app's quit) and proves the start by waiting for the
+ * first line in `apply.log`.
  */
-export function runHelperDetached(args: string[]): Promise<void> {
-  const child = spawn("powershell.exe", args, {
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
-  });
+export function launcherScript(): string {
+  return `param(
+  [int]$StartTimeoutSeconds = 10
+)
+$ErrorActionPreference = 'Stop'
+
+function Log-Launch([string]$text) {
+  [Console]::Error.WriteLine((Get-Date -Format o) + ' ' + $text)
+}
+
+function Quote-Arg([string]$value) {
+  if ($value -eq '') { return '""' }
+  if ($value -notmatch '[\\s"]') { return $value }
+  $escaped = $value.Replace('"', '\\"')
+  if ($escaped.EndsWith('\\')) { $escaped = $escaped + '\\' }
+  return '"' + $escaped + '"'
+}
+
+try {
+  $raw = $env:BOBRBY_HELPER_ARGS
+  $logPath = $env:BOBRBY_HELPER_LOG
+  if ([string]::IsNullOrWhiteSpace($raw)) { throw 'BOBRBY_HELPER_ARGS is missing' }
+  if ([string]::IsNullOrWhiteSpace($logPath)) { throw 'BOBRBY_HELPER_LOG is missing' }
+  $parsed = $raw | ConvertFrom-Json
+  $helperArgs = @()
+  foreach ($item in $parsed) { $helperArgs += [string]$item }
+  if ($helperArgs.Count -eq 0) { throw 'the helper argument list is empty' }
+  $argLine = ($helperArgs | ForEach-Object { Quote-Arg ([string]$_) }) -join ' '
+  $launcher = Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine -WindowStyle Hidden -PassThru
+  $deadline = (Get-Date).AddSeconds([Math]::Max(1, $StartTimeoutSeconds))
+  $started = $false
+  while ((Get-Date) -lt $deadline) {
+    try {
+      if (Test-Path -LiteralPath $logPath) {
+        $item = Get-Item -LiteralPath $logPath -ErrorAction Stop
+        if ($item.Length -gt 0) { $started = $true; break }
+      }
+    } catch {
+    }
+    if ($null -ne $launcher) {
+      try {
+        $launcher.Refresh()
+        if ($launcher.HasExited) {
+          Start-Sleep -Milliseconds 100
+          if (Test-Path -LiteralPath $logPath) {
+            $item = Get-Item -LiteralPath $logPath -ErrorAction SilentlyContinue
+            if ($null -ne $item -and $item.Length -gt 0) { $started = $true }
+          }
+          break
+        }
+      } catch {
+      }
+    }
+    Start-Sleep -Milliseconds 100
+  }
+  if ($started) {
+    Log-Launch 'helper started'
+    exit 0
+  }
+  $exitInfo = ''
+  if ($null -ne $launcher) {
+    try {
+      $launcher.Refresh()
+      if ($launcher.HasExited) { $exitInfo = ' (helper exited with code ' + $launcher.ExitCode + ')' }
+    } catch {
+    }
+  }
+  Log-Launch ('helper did not start within ' + $StartTimeoutSeconds + ' s' + $exitInfo)
+  exit 1
+} catch {
+  Log-Launch ('unexpected failure: ' + $_.Exception.Message)
+  exit 1
+}
+`;
+}
+
+export function launcherArguments(scriptPath: string, startTimeoutSeconds?: number): string[] {
+  const args = [
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-WindowStyle",
+    "Hidden",
+    "-File",
+    scriptPath,
+  ];
+  if (startTimeoutSeconds !== undefined) {
+    args.push("-StartTimeoutSeconds", String(startTimeoutSeconds));
+  }
+  return args;
+}
+
+/** Writes `launch.ps1` into the attempt folder and returns its path. */
+export function writeLauncherScript(folder: string): string {
+  mkdirSync(folder, { recursive: true });
+  const path = join(folder, LAUNCHER_SCRIPT);
+  // Keep the script ASCII: Windows PowerShell 5.1 reads BOM-less files as ANSI.
+  writeFileSync(path, launcherScript(), "utf8");
+  return path;
+}
+
+export interface StartUpdateHelperOptions {
+  startTimeoutSeconds?: number;
+  /** Hard deadline for the launcher process itself; defaults to the helper timeout plus 20 s. */
+  launcherTimeoutMs?: number;
+  /** Test seam for the launcher process. */
+  spawnProcess?: typeof spawn;
+}
+
+/**
+ * Starts the update helper and resolves only after the helper wrote its first
+ * line to `apply.log` (proof that the helper actually started). Rejects when
+ * it never starts, so the updater keeps the program open instead of closing
+ * it for nothing.
+ */
+export function startUpdateHelper(
+  args: string[],
+  logPath: string,
+  options: StartUpdateHelperOptions = {},
+): Promise<void> {
+  const fileIndex = args.indexOf("-File");
+  const helperScriptPath = fileIndex >= 0 ? args[fileIndex + 1] : undefined;
+  if (helperScriptPath === undefined) {
+    return Promise.reject(new Error("the update helper arguments have no script path"));
+  }
+  const launcherPath = writeLauncherScript(dirname(helperScriptPath));
+  const spawnProcess = options.spawnProcess ?? spawn;
+  const child = spawnProcess(
+    "powershell.exe",
+    launcherArguments(launcherPath, options.startTimeoutSeconds),
+    {
+      env: {
+        ...process.env,
+        BOBRBY_HELPER_ARGS: JSON.stringify(args),
+        BOBRBY_HELPER_LOG: logPath,
+      },
+      stdio: ["ignore", "ignore", "pipe"],
+      windowsHide: true,
+    },
+  );
+  const launcherTimeoutMs =
+    options.launcherTimeoutMs ?? ((options.startTimeoutSeconds ?? 10) + 20) * 1000;
   return new Promise((resolve, reject) => {
     let settled = false;
-    child.once("error", (error) => {
+    let stderr = "";
+    let timer: NodeJS.Timeout | null = null;
+    const finish = (error: unknown | null): void => {
       if (settled) return;
       settled = true;
-      reject(error);
+      if (timer !== null) clearTimeout(timer);
+      if (error === null) resolve();
+      else reject(error);
+    };
+    timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // The launcher may already be gone.
+      }
+      finish(new Error(`the update helper launcher did not finish within ${launcherTimeoutMs} ms`));
+    }, launcherTimeoutMs);
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString()).slice(-2_000);
     });
-    child.once("spawn", () => {
-      if (settled) return;
-      settled = true;
-      child.unref();
-      resolve();
+    child.once("error", (error) => {
+      finish(new Error(`could not start PowerShell: ${error.message}`));
+    });
+    child.once("close", (code) => {
+      if (code === 0) {
+        finish(null);
+        return;
+      }
+      const detail = stderr.trim();
+      const exit = code === null ? "without an exit code" : String(code);
+      finish(
+        new Error(
+          `the update helper did not start (launcher exited with ${exit}${detail === "" ? "" : `: ${detail}`})`,
+        ),
+      );
     });
   });
 }

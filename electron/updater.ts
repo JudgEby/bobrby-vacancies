@@ -23,7 +23,7 @@ import {
 } from "./update-download";
 import {
   helperArguments,
-  runHelperDetached,
+  startUpdateHelper,
   writeHelperScript,
   type HelperSpec,
 } from "./update-helper";
@@ -48,7 +48,7 @@ export interface UpdaterDeps {
   now?: () => Date;
   makeId?: () => string;
   extractZip?: (zipPath: string, destination: string, signal?: AbortSignal) => Promise<void>;
-  launchHelper?: (args: string[]) => Promise<void>;
+  launchHelper?: (args: string[], logPath: string) => Promise<void>;
   /** How long the portable helper watches the new process before deleting the backup. */
   watchSeconds?: number;
   /** How long the app may stay open after the helper started before an error restores a close button. */
@@ -82,7 +82,7 @@ function describe(error: unknown): string {
 export function createUpdater(deps: UpdaterDeps): Updater {
   const now = deps.now ?? (() => new Date());
   const makeId = deps.makeId ?? (() => randomUUID());
-  const launchHelper = deps.launchHelper ?? runHelperDetached;
+  const launchHelper = deps.launchHelper ?? startUpdateHelper;
   const extract = deps.extractZip ?? extractZip;
 
   let state = initialUpdateState(deps.currentVersion);
@@ -381,7 +381,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
           totalBytes: currentOffer.asset.size,
           error: null,
         });
-        await launchHelper(args);
+        await launchHelper(args, logPath);
       } catch (error) {
         cleanupAttempt();
         downloadAbort = null;

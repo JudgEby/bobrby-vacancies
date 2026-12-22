@@ -117,6 +117,7 @@ interface Harness {
   updater: Updater;
   states: UpdateState[];
   launched: string[][];
+  launchedLogs: string[];
   calls: { url: string; init?: RequestInit }[];
   counters: { quits: number; crawlChecks: number };
   tempRoot: string;
@@ -129,7 +130,7 @@ function makeHarness(options: {
   route?: Route;
   flavor?: "installed" | "portable";
   crawlRunning?: () => boolean | Promise<boolean>;
-  launchHelper?: (args: string[]) => Promise<void>;
+  launchHelper?: (args: string[], logPath: string) => Promise<void>;
   extractZip?: (zip: string, destination: string, signal?: AbortSignal) => Promise<void>;
   onChange?: (state: UpdateState) => void;
   quit?: () => void | Promise<void>;
@@ -139,6 +140,7 @@ function makeHarness(options: {
   const { impl, calls } = fakeFetch(route);
   const states: UpdateState[] = [];
   const launched: string[][] = [];
+  const launchedLogs: string[] = [];
   const counters = { quits: 0, crawlChecks: 0 };
   const flavor = options.flavor ?? "installed";
   const exePath = join(dir, "Progs", "Bobrby Vacancies", "Bobrby Vacancies.exe");
@@ -165,15 +167,17 @@ function makeHarness(options: {
     makeId: () => "attempt",
     now: () => new Date("2026-12-18T10:00:00.000Z"),
     extractZip: options.extractZip ?? portableExtract("1.2.0"),
-    launchHelper: async (args) => {
+    launchHelper: async (args, logPath) => {
       launched.push(args);
-      if (options.launchHelper !== undefined) await options.launchHelper(args);
+      launchedLogs.push(logPath);
+      if (options.launchHelper !== undefined) await options.launchHelper(args, logPath);
     },
   };
   return {
     updater: createUpdater(deps),
     states,
     launched,
+    launchedLogs,
     calls,
     counters,
     tempRoot: deps.tempRoot,
@@ -505,6 +509,7 @@ describe("createUpdater", () => {
         "10",
       ]),
     );
+    expect(h.launchedLogs[0]).toBe(args[args.indexOf("-LogPath") + 1]);
     const staging = args[args.indexOf("-StagingDir") + 1];
     expect(staging.startsWith(join(dirname(dirname(h.exePath)), STAGING_PREFIX))).toBe(true);
     expect(readFileSync(join(staging, "resources", "app", "package.json"), "utf8")).toContain(

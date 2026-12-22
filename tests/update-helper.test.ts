@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import {
   copyFileSync,
   existsSync,
@@ -17,6 +17,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   helperArguments,
   helperScript,
+  launcherScript,
+  startUpdateHelper,
   writeHelperScript,
   type HelperSpec,
 } from "../electron/update-helper";
@@ -136,6 +138,97 @@ describe("helperScript", () => {
     const path = writeHelperScript(dir);
     expect(path).toBe(join(dir, "apply.ps1"));
     expect(readFileSync(path, "utf8")).toBe(helperScript());
+  });
+
+  it("keeps both scripts ASCII because Windows PowerShell 5.1 reads BOM-less files as ANSI", () => {
+    for (const script of [helperScript(), launcherScript()]) {
+      expect([...script].every((char) => char.charCodeAt(0) <= 0x7f)).toBe(true);
+    }
+  });
+});
+
+describe.skipIf(process.platform !== "win32")("update helper launcher (real PowerShell)", () => {
+  it("starts the helper with spaces in paths and keeps it running after the launcher exits", async () => {
+    const spaceDir = join(dir, "App Folder");
+    mkdirSync(spaceDir, { recursive: true });
+    const scriptPath = join(spaceDir, "probe.ps1");
+    const logPath = join(spaceDir, "apply.log");
+    const marker = join(spaceDir, "done.txt");
+    writeFileSync(
+      scriptPath,
+      `param([string]$Marker)\n` +
+        `Add-Content -LiteralPath '${logPath}' -Value 'started'\n` +
+        `Start-Sleep -Milliseconds 600\n` +
+        `Set-Content -LiteralPath $Marker -Value 'done'\n`,
+    );
+    const args = [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-WindowStyle",
+      "Hidden",
+      "-File",
+      scriptPath,
+      "-Marker",
+      marker,
+    ];
+
+    await startUpdateHelper(args, logPath);
+
+    expect(readFileSync(logPath, "utf8")).toContain("started");
+    await waitFor(() => existsSync(marker));
+    expect(readFileSync(marker, "utf8").trim()).toBe("done");
+  });
+
+  it("rejects when the helper exits without writing its log", async () => {
+    const scriptPath = join(dir, "silent.ps1");
+    const logPath = join(dir, "apply.log");
+    writeFileSync(scriptPath, "exit 1\n");
+    const args = [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-WindowStyle",
+      "Hidden",
+      "-File",
+      scriptPath,
+    ];
+
+    await expect(startUpdateHelper(args, logPath, { startTimeoutSeconds: 2 })).rejects.toThrow(
+      /helper did not start/,
+    );
+  });
+
+  it("rejects when the helper arguments have no script path", async () => {
+    await expect(startUpdateHelper(["-Mode", "portable"], join(dir, "apply.log"))).rejects.toThrow(
+      /no script path/,
+    );
+  });
+
+  it("rejects and kills the launcher when the launcher process never finishes", async () => {
+    let killed = false;
+    const fakeChild = Object.assign(new EventEmitter(), {
+      stderr: new EventEmitter(),
+      kill: () => {
+        killed = true;
+      },
+    });
+    const args = [
+      "-NoProfile",
+      "-File",
+      join(dir, "apply.ps1"),
+      "-Mode",
+      "portable",
+    ];
+    await expect(
+      startUpdateHelper(args, join(dir, "apply.log"), {
+        launcherTimeoutMs: 50,
+        spawnProcess: (() => fakeChild) as unknown as typeof spawn,
+      }),
+    ).rejects.toThrow(/launcher did not finish/);
+    expect(killed).toBe(true);
   });
 });
 

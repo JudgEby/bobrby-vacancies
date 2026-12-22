@@ -331,10 +331,18 @@ neither button is rendered.
   PowerShell child. Unpacking has a 120 s timeout and fails with `extract`.
   The zip is deleted once the tree is validated.
 - **Helper.** `writeHelperScript` writes `apply.ps1` (`electron/update-helper.ts`)
-  into the attempt folder; `runHelperDetached` starts it with PowerShell hidden
-  and detached, and only after that does the updater call `quitForUpdate`
+  into the attempt folder; `startUpdateHelper` starts `launch.ps1` as a normal
+  (not detached) PowerShell process. The launcher runs `apply.ps1` via
+  `Start-Process -WindowStyle Hidden` so the helper gets its own process and
+  survives the app's quit, then waits up to 10 s for the first line in
+  `apply.log` as proof the helper started. Spawning PowerShell itself with
+  `detached: true` is not used: on Windows that sets `DETACHED_PROCESS` and
+  Windows PowerShell 5.1 exits with code 0 without running the script. Only
+  after the launcher confirms the start does the updater call `quitForUpdate`
   (sets `quitting`, closes the database handle, calls `app.quit()` without the
-  crawl question). The helper waits up to 60 s for the old PID, then:
+  crawl question); if the launcher reports a failure, the updater stays in a
+  `launch` error and the program remains open. The helper waits up to 60 s for
+  the old PID, then:
   - installed: runs the downloaded setup with `/S` (per-user, no elevation),
     removes the installer, checks the exe exists and starts it again;
   - portable: renames the app folder to a sibling `.old-<stamp>` backup, moves
