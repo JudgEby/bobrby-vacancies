@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BobrbyStoragePlugin.class);
         registerPlugin(BobrbyUpdaterPlugin.class);
         registerPlugin(BobrbyDiscoveryPlugin.class);
+        registerPlugin(BobrbyActionsPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
