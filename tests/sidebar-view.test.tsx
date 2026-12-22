@@ -149,6 +149,55 @@ describe("Sidebar", () => {
     expect(html).toMatch(/<button[^>]*class="sidebar-drawer-close"[^>]*>Закрыть<\/button>/);
   });
 
+  it("keeps the brand and «Меню» in one row of the phone bar", () => {
+    const html = render();
+
+    const barAt = html.indexOf('class="sidebar-mobile-bar"');
+    const rowAt = html.indexOf('class="sidebar-mobile-row"');
+    const backdropAt = html.indexOf('class="sidebar-backdrop"');
+    const row = html.slice(rowAt, backdropAt);
+    expect(rowAt).toBeGreaterThan(barAt);
+    expect(row).toContain('class="sidebar-brand"');
+    expect(row).toContain(">Меню</button>");
+  });
+
+  it("shows the crawl strip in the phone bar while a crawl runs", () => {
+    const html = render({
+      sync: {
+        autoSyncEnabled: true,
+        autoSyncDue: false,
+        current: {
+          id: 7,
+          pid: 99,
+          startedAt: NOW.toISOString(),
+          heartbeatAt: NOW.toISOString(),
+          finishedAt: null,
+          status: "running",
+          pagesTotal: 20,
+          pagesDone: 5,
+          found: 300,
+          inserted: 300,
+          updated: 0,
+          archived: 0,
+          ocrDone: 0,
+          ocrTotal: 0,
+          error: null,
+        },
+        last: null,
+        lastCompleted: null,
+      },
+    });
+
+    expect(html).toContain('class="crawl-strip"');
+    expect(html).toContain("Обновляю: 5 из 20 страниц · 25%");
+  });
+
+  it("draws no crawl strip when nothing runs", () => {
+    const html = render();
+
+    expect(html).not.toContain('class="crawl-strip"');
+  });
+
   it("draws the saved text size in the settings view", () => {
     const html = render({ textScalePercent: 130 });
 

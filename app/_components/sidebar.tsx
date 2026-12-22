@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AppLink } from "@/app/_ui/app-link";
 import { closesDrawerOnEscape } from "@/app/_ui/escape";
+import { useSyncWatch, SyncWatchProvider } from "@/app/_ui/sync-watch";
 import { useRuntime } from "@/app/_ui/runtime";
 import { needsFirstRunChoice, panelAutoStart, type FirstRunChoice } from "@/lib/first-run";
 import { pluralVacancies } from "@/lib/format";
@@ -12,6 +13,7 @@ import type { TagSummary } from "@/lib/repository";
 import type { SyncStatus } from "@/core/use-cases/sync-status";
 import { appVersion } from "@/lib/version";
 
+import { CrawlStrip } from "./crawl-strip";
 import { DeviceSyncStrip } from "./device-sync-strip";
 import { FirstRunDialog } from "./first-run-dialog";
 import { SyncPanel } from "./sync-panel";
@@ -60,6 +62,15 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
     needsFirstRunChoice({ deviceSyncRole, total, sync }) ? "question" : null,
   );
   const firstRunPanel = panelAutoStart(firstRun);
+  const watch = useSyncWatch({
+    autoSyncEnabled: sync.autoSyncEnabled,
+    autoSyncDue: sync.autoSyncDue,
+    currentRun: sync.current,
+    lastRun: sync.last,
+    serverNow,
+    autoStartBlocked: firstRunPanel.autoStartBlocked,
+    startNow: firstRunPanel.startNow,
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -114,29 +125,33 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
       aria-label="Вакансии Бобруйска"
     >
       <UpdateProvider>
+        <SyncWatchProvider value={watch}>
         <div className="sidebar-mobile-bar">
-          <div className="sidebar-brand">
-            {homeIsHere ? (
-              <span className="sidebar-title">Вакансии Бобруйска</span>
-            ) : (
-              <AppLink className="sidebar-title" href="/">
-                Вакансии Бобруйска
-              </AppLink>
-            )}
-            <span className="sidebar-sub">
-              локальный трекер · {pluralVacancies(total)} в базе
-            </span>
+          <div className="sidebar-mobile-row">
+            <div className="sidebar-brand">
+              {homeIsHere ? (
+                <span className="sidebar-title">Вакансии Бобруйска</span>
+              ) : (
+                <AppLink className="sidebar-title" href="/">
+                  Вакансии Бобруйска
+                </AppLink>
+              )}
+              <span className="sidebar-sub">
+                локальный трекер · {pluralVacancies(total)} в базе
+              </span>
+            </div>
+            <button
+              ref={menuButton}
+              type="button"
+              className="sidebar-menu"
+              aria-controls="sidebar-panel"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(true)}
+            >
+              Меню
+            </button>
           </div>
-          <button
-            ref={menuButton}
-            type="button"
-            className="sidebar-menu"
-            aria-controls="sidebar-panel"
-            aria-expanded={drawerOpen}
-            onClick={() => setDrawerOpen(true)}
-          >
-            Меню
-          </button>
+          <CrawlStrip run={watch.current} onOpen={() => setDrawerOpen(true)} />
         </div>
 
         <button
@@ -167,6 +182,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
               serverNow={serverNow}
               autoStartBlocked={firstRunPanel.autoStartBlocked}
               startNow={firstRunPanel.startNow}
+              watch={watch}
             />
             <TagSettings tags={tags} />
             <div className="sidebar-footer">
@@ -222,6 +238,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
             }}
           />
         ) : null}
+        </SyncWatchProvider>
       </UpdateProvider>
     </aside>
   );

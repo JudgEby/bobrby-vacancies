@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 import { SyncPanel } from "../app/_components/sync-panel";
+import { SyncWatchProvider, type SyncWatch } from "../app/_ui/sync-watch";
 import type { SyncRun } from "../lib/sync-runs";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -99,5 +100,53 @@ describe("SyncPanel", () => {
     expect(render({ autoSyncEnabled: true })).toContain("Обновлять автоматически");
     expect(render({ autoSyncEnabled: false })).toMatch(/<input[^>]*type="checkbox"[^>]*>/);
     expect(render({ autoSyncEnabled: false })).not.toMatch(/<input[^>]*checked/);
+  });
+
+  it("draws the run of a shared watch instead of its own prop", () => {
+    const watch: SyncWatch = {
+      current: run({ status: "running", finishedAt: null, pagesDone: 7 }),
+      last: null,
+      starting: false,
+      error: null,
+      start: () => {},
+    };
+    const markup = renderToStaticMarkup(
+      <SyncWatchProvider value={watch}>
+        <SyncPanel
+          autoSyncEnabled
+          autoSyncDue={false}
+          currentRun={null}
+          lastRun={null}
+          serverNow={NOW.toISOString()}
+        />
+      </SyncWatchProvider>,
+    );
+
+    expect(markup).toContain("Собираем: 7 из 19 страниц");
+    expect(markup).toContain("width:37%");
+    expect(button(markup)).toContain("disabled");
+  });
+
+  it("shows the error of a shared watch", () => {
+    const watch: SyncWatch = {
+      current: null,
+      last: null,
+      starting: false,
+      error: "Сбор уже идёт — дождитесь, пока он закончится.",
+      start: () => {},
+    };
+    const markup = renderToStaticMarkup(
+      <SyncWatchProvider value={watch}>
+        <SyncPanel
+          autoSyncEnabled
+          autoSyncDue={false}
+          currentRun={null}
+          lastRun={null}
+          serverNow={NOW.toISOString()}
+        />
+      </SyncWatchProvider>,
+    );
+
+    expect(markup).toContain("Сбор уже идёт — дождитесь, пока он закончится.");
   });
 });
