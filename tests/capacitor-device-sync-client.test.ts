@@ -1323,7 +1323,7 @@ describe("syncWithComputer protocol 3", () => {
     expect((await fresh.state()).lastReport).toEqual(serverReport());
   });
 
-  it("drops the pairing on «не спарено» and keeps the saved address prefilled", async () => {
+  it("drops the pairing on «не спарено», clears stale discoveries and keeps the saved address prefilled", async () => {
     const { repos } = await openPhone();
     const peerRow = peer();
     await repos.deviceSync.saveDevice(peerRow);
@@ -1335,11 +1335,15 @@ describe("syncWithComputer protocol 3", () => {
     const bridge = createDeviceSyncGuestBridge({
       repositories: repos,
       http,
-      discover: async () => [],
+      discover: async () => [
+        { address: "192.168.1.5", port: 65427, name: "PC", protocol: 3, id: "other-pc" },
+      ],
       now: () => NOW,
     });
+    expect((await bridge.discover()).discovered).toHaveLength(1);
     const after = await bridge.sync("merge");
     expect(after.paired).toBeNull();
+    expect(after.discovered).toEqual([]);
     expect(after.prefillAddress).toBe("http://192.168.1.5:51823");
     expect(after.message).toBe(
       "Компьютер больше не узнаёт этот телефон — введите новый код с компьютера",

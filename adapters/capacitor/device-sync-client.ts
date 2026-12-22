@@ -817,6 +817,7 @@ export function createDeviceSyncGuestBridge(deps: {
     for (const device of devices) {
       await deps.repositories.deviceSync.removeDevice(device.id);
     }
+    discovered = [];
     result = null;
     message = "Компьютер больше не узнаёт этот телефон — введите новый код с компьютера";
   }
@@ -868,6 +869,7 @@ export function createDeviceSyncGuestBridge(deps: {
         normalized,
         now(),
       );
+      discovered = [];
       return state();
     },
 
@@ -966,6 +968,7 @@ export function createDeviceSyncGuestBridge(deps: {
       lastReport = null;
       message = null;
       prefillAddress = null;
+      discovered = [];
       try {
         await deps.repositories.settings.set(LAST_SYNC_REPORT_KEY, "", now());
       } catch {
