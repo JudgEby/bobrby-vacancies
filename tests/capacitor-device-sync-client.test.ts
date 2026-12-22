@@ -1266,7 +1266,7 @@ describe("syncWithComputer protocol 3", () => {
         };
       }
       if (options.method === "GET" && options.url.includes("/images?")) {
-        return { status: 409, data: { error: "Синхронизация не идёт" } };
+        return { status: 409, data: { error: "Синхронизация не идёт: сессия уже закрыта" } };
       }
       return baseHandler(options);
     });

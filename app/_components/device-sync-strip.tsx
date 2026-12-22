@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { desktopDeviceSyncBridge, type DeviceSyncUiBridge } from "@/app/_ui/device-sync";
+import { useRuntime } from "@/app/_ui/runtime";
 import type { DeviceSyncState } from "@/lib/device-sync-types";
 import {
+  deviceSyncRunning,
   formatElapsed,
   hostProgressLine,
   reportHeadline,
   reportLines,
+  syncFinished,
   syncPercent,
 } from "@/lib/device-sync-view";
 
@@ -32,6 +35,9 @@ export function DeviceSyncStrip({ bridge, initialState, clock, onOpen }: DeviceS
     bridge === undefined ? desktopDeviceSyncBridge() : bridge,
   );
   const [state, setState] = useState<DeviceSyncState | null>(initialState ?? null);
+  const { refresh } = useRuntime();
+  const wasSyncing = useRef(false);
+  const syncing = deviceSyncRunning(state);
 
   useEffect(() => {
     if (resolvedBridge === null) return;
@@ -52,10 +58,17 @@ export function DeviceSyncStrip({ bridge, initialState, clock, onOpen }: DeviceS
     };
   }, [resolvedBridge]);
 
+  // The sync may finish while the owner is on another screen; reload the
+  // shell once so the list counters and tags follow the synced data.
+  useEffect(() => {
+    if (syncFinished(wasSyncing.current, syncing)) refresh();
+    wasSyncing.current = syncing;
+  }, [syncing, refresh]);
+
   if (resolvedBridge === null || state === null) return null;
   const now = clock ?? new Date();
 
-  if (state.open && state.phase === "syncing") {
+  if (syncing) {
     const line =
       state.progress !== null ? hostProgressLine(state.progress) : "Синхронизация с телефоном…";
     const percent = syncPercent(state.progress);

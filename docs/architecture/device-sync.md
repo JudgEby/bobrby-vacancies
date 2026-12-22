@@ -127,7 +127,11 @@ last `POST /progress`.
   (for `images-out` progress) and enters `waiting-phone`.
 - `POST /progress` reports on an existing session (or arrives before
   `/exchange` starts one); it never creates a session, so a late report after
-  «Готово» or a lost phone cannot revive the progress. `POST /images` and
+  «Готово» or a lost phone cannot revive the progress. A late report after a
+  finished or failed sync is ignored so it cannot leave a stale stage for the
+  next sync. A second phone's `/progress` during another phone's session
+  answers 409 «Подождите: компьютер уже синхронизируется с другим телефоном».
+  `POST /images` and
   `GET /images` need an active session (otherwise 409 «Синхронизация не идёт»),
   so a late upload can never revive progress after «Готово». `POST /images`
   emits `upload` progress and adds the stored images
@@ -315,15 +319,19 @@ phone's clock (or reverse, on the desktop) raises a warning in the report
   idle, `leave()` closes like `close()`. The screen calls `acknowledge()`
   (`deviceSync.acknowledge`) on mount, clearing `unseenReport`. The screen
   exports `syncScreenEntered` / `syncScreenLeft` for those two calls. A
-  pending replace from the phone clears the previous `result` and `message`
-  and returns the phase to `waiting`, so the old report is not shown under the
-  confirmation box. When a sync settles on either role, the screen calls the
-  runtime's `refresh()` so the sidebar counts and tags follow the new data.
+  pending replace from the phone clears the previous `result`, `message` and
+  `unseenReport` and returns the phase to `waiting`, so the old report is not
+  shown under the confirmation box. When a sync settles on either role, the
+  sync screen (or the sidebar strip, when the owner is on another screen)
+  calls the runtime's `refresh()` so the sidebar counts and tags follow the
+  new data.
 - `DeviceSyncStrip` in the sidebar (hidden on `/sync` and when no bridge
   exists) polls `deviceSync.state` once a second: while `open` and phase
   `syncing` it shows the shared bar, `hostProgressLine`, percent and elapsed;
   while `unseenReport` it shows «Готово за …» with the report lines; clicking
-  opens `/sync`.
+  opens `/sync`. When the poll sees a running sync settle, the strip calls
+  `refresh()` so the list behind it reloads even though the sync screen is not
+  mounted.
 - Quitting the program while a sync runs asks for confirmation:
   `quitDialogs({crawl, sync})` (`electron/quit-dialogs.ts`) returns the crawl
   warning first and then «Идёт синхронизация с телефоном»; `confirmQuit` in

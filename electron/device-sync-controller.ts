@@ -222,6 +222,7 @@ export function createDeviceSyncController(
           result = null;
           message = null;
           unseenReport = false;
+          peerActivity = null;
           startedAt = now().toISOString();
           phase = "syncing";
         }

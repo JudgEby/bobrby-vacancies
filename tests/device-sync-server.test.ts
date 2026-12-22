@@ -934,6 +934,36 @@ describe("device sync receiver protocol 3", () => {
     expect(events.some((event) => event.kind === "done")).toBe(false);
   });
 
+  it("drops a late progress report after done so it cannot leak into the next sync", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW });
+    const events: unknown[] = [];
+    server.onEvent((event) => events.push(event));
+    const token = await pair(server);
+    await request(server, "POST", "/exchange", {
+      token,
+      body: { ...meta, mode: "merge", inventory: EMPTY_INVENTORY, package: phonePackage() },
+    });
+    await request(server, "POST", "/receipt", {
+      token,
+      body: { ...meta, ok: true, summary: emptySummary(), error: null, durationMs: 1000 },
+    });
+    const late = await request(server, "POST", "/progress", {
+      token,
+      body: { ...meta, stage: "apply", done: 0, total: 1 },
+    });
+    expect(late.status).toBe(200);
+    const afterLate = await request(server, "GET", "/status", { token });
+    expect(afterLate.body).toMatchObject({ phase: "done", peerProgress: null });
+    expect(events.some((event) => (event as { kind: string }).kind === "peer-progress")).toBe(false);
+    await request(server, "POST", "/exchange", {
+      token,
+      body: { ...meta, mode: "merge", inventory: EMPTY_INVENTORY, package: phonePackage() },
+    });
+    const fresh = await request(server, "GET", "/status", { token });
+    expect(fresh.body).toMatchObject({ phase: "waiting-phone", peerProgress: null });
+  });
+
   it("reports a phone that stopped calling as lost after the timeout and stays open", async () => {
     const { repos } = freshDesktop();
     const server = await startServer(repos, { now: () => NOW, lostTimeoutMs: 60 });

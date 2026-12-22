@@ -126,6 +126,11 @@ export function syncFinished(wasSyncing: boolean, isSyncing: boolean): boolean {
   return wasSyncing && !isSyncing;
 }
 
+/** Whether the desktop sync state describes a running sync (for the sidebar strip). */
+export function deviceSyncRunning(state: { open: boolean; phase: string } | null): boolean {
+  return state !== null && state.open && state.phase === "syncing";
+}
+
 /** Whether a summary changed anything at all. */
 export function hasChanges(summary: ApplySummary): boolean {
   return (

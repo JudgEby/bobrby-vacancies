@@ -592,6 +592,22 @@ describe("device-sync controller: report, progress and lifetime", () => {
     expect(active.peerActivity).toEqual({ stage: "apply", done: 0, total: 1 });
     await sendReceipt(port, token);
     expect((await controller.state()).peerActivity).toBeNull();
+
+    await postJson(
+      port,
+      "/progress",
+      {
+        protocol: DEVICE_SYNC_PROTOCOL,
+        schemaVersion: SCHEMA_VERSION,
+        stage: "download",
+        done: 0,
+        total: 1,
+      },
+      token,
+    );
+    expect((await controller.state()).peerActivity).toBeNull();
+    await startMerge(port, token);
+    expect((await controller.state()).peerActivity).toBeNull();
   });
 
   it("keeps a running sync after leave and closes the receiver once the receipt arrives", async () => {

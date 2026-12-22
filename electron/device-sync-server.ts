@@ -617,6 +617,12 @@ export async function startDeviceSyncServer(
     const body = await readJson(req);
     checkMeta(body);
     const reported = readProgress(body);
+    if (active === null && (phase === "done" || phase === "error")) {
+      // A late report from a sync that already finished or failed must not
+      // leave its stage behind as the phone's activity for the next sync.
+      sendJson(req, res, 200, { status: "ok" });
+      return;
+    }
     if (active !== null && active.deviceId !== row.id) {
       throw new HttpError(409, "Подождите: компьютер уже синхронизируется с другим телефоном");
     }

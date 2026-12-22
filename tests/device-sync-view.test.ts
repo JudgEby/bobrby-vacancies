@@ -18,6 +18,7 @@ import {
   serverActionLine,
   syncFinished,
   syncPercent,
+  deviceSyncRunning,
 } from "../lib/device-sync-view";
 
 function summary(overrides: Partial<ApplySummary> = {}): ApplySummary {
@@ -68,6 +69,14 @@ describe("device sync view texts", () => {
     expect(syncFinished(false, true)).toBe(false);
     expect(syncFinished(true, true)).toBe(false);
     expect(syncFinished(true, false)).toBe(true);
+  });
+
+  it("reads a running sync from a desktop state for the sidebar strip", () => {
+    expect(deviceSyncRunning(null)).toBe(false);
+    expect(deviceSyncRunning({ open: false, phase: "idle" })).toBe(false);
+    expect(deviceSyncRunning({ open: true, phase: "waiting" })).toBe(false);
+    expect(deviceSyncRunning({ open: true, phase: "syncing" })).toBe(true);
+    expect(deviceSyncRunning({ open: false, phase: "syncing" })).toBe(false);
   });
 
   it("writes the phone's own stage line", () => {
