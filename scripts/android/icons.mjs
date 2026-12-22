@@ -47,12 +47,18 @@ export const SPLASH_SPECS = [
 
 const SPLASH_LETTER_SHARE = 0.28;
 
-function letterPath(root) {
-  const svg = readFileSync(join(root, "app", "icon.svg"), "utf8");
-  const pathTag = svg.match(/<path\b[^>]*\bfill="#ffffff"[^>]*>/i)?.[0];
-  const d = pathTag?.match(/\bd="([^"]+)"/i)?.[1];
-  if (!d) throw new Error("app/icon.svg: white letter path not found");
+export function extractLetterPath(svg) {
+  const matches = [...svg.matchAll(/<path\b[^>]*\bfill="#ffffff"[^>]*>/gi)];
+  if (matches.length !== 1) {
+    throw new Error(`app/icon.svg: expected one white letter path, found ${matches.length}`);
+  }
+  const d = matches[0][0].match(/\bd="([^"]+)"/i)?.[1];
+  if (!d) throw new Error("app/icon.svg: white letter path has no d attribute");
   return d;
+}
+
+function letterPath(root) {
+  return extractLetterPath(readFileSync(join(root, "app", "icon.svg"), "utf8"));
 }
 
 function letterTransform(scale, centerX, centerY) {

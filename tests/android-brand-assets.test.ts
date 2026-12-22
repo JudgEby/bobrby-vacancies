@@ -4,12 +4,11 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
 import {
-  ADAPTIVE_FOREGROUND_HEIGHT_DP,
   BRAND_COLOR,
   FOREGROUND_SIZES,
   LEGACY_SIZES,
-  LETTER,
   SPLASH_SPECS,
+  extractLetterPath,
 } from "../scripts/android/icons.mjs";
 
 const ROOT = join(__dirname, "..");
@@ -70,6 +69,22 @@ function hasBrandPixel(image: RgbaImage): boolean {
   return false;
 }
 
+function maxPaintedRadiusDp(image: RgbaImage): number {
+  const canvasDp = 108;
+  const center = image.width / 2;
+  let max = 0;
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) {
+      const alpha = image.data[(y * image.width + x) * image.channels + 3];
+      if (alpha > 0) {
+        const radius = (Math.hypot(x + 0.5 - center, y + 0.5 - center) * canvasDp) / image.width;
+        if (radius > max) max = radius;
+      }
+    }
+  }
+  return max;
+}
+
 async function expectSize(relativePath: string, width: number, height: number): Promise<void> {
   const meta = await sharp(join(RES, relativePath)).metadata();
   expect(meta.width, relativePath).toBe(width);
@@ -122,11 +137,7 @@ describe("Android brand assets", () => {
     }
   });
 
-  it("renders transparent adaptive foregrounds whose letter fits inside the 33 dp safe circle", async () => {
-    const scale = ADAPTIVE_FOREGROUND_HEIGHT_DP / LETTER.height;
-    const maxRadius = Math.hypot(LETTER.width / 2, LETTER.height / 2) * scale;
-    expect(maxRadius).toBeLessThanOrEqual(33);
-
+  it("renders transparent adaptive foregrounds whose painted letter fits inside the 33 dp safe circle", async () => {
     for (const [density, size] of Object.entries(FOREGROUND_SIZES)) {
       const path = `mipmap-${density}/ic_launcher_foreground.png`;
       await expectSize(path, size, size);
@@ -134,7 +145,21 @@ describe("Android brand assets", () => {
       expect(pixelAt(image, 0, 0)[3], path).toBe(0);
       expect(hasWhitePixel(image), path).toBe(true);
       expect(hasBrandPixel(image), path).toBe(false);
+      expect(maxPaintedRadiusDp(image), path).toBeLessThanOrEqual(33);
     }
+  });
+
+  it("extracts exactly one white letter path and rejects zero or several", () => {
+    const icon = readFileSync(join(ROOT, "app", "icon.svg"), "utf8");
+    expect(extractLetterPath(icon)).toContain("M 52.5 33.5");
+
+    const white = '<path fill="#ffffff" d="M0 0h1v1z"/>';
+    expect(() => extractLetterPath(`<svg>${white}${white}</svg>`)).toThrow(
+      /expected one white letter path, found 2/,
+    );
+    expect(() =>
+      extractLetterPath('<svg><path fill="#6D28D9" d="M0 0h1v1z"/></svg>'),
+    ).toThrow(/expected one white letter path, found 0/);
   });
 
   it("renders every splash image at its original size on the brand violet with the white letter", async () => {
