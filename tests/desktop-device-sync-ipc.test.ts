@@ -315,7 +315,7 @@ describe("device-sync controller with a real receiver", () => {
     expect(closed.phase).toBe("idle");
   });
 
-  it("does not revive the progress line from image uploads after the summary", async () => {
+  it("keeps syncing until the receipt and ignores a late image upload after done", async () => {
     const test = createTestDatabase();
     dbs.push(test);
     const repos = createDesktopRepositories(test.db);
@@ -362,6 +362,34 @@ describe("device-sync controller with a real receiver", () => {
       token,
     );
     expect(exchange.status).toBe(200);
+    const syncing = await controller.state();
+    expect(syncing.phase).toBe("syncing");
+    expect(syncing.result).toBeNull();
+    expect(syncing.progress).not.toBeNull();
+
+    const receipt = await postJson(
+      port,
+      "/receipt",
+      {
+        ok: true,
+        summary: {
+          stubs: 0,
+          vacancies: 0,
+          contacts: 0,
+          images: 0,
+          ocr: 0,
+          state: 0,
+          hidden: 0,
+          tags: 0,
+          links: 0,
+          dropped: 0,
+        },
+        error: null,
+        durationMs: 3000,
+      },
+      token,
+    );
+    expect(receipt.status).toBe(200);
     const done = await controller.state();
     expect(done.phase).toBe("done");
     expect(done.result).not.toBeNull();
@@ -373,7 +401,7 @@ describe("device-sync controller with a real receiver", () => {
       { images: [{ hash: "img-1", bytesBase64: Buffer.from("png").toString("base64") }], total: 1 },
       token,
     );
-    expect(upload.status).toBe(200);
+    expect(upload.status).toBe(409);
     const afterUpload = await controller.state();
     expect(afterUpload.phase).toBe("done");
     expect(afterUpload.progress).toBeNull();

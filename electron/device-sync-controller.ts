@@ -172,15 +172,7 @@ export function createDeviceSyncController(
         } else if (event.kind === "done") {
           pendingReplace = null;
           progress = null;
-          result = {
-            completedAt: now().toISOString(),
-            durationMs: 0,
-            toPhone: null,
-            toDesktop: event.summary,
-            warning: null,
-            error: null,
-            lost: false,
-          };
+          result = event.report;
           phase = "done";
         }
       });

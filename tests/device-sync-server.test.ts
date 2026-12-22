@@ -6,10 +6,12 @@ import { createDesktopDeviceSyncRepository } from "../adapters/desktop/device-sy
 import { createDesktopRepositories } from "../adapters/desktop/repositories";
 import {
   DEVICE_SYNC_PROTOCOL,
+  emptySummary,
   type ContactRow,
   type DeviceInfo,
   type OcrCacheRow,
   type OwnerPackage,
+  type SyncReport,
   type VacancyRow,
 } from "../core/domain/device-sync";
 import { SCHEMA_VERSION } from "../lib/migrations";
@@ -38,7 +40,7 @@ function freshDesktop(): { test: TestDatabase; repos: ReturnType<typeof createDe
 
 async function startServer(
   repos: ReturnType<typeof createDesktopRepositories>,
-  overrides: { now?: () => Date; replaceTimeoutMs?: number } = {},
+  overrides: { now?: () => Date; replaceTimeoutMs?: number; lostTimeoutMs?: number } = {},
 ): Promise<DeviceSyncServer> {
   const server = await startDeviceSyncServer({
     repositories: repos,
@@ -47,6 +49,7 @@ async function startServer(
     port: 0,
     now: overrides.now,
     replaceTimeoutMs: overrides.replaceTimeoutMs,
+    lostTimeoutMs: overrides.lostTimeoutMs,
   });
   servers.push(server);
   return server;
@@ -604,6 +607,21 @@ describe("device sync receiver", () => {
     expect((await request(server, "GET", "/images", { token })).status).toBe(400);
     const tooMany = Array.from({ length: 101 }, (_, index) => `img-${index}`).join(",");
     expect((await request(server, "GET", `/images?hashes=${tooMany}`, { token })).status).toBe(413);
+    expect((await request(server, "GET", "/images?hashes=img-1", { token })).status).toBe(409);
+    expect(
+      (await request(server, "POST", "/images", { token, body: { images: [imageRow("img-1", "png-1")], total: 1 } }))
+        .status,
+    ).toBe(409);
+    const started = await request(server, "POST", "/exchange", {
+      token,
+      body: {
+        ...meta,
+        mode: "merge",
+        inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
+        package: phonePackage(),
+      },
+    });
+    expect(started.status).toBe(200);
 
     const uploaded = await request(server, "POST", "/images", {
       token,
@@ -766,5 +784,259 @@ describe("device sync receiver", () => {
       req.on("error", () => resolve(true));
     });
     expect(failed).toBe(true);
+  });
+});
+
+describe("device sync receiver protocol 3", () => {
+  const EMPTY_INVENTORY = { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null };
+
+  it("reports its phase and own work in /status and the phone's stage as peer progress", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW });
+    const events: unknown[] = [];
+    server.onEvent((event) => events.push(event));
+    const token = await pair(server);
+
+    const reported = await request(server, "POST", "/progress", {
+      token,
+      body: { stage: "exchange", done: 0, total: 1 },
+    });
+    expect(reported.status).toBe(200);
+    expect(events).toContainEqual({
+      kind: "peer-progress",
+      deviceId: PHONE.id,
+      progress: { stage: "exchange", done: 0, total: 1 },
+    });
+
+    await request(server, "POST", "/exchange", {
+      token,
+      body: { ...meta, mode: "merge", inventory: EMPTY_INVENTORY, package: phonePackage() },
+    });
+    const status = await request(server, "GET", "/status", { token });
+    expect(status.status).toBe(200);
+    expect(status.body).toMatchObject({
+      protocol: DEVICE_SYNC_PROTOCOL,
+      schemaVersion: SCHEMA_VERSION,
+      phase: "waiting-phone",
+      progress: null,
+      peerProgress: { stage: "exchange", done: 0, total: 1 },
+    });
+    expect(events.some((event) => (event as { kind: string }).kind === "done")).toBe(false);
+  });
+
+  it("emits done only after the receipt and combines both directions into one report", async () => {
+    const { repos } = freshDesktop();
+    await repos.deviceSync.applyOwnerPackage(
+      phonePackage({
+        device: PC,
+        stubs: [stub("15_1001")],
+        state: [stateRow("15_1001", "favorite", "2026-12-21T10:00:00.000Z")],
+      }),
+      NOW,
+    );
+    const server = await startServer(repos, { now: () => NOW });
+    const events: { kind: string }[] = [];
+    server.onEvent((event) => events.push(event));
+    const token = await pair(server);
+    const reply = await request(server, "POST", "/exchange", {
+      token,
+      body: {
+        ...meta,
+        mode: "merge",
+        inventory: EMPTY_INVENTORY,
+        package: phonePackage({
+          stubs: [stub("15_2002")],
+          state: [stateRow("15_2002", "responded", "2026-12-21T10:05:00.000Z")],
+        }),
+      },
+    });
+    expect(reply.status).toBe(200);
+    expect(events.some((event) => event.kind === "done")).toBe(false);
+
+    const phoneApplied = { ...emptySummary(), vacancies: 1, contacts: 2, images: 3 };
+    const receipt = await request(server, "POST", "/receipt", {
+      token,
+      body: { ok: true, summary: phoneApplied, error: null, durationMs: 72000 },
+    });
+    expect(receipt.status).toBe(200);
+    expect(receipt.body.report).toMatchObject({
+      completedAt: NOW.toISOString(),
+      durationMs: 72000,
+      toPhone: phoneApplied,
+      toDesktop: { stubs: 1, state: 1 },
+      error: null,
+      lost: false,
+    });
+    expect(events).toContainEqual({ kind: "done", deviceId: PHONE.id, report: receipt.body.report });
+    const after = await request(server, "GET", "/status", { token });
+    expect(after.body).toMatchObject({ phase: "done", progress: null, peerProgress: null });
+  });
+
+  it("server-source reports an empty desktop side and tracks the served images", async () => {
+    const { repos } = freshDesktop();
+    await repos.deviceSync.applyImages(
+      [{ hash: "img-a", bytesBase64: Buffer.from("a").toString("base64") }],
+      NOW,
+    );
+    const server = await startServer(repos, { now: () => NOW });
+    const events: unknown[] = [];
+    server.onEvent((event) => events.push(event));
+    const token = await pair(server);
+    const reply = await request(server, "POST", "/exchange", {
+      token,
+      body: { ...meta, mode: "server-source", inventory: EMPTY_INVENTORY, package: phonePackage() },
+    });
+    expect(reply.status).toBe(200);
+    const image = await request(server, "GET", "/images?hashes=img-a", { token });
+    expect(image.status).toBe(200);
+    expect(events).toContainEqual({
+      kind: "progress",
+      deviceId: PHONE.id,
+      progress: { stage: "download", done: 1, total: 1 },
+    });
+    const receipt = await request(server, "POST", "/receipt", {
+      token,
+      body: {
+        ok: true,
+        summary: { ...emptySummary(), vacancies: 2, images: 1 },
+        error: null,
+        durationMs: 5000,
+      },
+    });
+    const report = receipt.body.report as SyncReport;
+    expect(report.toDesktop).toEqual(emptySummary());
+    expect(report.toPhone).toMatchObject({ vacancies: 2, images: 1 });
+  });
+
+  it("reports a failed receipt with the phone's error and never emits done", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW });
+    const events: { kind: string; message?: string }[] = [];
+    server.onEvent((event) => events.push(event));
+    const token = await pair(server);
+    await request(server, "POST", "/exchange", {
+      token,
+      body: { ...meta, mode: "merge", inventory: EMPTY_INVENTORY, package: phonePackage() },
+    });
+    const failed = await request(server, "POST", "/receipt", {
+      token,
+      body: { ok: false, summary: emptySummary(), error: "Обрыв связи с картинками", durationMs: 4000 },
+    });
+    expect(failed.status).toBe(200);
+    expect(events).toContainEqual({
+      kind: "failed",
+      deviceId: PHONE.id,
+      message: "Обрыв связи с картинками",
+    });
+    expect(events.some((event) => event.kind === "done")).toBe(false);
+  });
+
+  it("reports a phone that stopped calling as lost after the timeout and stays open", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW, lostTimeoutMs: 60 });
+    const events: unknown[] = [];
+    server.onEvent((event) => events.push(event));
+    const token = await pair(server);
+    await request(server, "POST", "/exchange", {
+      token,
+      body: { ...meta, mode: "merge", inventory: EMPTY_INVENTORY, package: phonePackage() },
+    });
+    expect(server.isBusy()).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(events).toContainEqual({ kind: "lost", deviceId: PHONE.id });
+    expect(server.isBusy()).toBe(false);
+    const ping = await request(server, "GET", "/ping");
+    expect(ping.status).toBe(200);
+    const late = await request(server, "POST", "/receipt", {
+      token,
+      body: { ok: true, summary: emptySummary(), error: null, durationMs: 1 },
+    });
+    expect(late.status).toBe(409);
+    expect(events.some((event) => (event as { kind: string }).kind === "done")).toBe(false);
+  });
+
+  it("refuses a second phone while a sync runs and lets the first one finish", async () => {
+    const OTHER: DeviceInfo = { id: "phone-2", name: "другой телефон", platform: "android" };
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW });
+    const tokenA = await pair(server);
+    const pairB = await request(server, "POST", "/pair", {
+      body: { ...meta, code: server.code, device: OTHER },
+    });
+    const tokenB = String(pairB.body.token);
+    await request(server, "POST", "/exchange", {
+      token: tokenA,
+      body: { ...meta, mode: "merge", inventory: EMPTY_INVENTORY, package: phonePackage() },
+    });
+    const conflict = await request(server, "POST", "/exchange", {
+      token: tokenB,
+      body: {
+        ...meta,
+        mode: "merge",
+        inventory: EMPTY_INVENTORY,
+        package: phonePackage({ device: OTHER }),
+      },
+    });
+    expect(conflict.status).toBe(409);
+    expect(String(conflict.body.error)).toContain("уже синхронизируется");
+    const receipt = await request(server, "POST", "/receipt", {
+      token: tokenA,
+      body: { ok: true, summary: emptySummary(), error: null, durationMs: 1000 },
+    });
+    expect(receipt.status).toBe(200);
+  });
+
+  it("refuses a receipt outside a sync and validates progress and receipt bodies", async () => {
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => NOW });
+    const token = await pair(server);
+    const noSync = await request(server, "POST", "/receipt", {
+      token,
+      body: { ok: true, summary: emptySummary(), error: null, durationMs: 1 },
+    });
+    expect(noSync.status).toBe(409);
+    const badStage = await request(server, "POST", "/progress", {
+      token,
+      body: { stage: "nonsense", done: 0, total: 1 },
+    });
+    expect(badStage.status).toBe(400);
+    const badNumbers = await request(server, "POST", "/progress", {
+      token,
+      body: { stage: "exchange", done: -1, total: 1 },
+    });
+    expect(badNumbers.status).toBe(400);
+    const badReceipt = await request(server, "POST", "/receipt", {
+      token,
+      body: { ok: true, summary: { stubs: 1 }, error: null, durationMs: 1 },
+    });
+    expect(badReceipt.status).toBe(400);
+  });
+
+  it("newCode issues a fresh code, resets wrong attempts and keeps the receiver open", async () => {
+    let clock = new Date("2026-12-21T12:00:00.000Z");
+    const { repos } = freshDesktop();
+    const server = await startServer(repos, { now: () => clock });
+    expect(server.status()).toMatchObject({
+      pairingOpen: true,
+      blocked: false,
+      expired: false,
+      busy: false,
+    });
+    const wrong = String((Number(server.code) + 1) % 1_000_000).padStart(6, "0");
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await request(server, "POST", "/pair", { body: { ...meta, code: wrong, device: PHONE } });
+    }
+    expect(server.status()).toMatchObject({ pairingOpen: false, blocked: true });
+
+    const fresh = server.newCode();
+    expect(fresh.code).toMatch(/^\d{6}$/);
+    expect(server.status()).toMatchObject({ pairingOpen: true, blocked: false, expired: false });
+    const paired = await request(server, "POST", "/pair", {
+      body: { ...meta, code: fresh.code, device: PHONE },
+    });
+    expect(paired.status).toBe(200);
+
+    clock = new Date(clock.getTime() + 5 * 60_000 + 1000);
+    expect(server.status()).toMatchObject({ expired: true, pairingOpen: false });
   });
 });
