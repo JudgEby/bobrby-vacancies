@@ -355,13 +355,18 @@ A card (`VacancyCard` in `app/_components/vacancy-card.tsx`) shows: VIP and
 «новое» badges, the title linking to the vacancy's own page at `/vacancy/<id>`
 with a small «на сайте ↗» link to the original listing in a new tab,
 company · city · publication date, salary, the contact name, every recognised
-phone and e-mail as a `tel:`/`mailto:` link with its own copy button, the note
-block, and the description. A description longer than
+phone and e-mail as a `tel:`/`mailto:` link with its own copy button, the
+employer's UNP row (`UnpContact` in `app/_components/unp-contact.tsx`) as
+plain monospace text with its own copy button (`what="УНП"`), the note
+block, and the description. The contacts block renders when there is at least
+one recognised contact or a non-empty `unp`; the UNP row is always last.
+A description longer than
 `EXPAND_THRESHOLD` (220 characters) is clamped to four lines inside a `<details>`
 whose summary offers «показать полностью»; CSS lifts the clamp while it is open,
 and the shorter ones are shown whole and never clamped — a clipped tail with no
 way to read it would be worse than a few extra lines. The contacts block carries
-«распознано автоматически»; a contact that failed validation shows its raw text
+«распознано автоматически» only when there is at least one recognised phone
+or e-mail contact; a contact that failed validation shows its raw text
 with «распознано приблизительно». An empty description renders nothing at all.
 
 The tags sit in `VacancyTags` (`app/_components/vacancy-tags.tsx`), between the
@@ -534,9 +539,13 @@ the same search — plain `/` for the default tab; an unknown or repeated value
 falls back to «Без метки».
 
 - Contacts are the same list as on a card — every phone and e-mail as a
-  `tel:`/`mailto:` link with its own copy button — plus the picture the site
+  `tel:`/`mailto:` link with its own copy button — plus the employer's UNP row
+  (`UnpContact`) last when the vacancy has one, and the picture the site
   drew (`img.detail-image`, `alt` naming the kind) under a contact whose bytes
-  are in `contact_images`. The caption says «распознано автоматически» and adds
+  are in `contact_images`. The section renders when there is at least one
+  recognised contact or a non-empty `unp`; the caption and picture sentence
+  appear only when at least one recognised phone/e-mail contact exists. The
+  caption says «распознано автоматически» and adds
   «рядом показана картинка с сайта, сверьте цифры» only when at least one
   picture is actually on the screen; an invalid contact keeps «распознано
   приблизительно». An e-mail goes into `mailto:` through `encodeURI`, so a
