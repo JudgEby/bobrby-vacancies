@@ -30,6 +30,13 @@ function client(): Socket {
   return socket;
 }
 
+/**
+ * Neighbouring ports instead of the real discovery port 47812: a live desktop
+ * app on the owner's PC answers on 47812 while the responder binds with
+ * `reuseAddr`, and its packets leak into the test as a foreign answer.
+ */
+const TEST_UDP_PORTS = { first: 47813, second: 47814, third: 47815 };
+
 function ping(
   socket: Socket,
   payload: string,
@@ -52,10 +59,10 @@ function ping(
 
 describe("device-sync discovery responder", () => {
   it("answers the ping with the HTTP port, name, protocol and device id", async () => {
-    const responder = await startDiscoveryResponder({ port: 51823, name: "Мой ПК", id: "pc-1", udpPort: 47812 });
+    const responder = await startDiscoveryResponder({ port: 51823, name: "Мой ПК", id: "pc-1", udpPort: TEST_UDP_PORTS.first });
     responders.push(responder);
     const socket = client();
-    const answer = await ping(socket, "bobrby-sync:ping", 47812);
+    const answer = await ping(socket, "bobrby-sync:ping", TEST_UDP_PORTS.first);
     expect(answer).not.toBeNull();
     expect(answer?.startsWith("bobrby-sync:pong:")).toBe(true);
     const parsed = JSON.parse((answer as string).slice("bobrby-sync:pong:".length)) as Record<string, unknown>;
@@ -68,17 +75,17 @@ describe("device-sync discovery responder", () => {
   });
 
   it("ignores a foreign packet", async () => {
-    const responder = await startDiscoveryResponder({ port: 51824, name: "PC", udpPort: 47812 });
+    const responder = await startDiscoveryResponder({ port: 51824, name: "PC", udpPort: TEST_UDP_PORTS.second });
     responders.push(responder);
     const socket = client();
-    expect(await ping(socket, "hello", 47812)).toBeNull();
+    expect(await ping(socket, "hello", TEST_UDP_PORTS.second)).toBeNull();
   });
 
   it("stops answering after close", async () => {
-    const responder = await startDiscoveryResponder({ port: 51825, name: "PC", udpPort: 47812 });
+    const responder = await startDiscoveryResponder({ port: 51825, name: "PC", udpPort: TEST_UDP_PORTS.third });
     await responder.close();
     responders.pop();
     const socket = client();
-    expect(await ping(socket, "bobrby-sync:ping", 47812)).toBeNull();
+    expect(await ping(socket, "bobrby-sync:ping", TEST_UDP_PORTS.third)).toBeNull();
   });
 });
