@@ -407,6 +407,38 @@ describe("device-sync controller with a real receiver", () => {
     const afterUpload = await controller.state();
     expect(afterUpload.phase).toBe("done");
     expect(afterUpload.progress).toBeNull();
+
+    const pendingReplace = await postJson(
+      port,
+      "/exchange",
+      {
+        protocol: DEVICE_SYNC_PROTOCOL,
+        schemaVersion: SCHEMA_VERSION,
+        mode: "client-source",
+        inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
+        package: {
+          protocol: DEVICE_SYNC_PROTOCOL,
+          device: PHONE,
+          generatedAt: NOW.toISOString(),
+          stubs: [],
+          vacancies: [],
+          contacts: [],
+          ocrCache: [],
+          state: [],
+          hidden: [],
+          tags: [],
+          links: [],
+          tombstones: [],
+        },
+      },
+      token,
+    );
+    expect(pendingReplace.status).toBe(202);
+    const awaiting = await controller.state();
+    expect(awaiting.pendingReplace).toEqual({ deviceId: "phone-1", deviceName: "realme" });
+    expect(awaiting.result).toBeNull();
+    expect(awaiting.message).toBeNull();
+    expect(awaiting.phase).toBe("waiting");
   });
 });
 

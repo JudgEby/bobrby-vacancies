@@ -213,6 +213,10 @@ export function createDeviceSyncController(
     started.onEvent((event) => {
       if (event.kind === "pending-replace") {
         pendingReplace = { deviceId: event.deviceId, deviceName: event.deviceName };
+        result = null;
+        message = null;
+        unseenReport = false;
+        phase = "waiting";
       } else if (event.kind === "progress") {
         if (phase !== "syncing") {
           result = null;
