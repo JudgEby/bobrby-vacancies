@@ -60,6 +60,14 @@ function makeFakeRepositories(state: FakeState): Repositories {
       for (const contact of state.contacts) {
         const key = `${contact.kind}\u0000${contact.imageHash}`;
         if (seen.has(key)) continue;
+        // Mirrors the real candidate rule: an image whose contacts all carry a
+        // valid value is never offered to the engine, cache or no cache.
+        const lacksValue = state.contacts.some(
+          (row) =>
+            row.imageHash === contact.imageHash &&
+            (row.value === null || row.value === "" || !row.valid),
+        );
+        if (!lacksValue) continue;
         const cache = state.cache.find(
           (row) => row.imageHash === contact.imageHash && row.engine === engineVersion,
         );
