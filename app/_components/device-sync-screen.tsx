@@ -45,11 +45,31 @@ export interface DeviceSyncScreenProps {
   initialGuestState?: DeviceSyncGuestState | null;
   /** Tests render the first-sync choice dialog open without clicking. */
   initialChoiceOpen?: boolean;
+  /** Tests render the empty-search hint after a search found nothing. */
+  initialSearched?: boolean;
   now?: Date;
 }
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Moves focus into an in-page alert dialog when it opens and back when it closes. */
+function useDialogFocus<T extends HTMLElement>(open: boolean) {
+  const ref = useRef<T | null>(null);
+  const restore = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    restore.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    ref.current?.focus({ preventScroll: true });
+    return () => {
+      const target = restore.current;
+      restore.current = null;
+      if (target !== null && target.isConnected) target.focus({ preventScroll: true });
+    };
+  }, [open]);
+  return ref;
 }
 
 function ToneMessage({ message, tone }: { message: string; tone: DeviceSyncMessageTone | null }) {
@@ -125,6 +145,7 @@ export function DeviceSyncScreen({
   initialState,
   initialGuestState,
   initialChoiceOpen = false,
+  initialSearched = false,
   now,
 }: DeviceSyncScreenProps) {
   if (role === "guest") {
@@ -133,6 +154,7 @@ export function DeviceSyncScreen({
         bridge={guestBridge ?? null}
         initialState={initialGuestState ?? null}
         initialChoiceOpen={initialChoiceOpen}
+        initialSearched={initialSearched}
         now={now}
       />
     );
@@ -168,6 +190,7 @@ function HostSyncScreen({
   const wasSyncing = useRef(false);
   const syncing =
     state !== null && state.result === null && (state.phase === "syncing" || state.progress !== null);
+  const pendingReplaceRef = useDialogFocus<HTMLElement>(state?.pendingReplace != null);
 
   // The receiver listens only while this screen is open: leaving while idle
   // closes it, leaving during a sync lets the sync finish and closes then.
@@ -216,6 +239,7 @@ function HostSyncScreen({
   };
 
   const forget = (id: string): void => {
+    if (busy || syncing) return;
     setForgetConfirmId(null);
     run((active) => active.forget(id));
   };
@@ -266,7 +290,7 @@ function HostSyncScreen({
                   <button
                     type="button"
                     className="device-sync-button device-sync-button-danger"
-                    disabled={busy}
+                    disabled={busy || syncing}
                     onClick={() => forget(device.id)}
                   >
                     Забыть
@@ -285,7 +309,7 @@ function HostSyncScreen({
               <button
                 type="button"
                 className="device-sync-button device-sync-button-danger-quiet"
-                disabled={busy}
+                disabled={busy || syncing}
                 onClick={() => setForgetConfirmId(device.id)}
               >
                 Забыть
@@ -430,6 +454,8 @@ function HostSyncScreen({
 
           {state.pendingReplace !== null && (
             <section
+              ref={pendingReplaceRef}
+              tabIndex={-1}
               className="device-sync-card device-sync-confirm"
               role="alertdialog"
               aria-label="Подтверждение замены"
@@ -518,11 +544,13 @@ function GuestSyncScreen({
   bridge,
   initialState,
   initialChoiceOpen,
+  initialSearched,
   now,
 }: {
   bridge: DeviceSyncGuestBridge | null;
   initialState: DeviceSyncGuestState | null;
   initialChoiceOpen: boolean;
+  initialSearched: boolean;
   now?: Date;
 }) {
   const [state, setState] = useState<DeviceSyncGuestState | null>(initialState);
@@ -533,13 +561,16 @@ function GuestSyncScreen({
   const [confirmMode, setConfirmMode] = useState<Exclude<SyncMode, "merge"> | null>(null);
   const [forgetOpen, setForgetOpen] = useState(false);
   const [finding, setFinding] = useState(false);
-  const [searched, setSearched] = useState(false);
+  const [searched, setSearched] = useState(initialSearched);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const clock = now ?? new Date();
   const { refresh } = useRuntime();
   const wasSyncing = useRef(false);
+  const replaceConfirmRef = useDialogFocus<HTMLDivElement>(confirmMode !== null);
+  const forgetConfirmRef = useDialogFocus<HTMLDivElement>(forgetOpen);
   const syncing = state?.syncing ?? false;
+  const pairedId = state?.paired?.id ?? null;
 
   useEffect(() => {
     if (bridge === null) return;
@@ -566,6 +597,15 @@ function GuestSyncScreen({
   useEffect(() => {
     if (prefill !== null && address === "") setAddress(prefill);
   }, [prefill, address]);
+
+  // A lost pairing closes any choice or confirmation left open on the paired screen.
+  useEffect(() => {
+    if (pairedId === null) {
+      setChoiceOpen(false);
+      setConfirmMode(null);
+      setForgetOpen(false);
+    }
+  }, [pairedId]);
 
   // A finished sync may have changed vacancies, tags or marks behind the
   // sidebar: reload the shell once so its counts follow the new data.
@@ -908,6 +948,8 @@ function GuestSyncScreen({
             </fieldset>
           ) : (
             <div
+              ref={replaceConfirmRef}
+              tabIndex={-1}
               className="device-sync-confirm-box"
               role="alertdialog"
               aria-label={REPLACE_CONFIRM[confirmMode].title}
@@ -971,6 +1013,8 @@ function GuestSyncScreen({
             <h2 className="device-sync-section-title">Опасная зона</h2>
             {forgetOpen ? (
               <div
+                ref={forgetConfirmRef}
+                tabIndex={-1}
                 className="device-sync-confirm-box"
                 role="alertdialog"
                 aria-label="Забыть компьютер?"

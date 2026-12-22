@@ -178,6 +178,30 @@ describe("DeviceSyncScreen (desktop host)", () => {
     expect(html).not.toContain("482913");
   });
 
+  it("disables forgetting a paired phone while a sync is running", () => {
+    const html = render(
+      idleState({
+        open: true,
+        phase: "syncing",
+        code: "482913",
+        expiresAt: "2026-12-21T12:05:00.000Z",
+        progress: { stage: "upload", done: 50, total: 100 },
+        devices: [
+          {
+            id: "phone-1",
+            name: "realme",
+            platform: "android",
+            createdAt: "2026-12-21T09:00:00.000Z",
+            lastSyncAt: "2026-12-21T10:00:00.000Z",
+          },
+        ],
+      }),
+    );
+    expect(html).toMatch(
+      /<button[^>]*class="device-sync-button device-sync-button-danger-quiet"[^>]*disabled=""[^>]*>Забыть<\/button>/,
+    );
+  });
+
   it("shows a running sync with its bar, percent, elapsed time and the phone's activity", () => {
     const html = render(
       idleState({
@@ -256,6 +280,7 @@ describe("DeviceSyncScreen (desktop host)", () => {
     );
     expect(html).toContain('class="device-sync-card device-sync-confirm"');
     expect(html).toContain('role="alertdialog"');
+    expect(html).toContain('tabindex="-1"');
     expect(html).toContain("Телефон «realme» просит заменить данные на компьютере");
     expect(html).toMatch(
       /<button[^>]*class="device-sync-button device-sync-button-danger"[^>]*>Подтвердить<\/button>/,

@@ -55,7 +55,7 @@ function fakeGuestBridge(): DeviceSyncGuestBridge {
 
 function render(
   state: DeviceSyncGuestState | null,
-  options: { choiceOpen?: boolean; bridge?: DeviceSyncGuestBridge | null } = {},
+  options: { choiceOpen?: boolean; searched?: boolean; bridge?: DeviceSyncGuestBridge | null } = {},
 ): string {
   return renderToStaticMarkup(
     <DeviceSyncScreen
@@ -63,6 +63,7 @@ function render(
       guestBridge={options.bridge === undefined ? fakeGuestBridge() : options.bridge}
       initialGuestState={state}
       initialChoiceOpen={options.choiceOpen ?? false}
+      initialSearched={options.searched ?? false}
       now={NOW}
     />,
   );
@@ -91,7 +92,36 @@ describe("DeviceSyncScreen (Android guest)", () => {
     expect(html).toContain("192.168.1.5:51823");
     expect(html).toContain("Подключить");
     expect(html).toContain("device-sync-steps");
+    expect(html).toContain("На компьютере откройте «Синхронизация» и нажмите «Принимать телефон».");
+    expect(html).toContain("Оба устройства должны быть в одной сети Wi-Fi.");
+    expect(html).toContain("или ввести вручную");
     expect(html).toContain('class="device-sync-button device-sync-button-primary"');
+  });
+
+  it("shows the empty-search hint only after a search found nothing and no error explains it", () => {
+    const empty = render(guestState(), { searched: true });
+    expect(empty).toContain("Компьютеры не найдены.");
+    expect(empty).toContain("нажата кнопка «Принимать телефон»");
+
+    const searching = render(guestState({ searching: true }), { searched: true });
+    expect(searching).not.toContain("Компьютеры не найдены.");
+
+    const withMessage = render(
+      guestState({
+        message: "Компьютер больше не узнаёт этот телефон — введите новый код с компьютера",
+        messageTone: "error",
+      }),
+      { searched: true },
+    );
+    expect(withMessage).not.toContain("Компьютеры не найдены.");
+
+    const withFound = render(
+      guestState({
+        discovered: [{ address: "192.168.1.5", port: 51823, name: "Мой ПК", protocol: 1 }],
+      }),
+      { searched: true },
+    );
+    expect(withFound).not.toContain("Компьютеры не найдены.");
   });
 
   it("highlights the found computer matching the address and marks it pressed", () => {

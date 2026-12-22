@@ -52,4 +52,12 @@ describe("phone layout stylesheet", () => {
   it("sizes the dialogs to the viewport", () => {
     expect(css).toMatch(/\.undo-dialog\s*\{[^}]*width:\s*min\(26rem, calc\(100vw - 1\.5rem\)\);/);
   });
+
+  it("keeps the device sync warning notice on design tokens", () => {
+    expect(css).toMatch(/:root\s*\{[^}]*--vip-soft:\s*#f7efe2;/s);
+    const start = css.indexOf(".device-sync-notice.is-warning {");
+    expect(start).toBeGreaterThan(-1);
+    const rule = css.slice(start, css.indexOf("}", start));
+    expect(rule).toContain("background: var(--vip-soft);");
+  });
 });

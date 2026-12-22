@@ -8,6 +8,7 @@
   --accent: #2f6f4f;
   --accent-soft: #e4efe6;
   --vip: #a8631b;
+  --vip-soft: #f7efe2;
   --warn: #9b2c2c;
   --warn-soft: #f7e7e4;
   --radius: 10px;
@@ -2565,7 +2566,7 @@ h1 {
 }
 
 .device-sync-notice.is-warning {
-  background: #f7efe2;
+  background: var(--vip-soft);
   color: var(--vip);
   border: 1px solid var(--vip);
 }
@@ -2839,6 +2840,12 @@ h1 {
   border: 1px solid var(--warn);
   border-radius: var(--radius);
   background: var(--warn-soft);
+}
+
+.device-sync-confirm-box:focus-visible,
+.device-sync-card.device-sync-confirm:focus-visible {
+  outline: 2px solid var(--warn);
+  outline-offset: 2px;
 }
 
 .device-sync-confirm-box p {
