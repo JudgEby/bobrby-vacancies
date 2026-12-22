@@ -148,7 +148,18 @@ export function hasChanges(summary: ApplySummary): boolean {
   );
 }
 
-function summaryCounts(summary: ApplySummary): string | null {
+/** One direction of the report: its label and the non-zero counters, in a fixed order. */
+export interface ReportDirection {
+  label: string;
+  items: string[];
+}
+
+/** The body of the finished-sync report: either the «already matched» line or two directions. */
+export type ReportBody =
+  | { kind: "empty"; text: string }
+  | { kind: "directions"; directions: ReportDirection[] };
+
+function summaryCountItems(summary: ApplySummary): string[] {
   const parts: string[] = [];
   const vacancies = summary.vacancies + summary.stubs;
   if (vacancies > 0) parts.push(`вакансии ${vacancies}`);
@@ -160,12 +171,7 @@ function summaryCounts(summary: ApplySummary): string | null {
   if (summary.hidden > 0) parts.push(`скрытые работодатели ${summary.hidden}`);
   if (summary.ocr > 0) parts.push(`OCR ${summary.ocr}`);
   if (summary.dropped > 0) parts.push(`пропущено ${summary.dropped}`);
-  return parts.length === 0 ? null : parts.join(", ");
-}
-
-function directionLine(label: string, summary: ApplySummary | null): string {
-  const counts = summary === null ? null : summaryCounts(summary);
-  return `${label}: ${counts ?? "изменений нет"}`;
+  return parts;
 }
 
 /** «Готово за 1 мин 12 с» or «Не удалось за 8 с». */
@@ -174,17 +180,33 @@ export function reportHeadline(report: SyncReport): string {
   return `${prefix} за ${formatDuration(report.durationMs)}`;
 }
 
-/** The direction lines of a finished sync; one «ничего не изменилось» line when both are empty. */
-export function reportLines(report: SyncReport): string[] {
+/** The structured body of a finished sync, used by the report cards on both screens. */
+export function reportBody(report: SyncReport): ReportBody {
   const changedPhone = report.toPhone !== null && hasChanges(report.toPhone);
   const changedDesktop = report.toDesktop !== null && hasChanges(report.toDesktop);
   if (!changedPhone && !changedDesktop) {
-    return ["Изменений нет — устройства уже совпадали"];
+    return { kind: "empty", text: "Изменений нет — устройства уже совпадали" };
   }
-  return [
-    directionLine("Компьютер → телефон", report.toPhone),
-    directionLine("Телефон → компьютер", report.toDesktop),
-  ];
+  const direction = (label: string, summary: ApplySummary | null): ReportDirection => ({
+    label,
+    items: summary === null ? [] : summaryCountItems(summary),
+  });
+  return {
+    kind: "directions",
+    directions: [
+      direction("Компьютер → телефон", report.toPhone),
+      direction("Телефон → компьютер", report.toDesktop),
+    ],
+  };
+}
+
+/** The direction lines of a finished sync; one «ничего не изменилось» line when both are empty. */
+export function reportLines(report: SyncReport): string[] {
+  const body = reportBody(report);
+  if (body.kind === "empty") return [body.text];
+  return body.directions.map(
+    ({ label, items }) => `${label}: ${items.length === 0 ? "изменений нет" : items.join(", ")}`,
+  );
 }
 
 function isSummary(value: unknown): value is ApplySummary {

@@ -13,6 +13,7 @@ import {
   parseSyncReport,
   phoneActivityLine,
   progressLine,
+  reportBody,
   reportHeadline,
   reportLines,
   serverActionLine,
@@ -164,6 +165,59 @@ describe("device sync view texts", () => {
       "Компьютер → телефон: вакансии 1004, контакты 2004, картинки 895, метки и заметки 964, теги 22, привязки тегов 310, скрытые работодатели 3, OCR 1734",
       "Телефон → компьютер: изменений нет",
     ]);
+  });
+
+  it("splits a two-way report into labelled directions and count chips", () => {
+    const result = report({
+      toPhone: summary({
+        stubs: 10,
+        vacancies: 994,
+        contacts: 2004,
+        images: 895,
+        state: 964,
+        tags: 22,
+        links: 310,
+        hidden: 3,
+        ocr: 1734,
+      }),
+    });
+    expect(reportBody(result)).toEqual({
+      kind: "directions",
+      directions: [
+        {
+          label: "Компьютер → телефон",
+          items: [
+            "вакансии 1004",
+            "контакты 2004",
+            "картинки 895",
+            "метки и заметки 964",
+            "теги 22",
+            "привязки тегов 310",
+            "скрытые работодатели 3",
+            "OCR 1734",
+          ],
+        },
+        { label: "Телефон → компьютер", items: [] },
+      ],
+    });
+  });
+
+  it("returns the empty report body when both directions have no changes", () => {
+    expect(reportBody(report({ durationMs: 8000 }))).toEqual({
+      kind: "empty",
+      text: "Изменений нет — устройства уже совпадали",
+    });
+  });
+
+  it("keeps dropped rows and their order in the report body", () => {
+    const result = report({ toDesktop: summary({ state: 1, dropped: 2 }) });
+    expect(reportBody(result)).toEqual({
+      kind: "directions",
+      directions: [
+        { label: "Компьютер → телефон", items: [] },
+        { label: "Телефон → компьютер", items: ["метки и заметки 1", "пропущено 2"] },
+      ],
+    });
   });
 
   it("says nothing changed when both directions are empty", () => {
