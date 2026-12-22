@@ -1299,6 +1299,14 @@ h1 {
   text-align: center;
 }
 
+.contact-kind-unp {
+  width: auto;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 .contact-body {
   display: flex;
   flex-direction: column;

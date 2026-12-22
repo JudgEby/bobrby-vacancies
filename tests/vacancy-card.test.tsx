@@ -83,12 +83,43 @@ describe("VacancyCard", () => {
     expect(html).toContain('href="mailto:hr%20@example.by"');
   });
 
-  it("renders no contacts block at all when there are none", () => {
-    expect(render()).not.toContain("распознано автоматически");
+  it("renders no contacts block when there is neither a contact nor a UNP", () => {
+    const html = render({ unp: null });
+    expect(html).not.toContain("card-contacts");
+    expect(html).not.toContain("распознано автоматически");
+  });
+
+  it("shows the employer's UNP as the last contact with its own copy button", () => {
+    const html = render({
+      unp: "790795900",
+      contacts: [contact({ id: 1, value: "+375291111111" })],
+    });
+    expect(html).toContain("УНП");
+    expect(html).toContain('aria-label="Скопировать УНП: 790795900"');
+    expect(html.match(/class="copy-button"/g)).toHaveLength(2);
+    expect(html.indexOf("790795900")).toBeGreaterThan(html.indexOf("+375291111111"));
+    expect(html).toContain("распознано автоматически");
+    expect(html).not.toContain('href="tel:790795900"');
+    expect(html).not.toContain('href="mailto:790795900"');
+  });
+
+  it("shows a UNP-only contacts block without the recognition caption", () => {
+    const html = render({ unp: "790795900", contacts: [] });
+    expect(html).toContain("card-contacts");
+    expect(html).toContain("790795900");
+    expect(html).toContain('aria-label="Скопировать УНП: 790795900"');
+    expect(html).not.toContain("распознано автоматически");
+  });
+
+  it("treats an empty UNP as absent", () => {
+    const html = render({ unp: "", contacts: [] });
+    expect(html).not.toContain("card-contacts");
+    expect(html).not.toContain("УНП");
   });
 
   it("gives every contact its own copy button", () => {
     const html = render({
+      unp: null,
       contacts: [
         contact({ id: 1, value: "+375291111111" }),
         contact({ id: 2, value: "+375292222222" }),

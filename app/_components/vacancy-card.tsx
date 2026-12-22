@@ -6,6 +6,7 @@ import type { VacancyContactRow, VacancySummary, VacancyTab } from "@/lib/reposi
 import { EMPTY_TAG_FILTER, tagFilterParams, type TagFilterState } from "@/lib/tag-filter";
 
 import { CopyButton } from "./copy-button";
+import { UnpContact } from "./unp-contact";
 import { VacancyActions } from "./vacancy-actions";
 import { VacancyNote } from "./vacancy-note";
 import { VacancyTags } from "./vacancy-tags";
@@ -103,6 +104,7 @@ export function VacancyCard({
   /** The batch takes this card off the tab: it plays the goodbye animation. */
   leaving?: boolean;
 }) {
+  const unp = vacancy.unp !== null && vacancy.unp !== "" ? vacancy.unp : null;
   const meta = [vacancy.company, vacancy.city, formatPublished(vacancy.publishedAt, now)].filter(
     (part): part is string => part !== null && part !== "",
   );
@@ -174,14 +176,17 @@ export function VacancyCard({
         <p className="card-contact-name">{vacancy.contactName}</p>
       ) : null}
 
-      {vacancy.contacts.length > 0 ? (
+      {vacancy.contacts.length > 0 || unp !== null ? (
         <>
           <ul className="card-contacts">
             {vacancy.contacts.map((contact) => (
               <Contact key={contact.id} contact={contact} />
             ))}
+            {unp === null ? null : <UnpContact unp={unp} />}
           </ul>
-          <p className="card-caption">распознано автоматически</p>
+          {vacancy.contacts.length > 0 ? (
+            <p className="card-caption">распознано автоматически</p>
+          ) : null}
         </>
       ) : null}
 
