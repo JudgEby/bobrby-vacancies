@@ -303,15 +303,22 @@ phone's clock (or reverse, on the desktop) raises a warning in the report
 ## UI
 
 - Desktop: «Синхронизация» in the sidebar footer opens `/sync`
-  (`DeviceSyncScreen`, role host). Idle: «Принимать телефон», the last sync
-  time, the saved `lastReport` under «Прошлая синхронизация» and the paired
-  phones with «Забыть». Waiting: the code with the countdown «Код действует
-  ещё 4:32», or «Код истёк» / «Слишком много неверных попыток» with «Новый
-  код»; the manual address; the shared `DeviceSyncProgress` block (bar, stage
-  line, percent, «идёт 0:14», the phone's reported activity); the
-  pending-replace box; done with the report headline and direction lines
-  (`ReportBlock`). A plain browser without `window.bobrbyApp` says sync is
-  available in the apps. The Next dev page `app/sync/page.tsx` does the same.
+  (`DeviceSyncScreen`, role host). Every state sits in `.device-sync-card`
+  cards with the shared `.device-sync-button` kinds (primary, secondary,
+  danger, danger-quiet). Idle: «Принимать телефон», the hint, the last sync
+  time and the saved `lastReport` card («Прошлая синхронизация») with
+  direction blocks and count chips. Waiting: the code block with the countdown
+  «Код действует ещё 4:32», or «Код истёк» / «Слишком много неверных попыток»
+  with the primary «Новый код»; a separate manual-address block; the shared
+  `DeviceSyncProgress` card (stage line, percent, «идёт 0:14», the phone's
+  reported activity); a warning card for a pending replace with «Подтвердить»
+  (danger) / «Отклонить»; done with the report card. The paired phones card
+  shows «Забыть» at rest and replaces it with «Забыть телефон «…»?» /
+  «Забыть» / «Отмена» after the first click. `ReportBlock` renders
+  `reportBody` (`lib/device-sync-view.ts`): two labelled direction blocks with
+  `.device-sync-count` chips or «изменений нет». A plain browser without
+  `window.bobrbyApp` says sync is available in the apps. The Next dev page
+  `app/sync/page.tsx` does the same.
 - Leaving `/sync` does not abort a running sync: the unmount calls
   `leave()` (`deviceSync.leave`). The controller sets `autoClose` when a sync
   is busy, and once the sync settles (`done`/`failed`/`lost`) it stops the
@@ -342,17 +349,29 @@ phone's clock (or reverse, on the desktop) raises a warning in the report
 - Android: the same screen with role guest. `DeviceSyncGuestState` carries
   `progress`, `startedAt`, `peerActivity`, `serverPhase`, `result`
   (`SyncReport | null`, its `warning` inside), `lastReport`, `prefillAddress`,
-  `message`. The guest bridge keeps the paired row in memory while a sync runs
-  and `state()` returns the live progress without touching the database queue,
-  so the phone screen keeps counting elapsed time and updating the stage while
-  `applyOwnerPackage` / `applyImages` hold that queue. The guest screen shows
-  the shared `DeviceSyncProgress` with the phone's own stage line and
-  `serverActionLine(state.serverPhase)` (or the computer's own progress line),
-  the report block after a sync, «Прошлая синхронизация» when idle, and the
-  pairing form prefilled with `prefillAddress` after a pairing loss. The boot
-  (`bootFromDriver`) builds the guest bridge from the repositories,
-  CapacitorHttp and the native discovery plugin; `web/src/native.ts` passes it
-  to the app runtime.
+  `message` and `messageTone` (`info` | `warning` | `error` | null). The guest
+  bridge keeps the paired row in memory while a sync runs and `state()` returns
+  the live progress without touching the database queue, so the phone screen
+  keeps counting elapsed time and updating the stage while `applyOwnerPackage`
+  / `applyImages` hold that queue. Unpaired: the two-step instruction, the
+  search card («Найти компьютер» / «Ищу компьютеры…»), the found-computers list
+  with a highlighted selected row, an empty-search hint, the «или ввести
+  вручную» divider and a form with labels above the fields; `prefillAddress`
+  fills the address after a pairing loss. Paired: the computer card with the
+  last sync time, primary «Синхронизировать», secondary «Заменить данные…» and
+  «Найти компьютер заново» / «Ищу компьютер…», the «Опасная зона» card with
+  «Забыть компьютер» asking for confirmation, the shared `DeviceSyncProgress`
+  with the phone's own stage line and `serverActionLine(state.serverPhase)`
+  (or the computer's own progress line), the report block after a sync and
+  «Прошлая синхронизация» when idle. The first-sync and replace choice uses
+  radio cards (`merge` selected by default with «Рекомендуется»; replacements
+  carry «Сотрёт данные телефона/компьютера» badges); «Продолжить» starts
+  `merge` at once but opens a warning confirmation for either replacement, and
+  only the confirm button calls `sync(mode)`. `ToneMessage` styles `info` as a
+  calm notice, `warning` as a warm notice and `error` (or a missing tone) as
+  the red error block. The boot (`bootFromDriver`) builds the guest bridge from
+  the repositories, CapacitorHttp and the native discovery plugin;
+  `web/src/native.ts` passes it to the app runtime.
 - `electron/ipc-backend.ts` commands: `deviceSync.state`, `deviceSync.open`,
   `deviceSync.close`, `deviceSync.leave`, `deviceSync.forget`,
   `deviceSync.answerReplace`, `deviceSync.newCode`, `deviceSync.acknowledge`.
@@ -360,9 +379,12 @@ phone's clock (or reverse, on the desktop) raises a warning in the report
   responder, persists the report, and closes both on explicit «Отменить»,
   after a sync settled when the owner had left, on window close and before
   quit.
-- A failed guest sync stays in `DeviceSyncGuestState.message` (the bridge
-  does not also throw it), so the screen renders the error once; the pairing
-  form still reports its own errors through the local `error` banner.
+- A failed guest sync stays in `DeviceSyncGuestState.message` with
+  `messageTone: "error"` (the bridge does not also throw it), so the screen
+  renders the error once; the pairing form still reports its own errors through
+  the local `error` banner. «Адрес компьютера обновлён» carries `info`,
+  «Компьютер не найден в сети» carries `warning`, and pairing loss carries
+  `error`.
 - Transport failures on the phone read «Компьютер не отвечает — проверьте, что
   на нём открыт экран «Синхронизация» и оба устройства в одной сети Wi-Fi.»
   instead of the raw platform error. A 409 «Синхронизация не идёт» (the

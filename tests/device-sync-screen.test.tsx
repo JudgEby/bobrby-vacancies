@@ -105,13 +105,21 @@ describe("DeviceSyncScreen (desktop host)", () => {
         ],
       }),
     );
+    expect(html).toContain('class="device-sync-card device-sync-idle"');
     expect(html).toContain("Принимать телефон");
+    expect(html).toMatch(
+      /<button[^>]*class="device-sync-button device-sync-button-primary"[^>]*>Принимать телефон<\/button>/,
+    );
     expect(html).toContain("Последняя синхронизация");
+    expect(html).toContain('class="device-sync-card device-sync-devices"');
     expect(html).toContain("Подключённые телефоны");
     expect(html).toContain("realme");
-    expect(html).toContain("Забыть");
+    expect(html).toMatch(
+      /<button[^>]*class="device-sync-button device-sync-button-danger-quiet"[^>]*>Забыть<\/button>/,
+    );
     expect(html).toContain("ещё не синхронизировался");
     expect(html).not.toContain("Введите этот код");
+    expect(html).not.toContain("Забыть телефон");
   });
 
   it("waiting shows the code, the expiry and the manual address", () => {
@@ -124,11 +132,17 @@ describe("DeviceSyncScreen (desktop host)", () => {
         url: "http://192.168.1.5:51823",
       }),
     );
+    expect(html).toContain('class="device-sync-card device-sync-waiting"');
+    expect(html).toContain('class="device-sync-code-block"');
     expect(html).toContain("Введите этот код на телефоне:");
-    expect(html).toContain("482913");
+    expect(html).toContain('<p class="device-sync-code" aria-label="Код подключения">482913</p>');
     expect(html).toContain("Код действует ещё 5:00");
-    expect(html).toContain("http://192.168.1.5:51823");
-    expect(html).toContain("Отменить");
+    expect(html).toContain(
+      '<p class="device-sync-address-value"><code>http://192.168.1.5:51823</code></p>',
+    );
+    expect(html).toMatch(
+      /<button[^>]*class="device-sync-button device-sync-button-secondary"[^>]*>Отменить<\/button>/,
+    );
     expect(html).not.toContain("Принимать телефон");
   });
 
@@ -143,7 +157,9 @@ describe("DeviceSyncScreen (desktop host)", () => {
       }),
     );
     expect(html).toContain("Код истёк");
-    expect(html).toContain("Новый код");
+    expect(html).toMatch(
+      /<button[^>]*class="device-sync-button device-sync-button-primary"[^>]*>Новый код<\/button>/,
+    );
     expect(html).not.toContain("482913");
   });
 
@@ -173,9 +189,10 @@ describe("DeviceSyncScreen (desktop host)", () => {
         startedAt: "2026-12-21T11:59:46.000Z",
       }),
     );
+    expect(html).toContain("device-sync-progress-head");
     expect(html).toContain("Принимаю картинки: 300 из 895");
-    expect(html).toContain("37%");
-    expect(html).toContain("идёт 0:14");
+    expect(html).toContain('<span class="device-sync-percent">37%</span>');
+    expect(html).toContain('<span class="device-sync-elapsed">идёт 0:14</span>');
     expect(html).toContain("Телефон сохраняет данные…");
     expect(html).toContain('role="progressbar"');
   });
@@ -237,9 +254,15 @@ describe("DeviceSyncScreen (desktop host)", () => {
         pendingReplace: { deviceId: "phone-1", deviceName: "realme" },
       }),
     );
+    expect(html).toContain('class="device-sync-card device-sync-confirm"');
+    expect(html).toContain('role="alertdialog"');
     expect(html).toContain("Телефон «realme» просит заменить данные на компьютере");
-    expect(html).toContain("Подтвердить");
-    expect(html).toContain("Отклонить");
+    expect(html).toMatch(
+      /<button[^>]*class="device-sync-button device-sync-button-danger"[^>]*>Подтвердить<\/button>/,
+    );
+    expect(html).toMatch(
+      /<button[^>]*class="device-sync-button device-sync-button-secondary"[^>]*>Отклонить<\/button>/,
+    );
   });
 
   it("a finished sync shows the summary and the message", () => {
@@ -281,7 +304,9 @@ describe("DeviceSyncScreen (desktop host)", () => {
     expect(html).toContain("Компьютер → телефон");
     expect(html).toContain("изменений нет");
     expect(html).toContain("Замена данных подтверждена");
-    expect(html).toContain("Закрыть");
+    expect(html).toMatch(
+      /<button[^>]*class="device-sync-button device-sync-button-secondary"[^>]*>Закрыть<\/button>/,
+    );
   });
 
   it("shows the catalogue progress while a sync is running", () => {

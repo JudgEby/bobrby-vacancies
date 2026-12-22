@@ -161,6 +161,7 @@ function HostSyncScreen({
   const [state, setState] = useState<DeviceSyncState | null>(initialState ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [forgetConfirmId, setForgetConfirmId] = useState<string | null>(null);
   const clock = now ?? new Date();
   const bridgeRef = useRef(resolvedBridge);
   const { refresh } = useRuntime();
@@ -214,6 +215,11 @@ function HostSyncScreen({
       .finally(() => setBusy(false));
   };
 
+  const forget = (id: string): void => {
+    setForgetConfirmId(null);
+    run((active) => active.forget(id));
+  };
+
   if (resolvedBridge === null) {
     return (
       <main className="shell device-sync">
@@ -240,24 +246,51 @@ function HostSyncScreen({
     state.expiresAt === null ? null : Math.max(0, Date.parse(state.expiresAt) - clock.getTime());
 
   const devices = state.devices.length > 0 && (
-    <section className="device-sync-devices">
+    <section className="device-sync-card device-sync-devices">
       <h2>Подключённые телефоны</h2>
       <ul>
         {state.devices.map((device) => (
           <li key={device.id}>
-            <span className="device-sync-name">{device.name}</span>
-            <span className="device-sync-when">
-              {device.lastSyncAt === null
-                ? "ещё не синхронизировался"
-                : `последняя синхронизация: ${formatPublished(device.lastSyncAt, clock)}`}
-            </span>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => run((active) => active.forget(device.id))}
-            >
-              Забыть
-            </button>
+            <div className="device-sync-device-line">
+              <span className="device-sync-name">{device.name}</span>
+              <span className="device-sync-when">
+                {device.lastSyncAt === null
+                  ? "ещё не синхронизировался"
+                  : `последняя синхронизация: ${formatPublished(device.lastSyncAt, clock)}`}
+              </span>
+            </div>
+            {forgetConfirmId === device.id ? (
+              <div className="device-sync-row-confirm">
+                <span>Забыть телефон «{device.name}»?</span>
+                <div className="device-sync-choice-actions">
+                  <button
+                    type="button"
+                    className="device-sync-button device-sync-button-danger"
+                    disabled={busy}
+                    onClick={() => forget(device.id)}
+                  >
+                    Забыть
+                  </button>
+                  <button
+                    type="button"
+                    className="device-sync-button device-sync-button-secondary"
+                    disabled={busy}
+                    onClick={() => setForgetConfirmId(null)}
+                  >
+                    Отмена
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="device-sync-button device-sync-button-danger-quiet"
+                disabled={busy}
+                onClick={() => setForgetConfirmId(device.id)}
+              >
+                Забыть
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -266,12 +299,14 @@ function HostSyncScreen({
 
   return (
     <main className="shell device-sync">
-      <h1>Синхронизация с телефоном</h1>
-      <p className="device-sync-lead">
-        Метки, заметки, тэги, скрытые работодатели, вакансии, контакты и картинки переезжают
-        между этим компьютером и телефоном по домашней сети Wi-Fi. Интернет и аккаунты не
-        нужны.
-      </p>
+      <header className="device-sync-header">
+        <h1>Синхронизация с телефоном</h1>
+        <p className="device-sync-lead">
+          Метки, заметки, теги, скрытые работодатели, вакансии, контакты и картинки переезжают
+          между этим компьютером и телефоном по домашней сети Wi-Fi. Интернет и аккаунты не
+          нужны.
+        </p>
+      </header>
 
       {error !== null && (
         <p className="device-sync-error" role="alert">
@@ -280,26 +315,28 @@ function HostSyncScreen({
       )}
 
       {!state.open && (
-        <section className="device-sync-idle">
-          <button
-            type="button"
-            className="device-sync-start"
-            disabled={busy}
-            onClick={() => run((active) => active.open())}
-          >
-            Принимать телефон
-          </button>
-          <p className="device-sync-hint">
-            Телефон должен быть в той же сети Wi-Fi. Пока окно закрыто, компьютер никого не
-            слушает.
-          </p>
-          {state.lastSyncAt !== null && (
-            <p className="device-sync-last">
-              Последняя синхронизация: {formatPublished(state.lastSyncAt, clock)}
+        <>
+          <section className="device-sync-card device-sync-idle">
+            <button
+              type="button"
+              className="device-sync-button device-sync-button-primary"
+              disabled={busy}
+              onClick={() => run((active) => active.open())}
+            >
+              Принимать телефон
+            </button>
+            <p className="device-sync-hint">
+              Телефон должен быть в той же сети Wi-Fi. Пока окно закрыто, компьютер никого не
+              слушает.
             </p>
-          )}
+            {state.lastSyncAt !== null && (
+              <p className="device-sync-last">
+                Последняя синхронизация: {formatPublished(state.lastSyncAt, clock)}
+              </p>
+            )}
+          </section>
           {state.lastReport !== null && (
-            <section className="device-sync-last-report">
+            <section className="device-sync-card device-sync-last-report">
               <h2>Прошлая синхронизация</h2>
               <ReportBlock report={state.lastReport} />
               <p className="device-sync-when">
@@ -307,70 +344,106 @@ function HostSyncScreen({
               </p>
             </section>
           )}
-        </section>
+        </>
       )}
 
       {state.open && (
-        <section className="device-sync-waiting">
-          {codeLive && (
-            <>
-              <p className="device-sync-label">Введите этот код на телефоне:</p>
-              <p className="device-sync-code" aria-label="Код подключения">
-                {state.code}
-              </p>
-              {remainingMs !== null && (
-                <p className="device-sync-expires">
-                  Код действует ещё {formatElapsed(remainingMs)}
+        <>
+          <section className="device-sync-card device-sync-waiting">
+            {codeLive && (
+              <div className="device-sync-code-block">
+                <p className="device-sync-label">Введите этот код на телефоне:</p>
+                <p className="device-sync-code" aria-label="Код подключения">
+                  {state.code}
                 </p>
-              )}
-            </>
-          )}
-          {!codeLive && (
-            <div className="device-sync-renew">
-              <p className="device-sync-code-expired" role="status">
-                {state.codeBlocked ? "Слишком много неверных попыток" : "Код истёк"}
-              </p>
-              <p className="device-sync-expires">
-                Нажмите «Новый код» — телефон вводит новый код без закрытия окна.
-              </p>
+                {remainingMs !== null && (
+                  <p className="device-sync-expires">
+                    Код действует ещё {formatElapsed(remainingMs)}
+                  </p>
+                )}
+              </div>
+            )}
+            {!codeLive && (
+              <div className="device-sync-renew">
+                <p className="device-sync-code-expired" role="status">
+                  {state.codeBlocked ? "Слишком много неверных попыток" : "Код истёк"}
+                </p>
+                <p className="device-sync-expires">
+                  Нажмите «Новый код» — телефон вводит новый код без закрытия окна.
+                </p>
+                <button
+                  type="button"
+                  className="device-sync-button device-sync-button-primary"
+                  disabled={busy}
+                  onClick={() => run((active) => active.newCode())}
+                >
+                  Новый код
+                </button>
+              </div>
+            )}
+            {state.url !== null && (
+              <div className="device-sync-address">
+                <p className="device-sync-address-label">
+                  Если телефон не находит компьютер сам, введите адрес:
+                </p>
+                <p className="device-sync-address-value">
+                  <code>{state.url}</code>
+                </p>
+              </div>
+            )}
+
+            {syncing && (
+              <div className="device-sync-progress-card">
+                <DeviceSyncProgress
+                  progress={state.progress}
+                  stageLine={
+                    state.progress !== null ? hostProgressLine(state.progress) : "Ожидаю телефон…"
+                  }
+                  peerLine={phoneActivityLine(state.peerActivity)}
+                  startedAt={state.startedAt}
+                  clock={clock}
+                />
+              </div>
+            )}
+
+            {state.message !== null && !syncing && (
+              <p className="device-sync-message">{state.message}</p>
+            )}
+
+            {state.result !== null && (
+              <div className="device-sync-result-card">
+                <ReportBlock report={state.result} />
+              </div>
+            )}
+
+            <div className="device-sync-waiting-footer">
               <button
                 type="button"
-                className="device-sync-start"
+                className="device-sync-button device-sync-button-secondary"
                 disabled={busy}
-                onClick={() => run((active) => active.newCode())}
+                onClick={() => run((active) => active.close())}
               >
-                Новый код
+                {state.result !== null ? "Закрыть" : "Отменить"}
               </button>
             </div>
-          )}
-          {state.url !== null && (
-            <p className="device-sync-address">
-              Если телефон не находит компьютер сам, введите адрес: <code>{state.url}</code>
-            </p>
-          )}
-
-          {syncing && (
-            <DeviceSyncProgress
-              progress={state.progress}
-              stageLine={
-                state.progress !== null ? hostProgressLine(state.progress) : "Ожидаю телефон…"
-              }
-              peerLine={phoneActivityLine(state.peerActivity)}
-              startedAt={state.startedAt}
-              clock={clock}
-            />
-          )}
+          </section>
 
           {state.pendingReplace !== null && (
-            <div className="device-sync-confirm" role="alertdialog" aria-label="Подтверждение замены">
+            <section
+              className="device-sync-card device-sync-confirm"
+              role="alertdialog"
+              aria-label="Подтверждение замены"
+            >
+              <h2 className="device-sync-card-title">Заменить данные на компьютере?</h2>
               <p>
                 Телефон «{state.pendingReplace.deviceName}» просит заменить данные на
-                компьютере своими. Ваши метки, заметки, тэги, вакансии и картинки на
+                компьютере своими. Ваши метки, заметки, теги, вакансии и картинки на
                 компьютере будут заменены.
               </p>
               <div className="device-sync-confirm-buttons">
                 <button
                   type="button"
+                  className="device-sync-button device-sync-button-danger"
                   disabled={busy}
                   onClick={() => run((active) => active.answerReplace(true))}
                 >
@@ -378,30 +451,16 @@ function HostSyncScreen({
                 </button>
                 <button
                   type="button"
+                  className="device-sync-button device-sync-button-secondary"
                   disabled={busy}
                   onClick={() => run((active) => active.answerReplace(false))}
                 >
                   Отклонить
                 </button>
               </div>
-            </div>
+            </section>
           )}
-
-          {state.message !== null && !syncing && (
-            <p className="device-sync-message">{state.message}</p>
-          )}
-
-          {state.result !== null && <ReportBlock report={state.result} />}
-
-          <button
-            type="button"
-            className="device-sync-stop"
-            disabled={busy}
-            onClick={() => run((active) => active.close())}
-          >
-            {state.result !== null ? "Закрыть" : "Отменить"}
-          </button>
-        </section>
+        </>
       )}
 
       {devices}
