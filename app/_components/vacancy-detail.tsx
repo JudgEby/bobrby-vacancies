@@ -3,6 +3,7 @@ import { formatPublished } from "@/lib/format";
 import type { DetailPageContact } from "@/lib/detail-page";
 import type { VacancyDetail as VacancyDetailRow } from "@/lib/repository";
 
+import { CallButton, ShareButton } from "./android-actions";
 import { CopyButton } from "./copy-button";
 import { UnpContact } from "./unp-contact";
 import { VacancyActions } from "./vacancy-actions";
@@ -39,6 +40,7 @@ function DetailContact({ contact }: { contact: DetailPageContact }) {
         )}
       </span>
       <CopyButton value={text} what={kindLabel} />
+      {contact.kind === "phone" ? <CallButton number={text} /> : null}
     </li>
   );
 }
@@ -95,11 +97,19 @@ export function VacancyDetail({
           {vacancy.isNew ? <span className="badge badge-new">новое</span> : null}
           {mark !== null ? <span className="badge badge-mark">{mark}</span> : null}
         </p>
-        <h1 className="detail-title">
-          <a href={vacancy.url} target="_blank" rel="noreferrer">
-            {vacancy.title}
-          </a>
-        </h1>
+        <div className="detail-title-row">
+          <h1 className="detail-title">
+            <a href={vacancy.url} target="_blank" rel="noreferrer">
+              {vacancy.title}
+            </a>
+          </h1>
+          <ShareButton
+            title={vacancy.title}
+            descriptionText={vacancy.descriptionText}
+            url={vacancy.url}
+            contacts={contacts}
+          />
+        </div>
 
         {meta.length === 0 ? null : (
           <p className="detail-meta">

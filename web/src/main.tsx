@@ -41,6 +41,7 @@ async function start(): Promise<void> {
           subscribeResume={runtime.subscribeResume}
           deviceSyncRole={runtime.deviceSyncRole}
           guestSyncBridge={runtime.guestSyncBridge}
+          actions={runtime.actions}
         />
       </StrictMode>,
     );

@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import type { AppDataClient, ListScreenParams } from "@/app/_data/app-data";
 import { httpAppDataClient } from "@/app/_data/http-client";
 import { AppRuntimeProvider, type AppRuntime } from "@/app/_ui/runtime";
+import type { AndroidActions } from "@/lib/android-actions";
 import type { DeviceSyncGuestBridge } from "@/lib/device-sync-types";
 
 export function isInternalPath(href: string): boolean {
@@ -54,11 +55,13 @@ export function ViteRuntimeProvider({
   client = httpAppDataClient,
   deviceSyncRole,
   guestSyncBridge,
+  actions,
 }: {
   children: ReactNode;
   client?: AppDataClient;
   deviceSyncRole?: "host" | "guest";
   guestSyncBridge?: DeviceSyncGuestBridge | null;
+  actions?: AndroidActions;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -79,8 +82,19 @@ export function ViteRuntimeProvider({
       clientNavigation: true,
       ...(deviceSyncRole === undefined ? {} : { deviceSyncRole }),
       ...(guestSyncBridge === undefined ? {} : { guestSyncBridge }),
+      ...(actions === undefined ? {} : { actions }),
     }),
-    [client, location.pathname, location.search, refresh, version, navigate, deviceSyncRole, guestSyncBridge],
+    [
+      client,
+      location.pathname,
+      location.search,
+      refresh,
+      version,
+      navigate,
+      deviceSyncRole,
+      guestSyncBridge,
+      actions,
+    ],
   );
 
   return <AppRuntimeProvider value={value}>{children}</AppRuntimeProvider>;

@@ -5,6 +5,7 @@ import { formatDayMonth, formatDaysAgo, formatPublished } from "@/lib/format";
 import type { VacancyContactRow, VacancySummary, VacancyTab } from "@/lib/repository";
 import { EMPTY_TAG_FILTER, tagFilterParams, type TagFilterState } from "@/lib/tag-filter";
 
+import { CallButton, ShareButton } from "./android-actions";
 import { CopyButton } from "./copy-button";
 import { UnpContact } from "./unp-contact";
 import { VacancyActions } from "./vacancy-actions";
@@ -70,6 +71,7 @@ function Contact({ contact }: { contact: VacancyContactRow }) {
         )}
       </span>
       <CopyButton value={text} what={kindLabel} />
+      {contact.kind === "phone" ? <CallButton number={text} /> : null}
     </li>
   );
 }
@@ -166,6 +168,12 @@ export function VacancyCard({
         >
           на сайте ↗
         </a>
+        <ShareButton
+          title={vacancy.title}
+          descriptionText={vacancy.descriptionText}
+          url={vacancy.url}
+          contacts={vacancy.contacts}
+        />
       </h2>
 
       {meta.length > 0 ? <p className="card-meta">{meta.join(" · ")}</p> : null}

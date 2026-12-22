@@ -1,3 +1,4 @@
+import { createNativeActionsBridge } from "@/adapters/capacitor/actions-native";
 import { bootCapacitorClient } from "@/adapters/capacitor/boot";
 import type { CapacitorUpdater } from "@/adapters/capacitor/updater";
 import type { BobrbyUpdaterBridge } from "@/lib/update-types";
@@ -31,5 +32,6 @@ export async function bootNative(): Promise<NativeRuntime> {
     subscribeResume: booted.subscribeResume,
     deviceSyncRole: "guest",
     guestSyncBridge: booted.deviceSync,
+    actions: createNativeActionsBridge(),
   };
 }

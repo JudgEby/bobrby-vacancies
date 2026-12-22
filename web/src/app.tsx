@@ -4,6 +4,7 @@ import { HashRouter, Route, Routes, useLocation, useNavigationType } from "react
 import { Sidebar } from "@/app/_components/sidebar";
 import type { AppDataClient } from "@/app/_data/app-data";
 import { useRuntime } from "@/app/_ui/runtime";
+import type { AndroidActions } from "@/lib/android-actions";
 import { scaleFactor, TEXT_SCALE_PROPERTY } from "@/lib/text-scale";
 
 import { AboutRoute } from "./routes/about-route";
@@ -120,11 +121,13 @@ export function App({
   subscribeResume,
   deviceSyncRole,
   guestSyncBridge,
+  actions,
 }: {
   client?: AppDataClient;
   subscribeResume?: (handler: () => void) => () => void;
   deviceSyncRole?: "host" | "guest";
   guestSyncBridge?: import("@/lib/device-sync-types").DeviceSyncGuestBridge | null;
+  actions?: AndroidActions;
 }) {
   return (
     <HashRouter>
@@ -133,6 +136,7 @@ export function App({
         client={client}
         deviceSyncRole={deviceSyncRole}
         guestSyncBridge={guestSyncBridge}
+        actions={actions}
       >
         <ResumeRefresh subscribeResume={subscribeResume} />
         <Frame>

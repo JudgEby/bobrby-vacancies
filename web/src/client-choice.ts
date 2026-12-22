@@ -1,5 +1,6 @@
 import { createDesktopAppDataClient } from "@/app/_data/desktop-client";
 import type { AppDataClient } from "@/app/_data/app-data";
+import type { AndroidActions } from "@/lib/android-actions";
 import type { DeviceSyncGuestBridge } from "@/lib/device-sync-types";
 import type { BobrbyAppBridge } from "@/lib/desktop-bridge";
 
@@ -9,6 +10,8 @@ export interface NativeRuntime {
   subscribeResume(handler: () => void): () => void;
   deviceSyncRole?: "host" | "guest";
   guestSyncBridge?: DeviceSyncGuestBridge | null;
+  /** Android's dialer and share sheet; other runtimes leave it out. */
+  actions?: AndroidActions;
 }
 
 /**

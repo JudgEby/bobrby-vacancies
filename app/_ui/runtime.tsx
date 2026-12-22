@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 
 import type { AppDataClient } from "@/app/_data/app-data";
 import { httpAppDataClient } from "@/app/_data/http-client";
+import type { AndroidActions } from "@/lib/android-actions";
 import type { DeviceSyncGuestBridge } from "@/lib/device-sync-types";
 
 /**
@@ -27,6 +28,8 @@ export interface AppRuntime {
   deviceSyncRole?: "host" | "guest";
   /** The phone's sync bridge; the desktop resolves its own through the preload window. */
   guestSyncBridge?: DeviceSyncGuestBridge | null;
+  /** Android's dialer and share sheet; absent on desktop and in the plain browser. */
+  actions?: AndroidActions;
 }
 
 export const defaultRuntime: AppRuntime = {

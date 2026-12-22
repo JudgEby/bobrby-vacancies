@@ -1341,6 +1341,71 @@ h1 {
   color: var(--accent);
 }
 
+/* Android-only actions: «позвонить» beside a phone and the share icon. */
+.contact-call {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--accent);
+  border-radius: 4px;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.contact-call:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.share-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: 0.45rem;
+  vertical-align: middle;
+}
+
+.share-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.share-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.contact-action-error {
+  color: var(--warn);
+  font-size: 0.75rem;
+}
+
+.detail-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.detail-title-row .detail-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-title-row .share-control {
+  margin-left: 0;
+  padding-top: 0.25rem;
+}
+
 .card-caption {
   margin: 0;
   color: var(--muted);
@@ -2362,9 +2427,15 @@ h1 {
     align-items: flex-start;
   }
 
-  .copy-button {
+  .copy-button,
+  .contact-call {
     min-height: 2rem;
     padding: 0.3rem 0.55rem;
+  }
+
+  .share-button {
+    width: 2.25rem;
+    height: 2.25rem;
   }
 
   .bulk-bar-spacer {
