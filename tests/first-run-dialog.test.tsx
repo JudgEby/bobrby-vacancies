@@ -11,6 +11,7 @@ describe("FirstRunDialog", () => {
   it("asks the first-run question with the two choices", () => {
     const html = render();
     expect(html).toContain("Обновить вакансии или синхронизировать?");
+    expect(html).toContain("Список вакансий пока пуст.");
     expect(html).toContain(">Обновить сейчас</button>");
     expect(html).toContain(">Синхронизировать</button>");
   });

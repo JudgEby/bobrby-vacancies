@@ -5,3 +5,8 @@
 export function closesDrawerOnEscape(key: string, openDialogs: number): boolean {
   return key === "Escape" && openDialogs === 0;
 }
+
+/** A modal question that must be answered keeps its dialog open on Escape. */
+export function keepDialogOpen(event: { preventDefault(): void }): void {
+  event.preventDefault();
+}

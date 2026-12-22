@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef } from "react";
 
+import { keepDialogOpen } from "@/app/_ui/escape";
+
 export interface FirstRunDialogProps {
   /** The owner chose to start the first crawl now. */
   onUpdate: () => void;
@@ -33,13 +35,13 @@ export function FirstRunDialog({ onUpdate, onSync }: FirstRunDialogProps) {
       ref={dialog}
       className="undo-dialog first-run-dialog"
       aria-labelledby={titleId}
-      onCancel={(event) => event.preventDefault()}
+      onCancel={keepDialogOpen}
     >
       <h2 id={titleId} className="undo-dialog-title">
         Обновить вакансии или синхронизировать?
       </h2>
       <p className="undo-dialog-text">
-        В базе пока нет вакансий. Если вы уже собирали их на компьютере или телефоне,
+        Список вакансий пока пуст. Если вы уже собирали их на компьютере или телефоне,
         синхронизируйте устройства — данные придут без ожидания. Если нет — запустите
         первое обновление, оно займёт несколько минут.
       </p>

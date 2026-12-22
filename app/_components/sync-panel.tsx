@@ -6,6 +6,7 @@ import { errorStatus } from "@/app/_data/app-data";
 import { useRuntime } from "@/app/_ui/runtime";
 import { rememberScroll } from "@/lib/scroll-anchor";
 import { interpretStatus, type PollBefore } from "@/lib/sync-poll";
+import { shouldAutoStart } from "@/lib/sync-auto-start";
 import { describeLastRun, describeRunDetails } from "@/lib/sync-summary";
 import type { SyncRun } from "@/lib/sync-runs";
 
@@ -151,8 +152,14 @@ export function SyncPanel({
   // automatic switch off; otherwise only when due and not held by the
   // unanswered first-run question (or by a chosen sync for this session).
   useEffect(() => {
-    if (autoStarted.current || currentRun !== null) return;
-    if (!startNow && (autoStartBlocked || !autoSyncDue)) return;
+    const shouldStart = shouldAutoStart({
+      alreadyStarted: autoStarted.current,
+      running: currentRun !== null,
+      autoSyncDue,
+      autoStartBlocked,
+      startNow,
+    });
+    if (!shouldStart) return;
     autoStarted.current = true;
     void start();
   }, [autoStartBlocked, autoSyncDue, startNow, currentRun, start]);

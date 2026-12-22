@@ -22,3 +22,17 @@ export function needsFirstRunChoice(input: FirstRunInput): boolean {
     input.sync.current === null
   );
 }
+
+/** What the sidebar decided about the first-run question. */
+export type FirstRunChoice = "question" | "update" | "sync" | null;
+
+/** The `SyncPanel` props the sidebar passes for each first-run state. */
+export function panelAutoStart(choice: FirstRunChoice): {
+  autoStartBlocked: boolean;
+  startNow: boolean;
+} {
+  return {
+    autoStartBlocked: choice === "question" || choice === "sync",
+    startNow: choice === "update",
+  };
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { needsFirstRunChoice } from "../lib/first-run";
+import { needsFirstRunChoice, panelAutoStart } from "../lib/first-run";
 
 const empty = { last: null, current: null };
 
@@ -59,5 +59,17 @@ describe("needsFirstRunChoice", () => {
     expect(
       needsFirstRunChoice({ deviceSyncRole: "guest", total: 0, sync: { last: failed, current: null } }),
     ).toBe(false);
+  });
+});
+
+describe("panelAutoStart", () => {
+  it("holds the crawl while the question waits and after a chosen sync", () => {
+    expect(panelAutoStart("question")).toEqual({ autoStartBlocked: true, startNow: false });
+    expect(panelAutoStart("sync")).toEqual({ autoStartBlocked: true, startNow: false });
+  });
+
+  it("starts at once after «Обновить сейчас» and holds nothing otherwise", () => {
+    expect(panelAutoStart("update")).toEqual({ autoStartBlocked: false, startNow: true });
+    expect(panelAutoStart(null)).toEqual({ autoStartBlocked: false, startNow: false });
   });
 });

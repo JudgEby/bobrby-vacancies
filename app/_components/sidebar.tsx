@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppLink } from "@/app/_ui/app-link";
 import { closesDrawerOnEscape } from "@/app/_ui/escape";
 import { useRuntime } from "@/app/_ui/runtime";
-import { needsFirstRunChoice } from "@/lib/first-run";
+import { needsFirstRunChoice, panelAutoStart, type FirstRunChoice } from "@/lib/first-run";
 import { pluralVacancies } from "@/lib/format";
 import { SUPPORT_URL } from "@/lib/links";
 import type { TagSummary } from "@/lib/repository";
@@ -55,10 +55,10 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
   // On the list itself the name is already where the link would lead: a link
   // that changes nothing reads as a broken button, so there it is plain text.
   const homeIsHere = pathname === "/";
-  type FirstRunChoice = "question" | "update" | "sync" | null;
   const [firstRun, setFirstRun] = useState<FirstRunChoice>(() =>
     needsFirstRunChoice({ deviceSyncRole, total, sync }) ? "question" : null,
   );
+  const firstRunPanel = panelAutoStart(firstRun);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -163,8 +163,8 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
               currentRun={sync.current}
               lastRun={sync.last}
               serverNow={serverNow}
-              autoStartBlocked={firstRun === "question" || firstRun === "sync"}
-              startNow={firstRun === "update"}
+              autoStartBlocked={firstRunPanel.autoStartBlocked}
+              startNow={firstRunPanel.startNow}
             />
             <TagSettings tags={tags} />
             <div className="sidebar-footer">
