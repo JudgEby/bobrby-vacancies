@@ -1148,7 +1148,8 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
       `SELECT DISTINCT c.image_hash AS imageHash, c.kind AS kind
        FROM vacancy_contacts c
        LEFT JOIN ocr_cache k ON k.image_hash = c.image_hash AND k.engine = ?
-       WHERE k.image_hash IS NULL OR (k.valid = 0 AND k.attempts < ?)
+       WHERE (k.image_hash IS NULL OR (k.valid = 0 AND k.attempts < ?))
+         AND (c.value IS NULL OR c.value = '' OR c.valid = 0)
        ORDER BY c.image_hash`,
       [engineVersion, maxAttempts],
     );

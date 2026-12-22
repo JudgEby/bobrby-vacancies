@@ -456,12 +456,39 @@ export function runRepositoryContractTests(label: string, make: ContractFactory)
         valueRaw: "+375 29 123-45-67",
         valid: true,
       });
+      // A valid contact with no cache row for this engine is not a candidate.
+      expect(await repos.ocr.findCandidates("engine-2", 3)).toEqual([]);
       await repos.ocr.applyContactText(imageHash, null, "garbage", false);
       expect((await repos.vacancies.get(id, now))?.contacts[0]).toMatchObject({
         value: null,
         valueRaw: "garbage",
         valid: false,
       });
+      expect(await repos.ocr.findCandidates("engine-2", 3)).toEqual([
+        { imageHash, kind: "phone" },
+      ]);
+    });
+
+    it("keeps an image a candidate while any of its contacts lacks a valid value", async () => {
+      const imageHash = (await prepare(makeCard({ contacts: [phoneImage] }))).contacts[0].imageHash;
+      await repos.vacancies.upsert(await prepare(makeCard({ contacts: [phoneImage] })), now);
+
+      await repos.ocr.applyContactText(imageHash, "+375291234567", "+375 29 123-45-67", true);
+      expect(await repos.ocr.findCandidates("engine-1", 3)).toEqual([]);
+
+      // A second vacancy with the same picture starts with no remembered value.
+      await repos.vacancies.upsert(
+        await prepare(makeCard({ externalId: "15_2", contacts: [phoneImage] })),
+        now,
+      );
+      expect(await repos.ocr.findCandidates("engine-1", 3)).toEqual([{ imageHash, kind: "phone" }]);
+
+      await repos.ocr.applyContactText(imageHash, "+375291234567", "+375 29 123-45-67", true);
+      expect(await repos.ocr.findCandidates("engine-1", 3)).toEqual([]);
+
+      // valid = 1 with an empty value is not a recognised contact.
+      await repos.ocr.applyContactText(imageHash, "", "", true);
+      expect(await repos.ocr.findCandidates("engine-1", 3)).toEqual([{ imageHash, kind: "phone" }]);
     });
 
     it("commits and rolls back transactions", async () => {

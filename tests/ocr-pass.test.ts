@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { createDesktopRepositories } from "../adapters/desktop/repositories";
 import { OCR_ENGINE, runOcrPass, type OcrEngine } from "../lib/ocr";
 import type { ContactKind } from "../lib/ocr-validate";
 import { imageHashOf, upsertVacancy } from "../lib/repository";
@@ -107,10 +108,11 @@ describe("runOcrPass", () => {
     expect(contactRows()[1].value).toBe("+375296319585");
   });
 
-  it("re-recognises when the engine version changes", async () => {
+  it("re-reads an invalid contact when the engine version changes", async () => {
     seed([phoneImage("AAA")]);
-    const engine = fakeEngine("+375 29 6319585");
-    await runOcrPass(db, { images: imagesOf("AAA"), engine });
+    const first = fakeEngine("+375 2g 6?19585");
+    await runOcrPass(db, { images: imagesOf("AAA"), engine: first });
+    expect(contactRows()[0]).toEqual({ value: null, valueRaw: "+375 2g 6?19585", valid: 0 });
 
     const other = fakeEngine("+375 29 6319586");
     const second = await runOcrPass(db, { images: imagesOf("AAA"), engine: other, engineVersion: `${OCR_ENGINE}+v2` });
@@ -118,6 +120,45 @@ describe("runOcrPass", () => {
     expect(second).toMatchObject({ done: 1, total: 1 });
     expect(other.calls).toHaveLength(1);
     expect(contactRows()[0].value).toBe("+375296319586");
+  });
+
+  it("does not give the engine an image whose contact already carries a valid value", async () => {
+    seed([phoneImage("AAA")]);
+    await createDesktopRepositories(db).ocr.applyContactText(
+      imageHashOf(phoneImage("AAA")),
+      "+375296319585",
+      "+375 29 6319585",
+      true,
+    );
+    const engine = fakeEngine("+375 29 0000000");
+    const result = await runOcrPass(db, { images: imagesOf("AAA"), engine });
+
+    expect(result).toMatchObject({ done: 0, total: 0 });
+    expect(engine.calls).toHaveLength(0);
+    expect(contactRows()[0]).toEqual({
+      value: "+375296319585",
+      valueRaw: "+375 29 6319585",
+      valid: 1,
+    });
+  });
+
+  it("does not re-read a valid contact under a new engine version", async () => {
+    seed([phoneImage("AAA")]);
+    await createDesktopRepositories(db).ocr.applyContactText(
+      imageHashOf(phoneImage("AAA")),
+      "+375296319585",
+      "+375 29 6319585",
+      true,
+    );
+    const engine = fakeEngine("+375 29 0000000");
+    const result = await runOcrPass(db, {
+      images: imagesOf("AAA"),
+      engine,
+      engineVersion: `${OCR_ENGINE}+v2`,
+    });
+
+    expect(result).toMatchObject({ done: 0, total: 0 });
+    expect(engine.calls).toHaveLength(0);
   });
 
   it("skips an image whose bytes this run does not have", async () => {
