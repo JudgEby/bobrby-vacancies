@@ -407,3 +407,217 @@ describe("device-sync controller with a real receiver", () => {
     expect(afterUpload.progress).toBeNull();
   });
 });
+
+const EMPTY_SUMMARY = {
+  stubs: 0,
+  vacancies: 0,
+  contacts: 0,
+  images: 0,
+  ocr: 0,
+  state: 0,
+  hidden: 0,
+  tags: 0,
+  links: 0,
+  dropped: 0,
+};
+
+function emptyInventory() {
+  return { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null };
+}
+
+function emptyPhonePackage() {
+  return {
+    protocol: DEVICE_SYNC_PROTOCOL,
+    device: PHONE,
+    generatedAt: NOW.toISOString(),
+    stubs: [],
+    vacancies: [],
+    contacts: [],
+    ocrCache: [],
+    state: [],
+    hidden: [],
+    tags: [],
+    links: [],
+    tombstones: [],
+  };
+}
+
+async function startMerge(port: number, token: string): Promise<void> {
+  const reply = await postJson(
+    port,
+    "/exchange",
+    {
+      protocol: DEVICE_SYNC_PROTOCOL,
+      schemaVersion: SCHEMA_VERSION,
+      mode: "merge",
+      inventory: emptyInventory(),
+      package: emptyPhonePackage(),
+    },
+    token,
+  );
+  expect(reply.status).toBe(200);
+}
+
+async function sendReceipt(port: number, token: string): Promise<Record<string, unknown>> {
+  const reply = await postJson(
+    port,
+    "/receipt",
+    {
+      ok: true,
+      summary: { ...EMPTY_SUMMARY, state: 2, images: 4 },
+      error: null,
+      durationMs: 3000,
+    },
+    token,
+  );
+  expect(reply.status).toBe(200);
+  return reply.body.report as Record<string, unknown>;
+}
+
+function liveController(options: { now?: () => Date; lostTimeoutMs?: number } = {}) {
+  const test = createTestDatabase();
+  dbs.push(test);
+  const repos = createDesktopRepositories(test.db);
+  const controller = createDeviceSyncController({
+    repositories: repos,
+    now: options.now ?? (() => NOW),
+    discovery: false,
+    bind: "127.0.0.1",
+    lostTimeoutMs: options.lostTimeoutMs,
+  });
+  controllers.push(controller);
+  return { test, repos, controller };
+}
+
+async function openAndPair(controller: DesktopDeviceSyncController): Promise<{ port: number; token: string }> {
+  const opened = await controller.open();
+  const port = Number(new URL(opened.url as string).port);
+  const paired = await postJson(Number(port), "/pair", {
+    protocol: DEVICE_SYNC_PROTOCOL,
+    schemaVersion: SCHEMA_VERSION,
+    code: opened.code,
+    device: PHONE,
+  });
+  expect(paired.status).toBe(200);
+  return { port, token: String(paired.body.token) };
+}
+
+describe("device-sync controller: report, progress and lifetime", () => {
+  it("tracks the running sync, saves the report and a fresh controller shows it", async () => {
+    const { repos, controller } = liveController();
+    const { port, token } = await openAndPair(controller);
+    await startMerge(port, token);
+    const syncing = await controller.state();
+    expect(syncing.phase).toBe("syncing");
+    expect(syncing.result).toBeNull();
+    expect(syncing.progress).not.toBeNull();
+    expect(syncing.startedAt).toBe(NOW.toISOString());
+
+    const report = await sendReceipt(port, token);
+    const done = await controller.state();
+    expect(done.phase).toBe("done");
+    expect(done.progress).toBeNull();
+    expect(done.startedAt).toBeNull();
+    expect(done.peerActivity).toBeNull();
+    expect(done.result).toEqual(report);
+    expect(done.lastReport).toEqual(report);
+    expect(await repos.settings.get("last-sync-report")).toBe(JSON.stringify(report));
+
+    const second = createDeviceSyncController({
+      repositories: repos,
+      now: () => NOW,
+      discovery: false,
+      bind: "127.0.0.1",
+    });
+    controllers.push(second);
+    expect((await second.state()).lastReport).toEqual(report);
+  });
+
+  it("shows the phone's reported stage as peer activity and clears it on done", async () => {
+    const { controller } = liveController();
+    const { port, token } = await openAndPair(controller);
+    await startMerge(port, token);
+    await postJson(
+      port,
+      "/progress",
+      { stage: "apply", done: 0, total: 1 },
+      token,
+    );
+    const active = await controller.state();
+    expect(active.peerActivity).toEqual({ stage: "apply", done: 0, total: 1 });
+    await sendReceipt(port, token);
+    expect((await controller.state()).peerActivity).toBeNull();
+  });
+
+  it("keeps a running sync after leave and closes the receiver once the receipt arrives", async () => {
+    const { controller } = liveController();
+    const { port, token } = await openAndPair(controller);
+    await startMerge(port, token);
+    const left = await controller.leave();
+    expect(left.open).toBe(true);
+    expect(left.phase).toBe("syncing");
+
+    const report = await sendReceipt(port, token);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const after = await controller.state();
+    expect(after.open).toBe(false);
+    expect(after.unseenReport).toBe(true);
+    expect(after.result).toEqual(report);
+    expect(after.lastReport).toEqual(report);
+
+    const acknowledged = await controller.acknowledge();
+    expect(acknowledged.unseenReport).toBe(false);
+  });
+
+  it("leave while idle closes the receiver like close", async () => {
+    const { controller } = liveController();
+    await controller.open();
+    const left = await controller.leave();
+    expect(left.open).toBe(false);
+    expect(left.phase).toBe("idle");
+  });
+
+  it("newCode issues a fresh code, and expiry and five wrong codes are reported", async () => {
+    let clock = new Date(NOW);
+    const { controller } = liveController({ now: () => clock });
+    const opened = await controller.open();
+    expect(opened.codeExpired).toBe(false);
+    expect(opened.codeBlocked).toBe(false);
+    const port = Number(new URL(opened.url as string).port);
+
+    clock = new Date(clock.getTime() + 5 * 60_000 + 1000);
+    expect((await controller.state()).codeExpired).toBe(true);
+
+    const renewed = await controller.newCode();
+    expect(renewed.code).toMatch(/^\d{6}$/);
+    expect(renewed.codeExpired).toBe(false);
+    expect(renewed.open).toBe(true);
+
+    const wrong = String((Number(renewed.code) + 1) % 1_000_000).padStart(6, "0");
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await postJson(port, "/pair", {
+        protocol: DEVICE_SYNC_PROTOCOL,
+        schemaVersion: SCHEMA_VERSION,
+        code: wrong,
+        device: PHONE,
+      });
+    }
+    expect((await controller.state()).codeBlocked).toBe(true);
+    const again = await controller.newCode();
+    expect(again.codeBlocked).toBe(false);
+  });
+
+  it("reports the lost phone after the timeout and clears the progress", async () => {
+    const { controller } = liveController({ lostTimeoutMs: 60 });
+    const { port, token } = await openAndPair(controller);
+    await startMerge(port, token);
+    expect((await controller.state()).progress).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const lost = await controller.state();
+    expect(lost.open).toBe(true);
+    expect(lost.phase).toBe("waiting");
+    expect(lost.progress).toBeNull();
+    expect(lost.peerActivity).toBeNull();
+    expect(lost.message).toBe("Связь с телефоном потеряна — телефон больше не отвечает");
+  });
+});

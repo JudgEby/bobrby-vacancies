@@ -905,8 +905,11 @@ export async function startDeviceSyncServer(
       closed = true;
       clearLostTimer();
       pendingReplaces.clear();
-      server.closeAllConnections?.();
+      // Stop accepting calls and drop idle keep-alive sockets; a response that
+      // is being written right now (the receipt answer) finishes first.
+      server.closeIdleConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      server.closeAllConnections?.();
     },
     onEvent(listener): () => void {
       listeners.add(listener);

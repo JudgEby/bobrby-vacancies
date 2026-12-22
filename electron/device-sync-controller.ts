@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 
-import type { DeviceInfo, SyncProgress } from "../core/domain/device-sync";
+import type { DeviceInfo, SyncProgress, SyncReport } from "../core/domain/device-sync";
 import type { Repositories } from "../core/ports/repositories";
 import { resolveDeviceInfo } from "../core/use-cases/device-sync";
-import type {
-  DesktopDeviceSyncController,
-  DeviceSyncState,
+import {
+  LAST_SYNC_REPORT_KEY,
+  type DesktopDeviceSyncController,
+  type DeviceSyncState,
 } from "../lib/device-sync-types";
+import { parseSyncReport } from "../lib/device-sync-view";
 import { startDiscoveryResponder, type DiscoveryResponder } from "./device-sync-discovery";
 import { startDeviceSyncServer, type DeviceSyncServer } from "./device-sync-server";
 
@@ -19,6 +21,8 @@ export interface DeviceSyncControllerOptions {
   port?: number;
   now?: () => Date;
   replaceTimeoutMs?: number;
+  /** A sync with no phone request for this long is reported lost. */
+  lostTimeoutMs?: number;
   /** Tests turn the UDP responder off so parallel files never fight over the port. */
   discovery?: boolean;
 }
@@ -58,8 +62,10 @@ export function pickLanAddress(
 
 /**
  * Owns the receiver while the desktop's sync window is open: starts and stops
- * the HTTP server and the discovery responder, remembers the last result and
- * the pending replace request waiting for the owner's answer.
+ * the HTTP server and the discovery responder, follows one running sync
+ * (progress, the phone's activity, startedAt), keeps the last report in
+ * settings, and closes the receiver by itself when the owner left the screen
+ * while a sync was still running.
  */
 export function createDeviceSyncController(
   options: DeviceSyncControllerOptions,
@@ -71,9 +77,15 @@ export function createDeviceSyncController(
   let discovery: DiscoveryResponder | null = null;
   let phase: DeviceSyncState["phase"] = "idle";
   let message: string | null = null;
-  let result: DeviceSyncState["result"] = null;
+  let result: SyncReport | null = null;
+  let lastReport: SyncReport | null = null;
+  let reportLoaded = false;
   let pendingReplace: DeviceSyncState["pendingReplace"] = null;
   let progress: SyncProgress | null = null;
+  let peerActivity: SyncProgress | null = null;
+  let startedAt: string | null = null;
+  let unseenReport = false;
+  let autoClose = false;
   let devicePromise: Promise<DeviceInfo> | null = null;
 
   function localDevice(): Promise<DeviceInfo> {
@@ -87,7 +99,53 @@ export function createDeviceSyncController(
     return devicePromise;
   }
 
+  async function ensureReport(): Promise<void> {
+    if (reportLoaded) return;
+    reportLoaded = true;
+    try {
+      lastReport = parseSyncReport(await repositories.settings.get(LAST_SYNC_REPORT_KEY));
+    } catch {
+      lastReport = null;
+    }
+  }
+
+  function saveReport(report: SyncReport): void {
+    lastReport = report;
+    void repositories.settings
+      .set(LAST_SYNC_REPORT_KEY, JSON.stringify(report), now())
+      .catch(() => {});
+  }
+
+  async function stop(): Promise<void> {
+    const activeServer = server;
+    server = null;
+    if (activeServer !== null) await activeServer.close();
+    const activeDiscovery = discovery;
+    discovery = null;
+    if (activeDiscovery !== null) await activeDiscovery.close();
+  }
+
+  /** The owner left the screen during a sync: close the receiver now that the sync settled. */
+  async function settleAutoClose(): Promise<void> {
+    if (!autoClose) return;
+    autoClose = false;
+    if (phase === "done") unseenReport = true;
+    phase = "idle";
+    progress = null;
+    peerActivity = null;
+    startedAt = null;
+    pendingReplace = null;
+    await stop();
+  }
+
+  function clearSyncFields(): void {
+    progress = null;
+    peerActivity = null;
+    startedAt = null;
+  }
+
   async function state(): Promise<DeviceSyncState> {
+    await ensureReport();
     const devices = await repositories.deviceSync.listDevices();
     const lastSyncAt =
       devices
@@ -96,9 +154,14 @@ export function createDeviceSyncController(
         .sort()
         .at(-1) ?? null;
     let url: string | null = null;
+    let codeExpired = false;
+    let codeBlocked = false;
     if (server !== null) {
       const lan = pickLanAddress();
       url = lan === null ? server.url : `http://${lan}:${server.port}`;
+      const status = server.status();
+      codeExpired = status.expired;
+      codeBlocked = status.blocked;
     }
     return {
       open: server !== null,
@@ -118,127 +181,153 @@ export function createDeviceSyncController(
       lastSyncAt,
       pendingReplace,
       progress,
-      startedAt: null,
-      codeExpired: false,
-      codeBlocked: false,
-      peerActivity: null,
-      lastReport: null,
-      unseenReport: false,
+      startedAt,
+      codeExpired,
+      codeBlocked,
+      peerActivity,
+      lastReport,
+      unseenReport,
     };
   }
 
-  async function stop(): Promise<void> {
-    const activeServer = server;
-    server = null;
-    if (activeServer !== null) await activeServer.close();
-    const activeDiscovery = discovery;
-    discovery = null;
-    if (activeDiscovery !== null) await activeDiscovery.close();
+  async function open(): Promise<DeviceSyncState> {
+    if (server !== null) return state();
+    const device = await localDevice();
+    const started = await startDeviceSyncServer({
+      repositories,
+      device,
+      bind,
+      port: options.port ?? 0,
+      now,
+      ...(options.replaceTimeoutMs === undefined ? {} : { replaceTimeoutMs: options.replaceTimeoutMs }),
+      ...(options.lostTimeoutMs === undefined ? {} : { lostTimeoutMs: options.lostTimeoutMs }),
+    });
+    server = started;
+    phase = "waiting";
+    message = null;
+    result = null;
+    pendingReplace = null;
+    clearSyncFields();
+    autoClose = false;
+    unseenReport = false;
+    started.onEvent((event) => {
+      if (event.kind === "pending-replace") {
+        pendingReplace = { deviceId: event.deviceId, deviceName: event.deviceName };
+      } else if (event.kind === "progress") {
+        if (phase !== "syncing") {
+          result = null;
+          message = null;
+          unseenReport = false;
+          startedAt = now().toISOString();
+          phase = "syncing";
+        }
+        progress = event.progress;
+      } else if (event.kind === "peer-progress") {
+        peerActivity = event.progress;
+      } else if (event.kind === "done") {
+        pendingReplace = null;
+        clearSyncFields();
+        result = event.report;
+        saveReport(event.report);
+        phase = "done";
+        void settleAutoClose();
+      } else if (event.kind === "failed") {
+        pendingReplace = null;
+        clearSyncFields();
+        result = null;
+        message = event.message;
+        phase = "error";
+        void settleAutoClose();
+      } else if (event.kind === "lost") {
+        pendingReplace = null;
+        clearSyncFields();
+        result = null;
+        message = "Связь с телефоном потеряна — телефон больше не отвечает";
+        phase = "waiting";
+        void settleAutoClose();
+      }
+    });
+    if (options.discovery !== false) {
+      try {
+        discovery = await startDiscoveryResponder({
+          port: started.port,
+          name: device.name,
+          id: device.id,
+          bind,
+        });
+      } catch {
+        // Another program may hold the UDP port; the manual address still works.
+        discovery = null;
+      }
+    }
+    return state();
+  }
+
+  async function close(): Promise<DeviceSyncState> {
+    autoClose = false;
+    await stop();
+    phase = "idle";
+    message = null;
+    result = null;
+    pendingReplace = null;
+    clearSyncFields();
+    unseenReport = false;
+    return state();
+  }
+
+  async function leave(): Promise<DeviceSyncState> {
+    if (server !== null && server.isBusy()) {
+      autoClose = true;
+      return state();
+    }
+    return close();
+  }
+
+  async function forget(id: string): Promise<DeviceSyncState> {
+    await repositories.deviceSync.removeDevice(id);
+    if (pendingReplace?.deviceId === id) pendingReplace = null;
+    return state();
+  }
+
+  async function answerReplace(accept: boolean): Promise<DeviceSyncState> {
+    server?.answerReplace(accept);
+    pendingReplace = null;
+    message = accept ? "Замена данных подтверждена" : "Замена данных отклонена";
+    return state();
+  }
+
+  async function newCode(): Promise<DeviceSyncState> {
+    if (server !== null) {
+      server.newCode();
+      message = null;
+    }
+    return state();
+  }
+
+  async function acknowledge(): Promise<DeviceSyncState> {
+    unseenReport = false;
+    return state();
+  }
+
+  function isSyncing(): boolean {
+    return server?.isBusy() ?? false;
+  }
+
+  async function closeServer(): Promise<void> {
+    autoClose = false;
+    await stop();
   }
 
   return {
     state,
-
-    async open(): Promise<DeviceSyncState> {
-      if (server !== null) return state();
-      const device = await localDevice();
-      const started = await startDeviceSyncServer({
-        repositories,
-        device,
-        bind,
-        port: options.port ?? 0,
-        now,
-        ...(options.replaceTimeoutMs === undefined ? {} : { replaceTimeoutMs: options.replaceTimeoutMs }),
-      });
-      server = started;
-      phase = "waiting";
-      message = null;
-      result = null;
-      pendingReplace = null;
-      progress = null;
-      started.onEvent((event) => {
-        if (event.kind === "pending-replace") {
-          pendingReplace = { deviceId: event.deviceId, deviceName: event.deviceName };
-        } else if (event.kind === "progress") {
-          if (phase === "done" && event.progress.stage !== "exchange") {
-            // Image uploads arrive after «done»; they must not revive the line.
-          } else {
-            if (event.progress.stage === "exchange" && event.progress.done === 0) {
-              result = null;
-              phase = "syncing";
-            }
-            progress = event.progress;
-          }
-        } else if (event.kind === "done") {
-          pendingReplace = null;
-          progress = null;
-          result = event.report;
-          phase = "done";
-        }
-      });
-      if (options.discovery !== false) {
-        try {
-          discovery = await startDiscoveryResponder({
-            port: started.port,
-            name: device.name,
-            id: device.id,
-            bind,
-          });
-        } catch {
-          // Another program may hold the UDP port; the manual address still works.
-          discovery = null;
-        }
-      }
-      return state();
-    },
-
-    async close(): Promise<DeviceSyncState> {
-      await stop();
-      phase = "idle";
-      message = null;
-      result = null;
-      pendingReplace = null;
-      progress = null;
-      return state();
-    },
-
-    async forget(id: string): Promise<DeviceSyncState> {
-      await repositories.deviceSync.removeDevice(id);
-      if (pendingReplace?.deviceId === id) pendingReplace = null;
-      return state();
-    },
-
-    async answerReplace(accept: boolean): Promise<DeviceSyncState> {
-      server?.answerReplace(accept);
-      pendingReplace = null;
-      message = accept ? "Замена данных подтверждена" : "Замена данных отклонена";
-      return state();
-    },
-
-    async newCode(): Promise<DeviceSyncState> {
-      return state();
-    },
-
-    async acknowledge(): Promise<DeviceSyncState> {
-      return state();
-    },
-
-    async leave(): Promise<DeviceSyncState> {
-      await stop();
-      phase = "idle";
-      message = null;
-      result = null;
-      pendingReplace = null;
-      progress = null;
-      return state();
-    },
-
-    isSyncing(): boolean {
-      return phase === "syncing";
-    },
-
-    async closeServer(): Promise<void> {
-      await stop();
-    },
+    open,
+    close,
+    forget,
+    answerReplace,
+    newCode,
+    acknowledge,
+    leave,
+    isSyncing,
+    closeServer,
   };
 }

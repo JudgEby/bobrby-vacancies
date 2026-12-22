@@ -27,7 +27,10 @@ export type DesktopMethod =
   | "deviceSync.open"
   | "deviceSync.close"
   | "deviceSync.forget"
-  | "deviceSync.answerReplace";
+  | "deviceSync.answerReplace"
+  | "deviceSync.newCode"
+  | "deviceSync.acknowledge"
+  | "deviceSync.leave";
 
 export type DesktopReply =
   | { ok: true; value: unknown }

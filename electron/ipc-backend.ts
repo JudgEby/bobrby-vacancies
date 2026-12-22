@@ -209,6 +209,15 @@ export function createDesktopIpcHandler(
           return ok(await sync().answerReplace(source.accept));
         }
 
+        case "deviceSync.newCode":
+          return ok(await sync().newCode());
+
+        case "deviceSync.acknowledge":
+          return ok(await sync().acknowledge());
+
+        case "deviceSync.leave":
+          return ok(await sync().leave());
+
         default:
           return { ok: false, status: 400, error: "unknown method" };
       }

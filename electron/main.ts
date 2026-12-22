@@ -22,6 +22,7 @@ import { resolveAppDataDir } from "./data-dir";
 import { createDeviceSyncController } from "./device-sync-controller";
 import { startupDetail } from "./diagnostics";
 import type { DesktopDeviceSyncController } from "../lib/device-sync-types";
+import { quitDialogs } from "./quit-dialogs";
 import { isSameOrigin } from "./url";
 import { cleanupUpdateFiles, createUpdater, type Updater } from "./updater";
 import {
@@ -308,23 +309,26 @@ function registerAppIpc(): void {
 }
 
 async function confirmQuit(): Promise<void> {
-  if (backend !== null && backend.crawlRunning()) {
+  const warnings = quitDialogs({
+    crawl: backend !== null && backend.crawlRunning(),
+    sync: deviceSyncController?.isSyncing() ?? false,
+  });
+  for (const warning of warnings) {
     const answer = await dialog.showMessageBox({
       type: "question",
       title: "Вакансии Бобруйска",
-      message: "Идёт сбор вакансий",
-      detail:
-        "Если закрыть программу сейчас, сбор прервётся. При следующем запуске его можно начать заново кнопкой «Обновить».",
-      buttons: ["Закрыть программу", "Отмена"],
-      defaultId: 1,
-      cancelId: 1,
+      message: warning.message,
+      detail: warning.detail,
+      buttons: [...warning.buttons],
+      defaultId: warning.defaultId,
+      cancelId: warning.cancelId,
       noLink: true,
     });
     if (answer.response !== 0) {
       showWindow();
       return;
     }
-    backend.cancelCrawl();
+    if (warning.kind === "crawl") backend?.cancelCrawl();
   }
 
   quitting = true;
