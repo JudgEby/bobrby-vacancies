@@ -6,16 +6,17 @@ Covers: `adapters/capacitor/**` (`sql-driver`, `plugin-driver`, `bytes`,
 `lifecycle`, `boot`, `updater`, `updater-native`, `device-sync`,
 `device-sync-client`, `device-sync-http`, `discovery`), `adapters/shared/app-client.ts`,
 `capacitor.config.ts`, `android/**`, `scripts/web-assets.mjs`,
-`scripts/android/gradle.mjs`, `scripts/android/collect-apk.mjs`, `web/src/native.ts`,
+`scripts/android/gradle.mjs`, `scripts/android/icons.mjs`,
+`scripts/android/collect-apk.mjs`, `web/src/native.ts`,
 `web/src/client-choice.ts`, `web/src/main.tsx`, `core/use-cases/reconcile.ts`,
 `core/ports/storage.ts`, `core/domain/migrations.ts`, the sync interruption
 rule in `core/domain/sync.ts`, and the phone side of device sync
 (`device-sync.md`).
 Read when: building or installing the Android APK, changing a SQLite adapter or
 migration on Android, changing OCR preprocessing or bundled assets, changing
-startup reconciliation, lifecycle, in-app updates or release signing, running
-the phone acceptance checklist, or updating the Android owner guide
-(`docs/android/install-ru.md`).
+the launcher icon or splash, changing startup reconciliation, lifecycle,
+in-app updates or release signing, running the phone acceptance checklist, or
+updating the Android owner guide (`docs/android/install-ru.md`).
 
 Status: **Phase 16 done** (Android milestone 6) — the Vite SPA runs in a
 Capacitor 8 shell on the owner's phone with its own SQLite database, its own
@@ -149,6 +150,29 @@ on 47812 and returns the answering computers. The paired computer's address
 is kept in `settings` under `sync-address:<device id>`. The manifest sets
 `android:usesCleartextTraffic="true"` so OkHttp may reach the PC's plain-HTTP
 receiver on Android 9+. Protocol details are in `device-sync.md`.
+
+## Launcher icon and splash
+
+- `app/icon.svg` is the single source for the Android icon and splash: a white
+  **B** on violet `#6D28D9`. `npm run android:icons` (`scripts/android/icons.mjs`,
+  using `sharp`) reads the white letter path from that SVG and renders the PNG
+  resources; the generated files are committed, so run the command only after
+  changing the source icon.
+- Launcher resources: `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png`
+  (48–192 px, violet square) and `ic_launcher_round.png` (same sizes, circular
+  violet with transparent corners). The adaptive icons
+  (`mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml`) use the
+  violet `ic_launcher_background` colour and the transparent
+  `ic_launcher_foreground.png` (108–432 px canvases): the white letter is 54 dp
+  tall, so its contours stay inside the 33 dp safe circle and no launcher mask
+  clips it. The stock template vector `drawable-v24/ic_launcher_foreground.xml`
+  was removed.
+- Splash resources: the 11 `splash.png` files (`drawable/`, five `drawable-land-*`
+  and five `drawable-port-*` densities) keep their Capacitor dimensions and draw
+  the violet background with the white letter centred at 28 % of the shorter
+  side. Android 12+ uses the adaptive launcher icon for its system splash.
+- `tests/android-brand-assets.test.ts` pins the XML colour and references, the
+  26 file sizes, the violet/white/transparent pixels and the safe-circle radius.
 
 ## OCR: engine, preprocessing and bundled assets
 

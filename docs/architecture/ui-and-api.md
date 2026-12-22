@@ -43,7 +43,11 @@ square, drawn as a path (no font file, no embedded bitmap) from measurements of
 the site's own 192 px icon — the letter of `bobr.by` in a colour that tells the
 two tabs apart. Next.js reads the `icon` file convention from `app/` and emits
 `<link rel="icon" type="image/svg+xml">` itself, so `app/layout.tsx` carries no
-icon metadata; a colour change is one hex value in that file.
+icon metadata; a colour change is one hex value in that file. The desktop build
+(`scripts/desktop/build.mjs`) and the Android icon and splash generator
+(`scripts/android/icons.mjs`, `android.md` §Launcher icon and splash) render
+their assets from the same SVG, so the browser, desktop and phone marks stay one
+source.
 
 ### Frame and sidebar
 

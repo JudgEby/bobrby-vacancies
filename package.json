@@ -14,6 +14,7 @@
     "web:build": "node scripts/web-assets.mjs && vite build --config vite.config.mts",
     "web:preview": "vite preview --config vite.config.mts",
     "android:sync": "npm run web:build && cap sync android",
+    "android:icons": "node scripts/android/icons.mjs",
     "android:debug": "node scripts/android/gradle.mjs assembleDebug",
     "android:release": "node scripts/android/gradle.mjs assembleRelease",
     "sync": "tsx scripts/sync.ts",
