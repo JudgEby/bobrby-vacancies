@@ -8,6 +8,7 @@ import { rememberScroll } from "@/lib/scroll-anchor";
 import { interpretStatus, type PollBefore } from "@/lib/sync-poll";
 import { shouldAutoStart } from "@/lib/sync-auto-start";
 import { describeLastRun, describeRunDetails } from "@/lib/sync-summary";
+import { crawlProgress } from "@/lib/sync-progress";
 import type { SyncRun } from "@/lib/sync-runs";
 
 /** How often the panel asks the server where the crawl is. */
@@ -26,22 +27,6 @@ interface SyncPanelProps {
   autoStartBlocked?: boolean;
   /** The owner pressed «Обновить сейчас»: start once, whatever `autoSyncDue` says. */
   startNow?: boolean;
-}
-
-/** What the progress bar shows: pages first, then the contact pass. */
-function progressOf(run: SyncRun): { label: string; percent: number | null } {
-  const pagesRead = run.pagesTotal !== null && run.pagesDone >= run.pagesTotal;
-  if (pagesRead && run.ocrTotal > 0) {
-    return {
-      label: `Распознаём контакты: ${run.ocrDone} из ${run.ocrTotal}`,
-      percent: Math.round((run.ocrDone / run.ocrTotal) * 100),
-    };
-  }
-  if (run.pagesTotal === null) return { label: "Читаю первую страницу", percent: null };
-  return {
-    label: `Собираем: ${run.pagesDone} из ${run.pagesTotal} страниц`,
-    percent: Math.round((run.pagesDone / run.pagesTotal) * 100),
-  };
 }
 
 /**
@@ -180,7 +165,7 @@ export function SyncPanel({
   const finished = last !== null && last.status !== "running" ? last : null;
   const failed = finished?.status === "failed";
   const summary = describeLastRun(finished, new Date(serverNow));
-  const progress = current === null ? null : progressOf(current);
+  const progress = current === null ? null : crawlProgress(current);
   const label = busy ? "Обновляю…" : failed ? "Повторить" : "Обновить";
 
   return (
