@@ -21,6 +21,10 @@ interface SyncPanelProps {
   lastRun: SyncRun | null;
   /** The server's clock, so a relative time renders the same on both sides. */
   serverNow: string;
+  /** The first-run question is unanswered or the owner chose to sync: hold the automatic start. */
+  autoStartBlocked?: boolean;
+  /** The owner pressed «Обновить сейчас»: start once, whatever `autoSyncDue` says. */
+  startNow?: boolean;
 }
 
 /** What the progress bar shows: pages first, then the contact pass. */
@@ -54,6 +58,8 @@ export function SyncPanel({
   currentRun,
   lastRun,
   serverNow,
+  autoStartBlocked = false,
+  startNow = false,
 }: SyncPanelProps) {
   const { client, refresh } = useRuntime();
   const [current, setCurrent] = useState<SyncRun | null>(currentRun);
@@ -141,12 +147,15 @@ export function SyncPanel({
     };
   }, [polling, refresh, client]);
 
-  // One automatic start per page load, and only when the server says it is due.
+  // One start per page load: «Обновить сейчас» starts at once, even with the
+  // automatic switch off; otherwise only when due and not held by the
+  // unanswered first-run question (or by a chosen sync for this session).
   useEffect(() => {
-    if (!autoSyncDue || autoStarted.current || currentRun !== null) return;
+    if (autoStarted.current || currentRun !== null) return;
+    if (!startNow && (autoStartBlocked || !autoSyncDue)) return;
     autoStarted.current = true;
     void start();
-  }, [autoSyncDue, currentRun, start]);
+  }, [autoStartBlocked, autoSyncDue, startNow, currentRun, start]);
 
   async function toggleAutoSync(enabled: boolean): Promise<void> {
     setSwitchPending(true);

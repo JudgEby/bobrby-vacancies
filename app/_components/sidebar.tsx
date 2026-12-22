@@ -5,12 +5,14 @@ import { useEffect, useRef, useState } from "react";
 import { AppLink } from "@/app/_ui/app-link";
 import { closesDrawerOnEscape } from "@/app/_ui/escape";
 import { useRuntime } from "@/app/_ui/runtime";
+import { needsFirstRunChoice } from "@/lib/first-run";
 import { pluralVacancies } from "@/lib/format";
 import { SUPPORT_URL } from "@/lib/links";
 import type { TagSummary } from "@/lib/repository";
 import type { SyncStatus } from "@/core/use-cases/sync-status";
 import { appVersion } from "@/lib/version";
 
+import { FirstRunDialog } from "./first-run-dialog";
 import { SyncPanel } from "./sync-panel";
 import { TagSettings } from "./tag-settings";
 import { TextSizeControl } from "./text-size-control";
@@ -42,12 +44,21 @@ export interface SidebarProps {
  * the owner is looking at. Focus follows the settings switch and the drawer:
  * a press that hides the pressed button would otherwise drop the keyboard user
  * back to the top of the page.
+ *
+ * On an empty app with device sync and no crawl ever recorded, the first-run
+ * question holds the first crawl until the owner picks «Обновить сейчас» or
+ * «Синхронизировать»; the latter opens `/sync` and keeps the automatic start
+ * off for the session.
  */
 export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: SidebarProps) {
-  const { pathname } = useRuntime();
+  const { pathname, deviceSyncRole, navigate } = useRuntime();
   // On the list itself the name is already where the link would lead: a link
   // that changes nothing reads as a broken button, so there it is plain text.
   const homeIsHere = pathname === "/";
+  type FirstRunChoice = "question" | "update" | "sync" | null;
+  const [firstRun, setFirstRun] = useState<FirstRunChoice>(() =>
+    needsFirstRunChoice({ deviceSyncRole, total, sync }) ? "question" : null,
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -152,6 +163,8 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
               currentRun={sync.current}
               lastRun={sync.last}
               serverNow={serverNow}
+              autoStartBlocked={firstRun === "question" || firstRun === "sync"}
+              startNow={firstRun === "update"}
             />
             <TagSettings tags={tags} />
             <div className="sidebar-footer">
@@ -197,6 +210,16 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
             <UpdateCheckButton />
           </div>
         </div>
+
+        {firstRun === "question" ? (
+          <FirstRunDialog
+            onUpdate={() => setFirstRun("update")}
+            onSync={() => {
+              setFirstRun("sync");
+              navigate("/sync");
+            }}
+          />
+        ) : null}
       </UpdateProvider>
     </aside>
   );
