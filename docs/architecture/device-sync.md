@@ -59,7 +59,12 @@ separately in batches of up to 100 (`IMAGE_BATCH_LIMIT`).
   desktop no longer knows (401/403 «не спарено») drops its pairing row on the
   next sync, keeps `sync-address:<id>` and opens the pairing form prefilled
   with that address, showing «Компьютер больше не узнаёт этот телефон —
-  введите новый код с компьютера».
+  введите новый код с компьютера». Pairing loss, a successful pairing and
+  "Забыть" clear the phone's cached discovery list so an old port cannot be
+  tapped back into the address field.
+- Pairing refusals name the next step: a wrong code reads «Код неверен —
+  проверьте код на компьютере», an expired code or five failed attempts tell
+  the owner to press «Новый код» on the computer.
 - Discovery: the desktop answers `bobrby-sync:ping` on UDP port 47812 with
   `bobrby-sync:pong:{port,name,protocol,id}` (`startDiscoveryResponder`). The
   phone's `BobrbyDiscoveryPlugin` broadcasts the ping to `255.255.255.255` and
@@ -120,9 +125,12 @@ last `POST /progress`.
 - `POST /exchange` no longer ends a sync: it records the desktop's applied
   summary (`ownSummary`; zeros for `server-source`), the phone's inventory
   (for `images-out` progress) and enters `waiting-phone`.
-- `POST /images` and `GET /images` need an active session (otherwise 409
-  «Синхронизация не идёт»), so a late upload can never revive progress after
-  «Готово». `POST /images` emits `upload` progress and adds the stored images
+- `POST /progress` reports on an existing session (or arrives before
+  `/exchange` starts one); it never creates a session, so a late report after
+  «Готово» or a lost phone cannot revive the progress. `POST /images` and
+  `GET /images` need an active session (otherwise 409 «Синхронизация не идёт»),
+  so a late upload can never revive progress after «Готово». `POST /images`
+  emits `upload` progress and adds the stored images
   to `ownSummary.images` (they belong to the phone → desktop side of the
   report); `GET /images` marks the hashes the phone lacked and emits
   `download` progress (`done/total`). `POST /progress`, `POST /receipt` and
@@ -306,7 +314,11 @@ phone's clock (or reverse, on the desktop) raises a warning in the report
   receiver; a `done` sync then sets `unseenReport` with `result` kept. While
   idle, `leave()` closes like `close()`. The screen calls `acknowledge()`
   (`deviceSync.acknowledge`) on mount, clearing `unseenReport`. The screen
-  exports `syncScreenEntered` / `syncScreenLeft` for those two calls.
+  exports `syncScreenEntered` / `syncScreenLeft` for those two calls. A
+  pending replace from the phone clears the previous `result` and `message`
+  and returns the phase to `waiting`, so the old report is not shown under the
+  confirmation box. When a sync settles on either role, the screen calls the
+  runtime's `refresh()` so the sidebar counts and tags follow the new data.
 - `DeviceSyncStrip` in the sidebar (hidden on `/sync` and when no bridge
   exists) polls `deviceSync.state` once a second: while `open` and phase
   `syncing` it shows the shared bar, `hostProgressLine`, percent and elapsed;
@@ -322,13 +334,17 @@ phone's clock (or reverse, on the desktop) raises a warning in the report
 - Android: the same screen with role guest. `DeviceSyncGuestState` carries
   `progress`, `startedAt`, `peerActivity`, `serverPhase`, `result`
   (`SyncReport | null`, its `warning` inside), `lastReport`, `prefillAddress`,
-  `message`. The guest screen shows the shared `DeviceSyncProgress` with the
-  phone's own stage line and `serverActionLine(state.serverPhase)` (or the
-  computer's own progress line), the report block after a sync, «Прошлая
-  синхронизация» when idle, and the pairing form prefilled with
-  `prefillAddress` after a pairing loss. The boot (`bootFromDriver`) builds
-  the guest bridge from the repositories, CapacitorHttp and the native
-  discovery plugin; `web/src/native.ts` passes it to the app runtime.
+  `message`. The guest bridge keeps the paired row in memory while a sync runs
+  and `state()` returns the live progress without touching the database queue,
+  so the phone screen keeps counting elapsed time and updating the stage while
+  `applyOwnerPackage` / `applyImages` hold that queue. The guest screen shows
+  the shared `DeviceSyncProgress` with the phone's own stage line and
+  `serverActionLine(state.serverPhase)` (or the computer's own progress line),
+  the report block after a sync, «Прошлая синхронизация» when idle, and the
+  pairing form prefilled with `prefillAddress` after a pairing loss. The boot
+  (`bootFromDriver`) builds the guest bridge from the repositories,
+  CapacitorHttp and the native discovery plugin; `web/src/native.ts` passes it
+  to the app runtime.
 - `electron/ipc-backend.ts` commands: `deviceSync.state`, `deviceSync.open`,
   `deviceSync.close`, `deviceSync.leave`, `deviceSync.forget`,
   `deviceSync.answerReplace`, `deviceSync.newCode`, `deviceSync.acknowledge`.
@@ -341,7 +357,9 @@ phone's clock (or reverse, on the desktop) raises a warning in the report
   form still reports its own errors through the local `error` banner.
 - Transport failures on the phone read «Компьютер не отвечает — проверьте, что
   на нём открыт экран «Синхронизация» и оба устройства в одной сети Wi-Fi.»
-  instead of the raw platform error.
+  instead of the raw platform error. A 409 «Синхронизация не идёт» (the
+  computer lost the session or closed the receiver mid-sync) reads «Связь с
+  компьютером прервалась — нажмите «Синхронизировать» ещё раз».
 
 ## Security
 
