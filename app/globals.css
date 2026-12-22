@@ -1648,6 +1648,15 @@ h1 {
   .sync-bar.is-indeterminate .sync-bar-fill {
     animation: sync-slide 1.4s ease-in-out infinite !important;
   }
+
+  /* The sync bar is the same kind of signal: it must keep moving. */
+  .device-sync-bar-fill {
+    transition: width 0.4s ease !important;
+  }
+
+  .device-sync-bar.is-indeterminate .device-sync-bar-fill {
+    animation: sync-slide 1.4s ease-in-out infinite !important;
+  }
 }
 
 /* A card's tags: soft chips, a quiet «+», and the menu behind it. The menu is
@@ -2485,6 +2494,120 @@ h1 {
 
 .device-sync-address code {
   word-break: break-all;
+}
+
+.device-sync-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.9rem 0 0;
+}
+
+.device-sync-bar {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.device-sync-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
+.device-sync-bar.is-indeterminate .device-sync-bar-fill {
+  width: 35% !important;
+  animation: sync-slide 1.4s ease-in-out infinite;
+}
+
+.device-sync-stage,
+.device-sync-peer {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.device-sync-stage {
+  font-weight: 600;
+}
+
+.device-sync-percent,
+.device-sync-elapsed {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.device-sync-peer {
+  color: var(--muted);
+}
+
+.device-sync-result p {
+  margin: 0.25rem 0 0;
+  font-weight: 400;
+}
+
+.device-sync-result p.device-sync-result-headline {
+  font-weight: 600;
+}
+
+.device-sync-last-report {
+  margin: 1rem 0 0;
+}
+
+.device-sync-last-report h2 {
+  font-size: 1.05rem;
+  margin: 0 0 0.25rem;
+}
+
+.device-sync-renew {
+  margin: 0.25rem 0 0;
+}
+
+.device-sync-code-expired {
+  font-family: var(--display);
+  font-size: 1.45rem;
+  color: var(--warn);
+  margin: 0;
+}
+
+.device-sync-renew button {
+  margin-top: 0.6rem;
+}
+
+.device-sync-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.device-sync-strip.is-done {
+  border-color: var(--line);
+}
+
+.device-sync-strip-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.device-sync-strip.is-done .device-sync-strip-label {
+  color: var(--ink);
+}
+
+.device-sync-strip-detail {
+  font-size: 0.78rem;
+  color: var(--muted);
 }
 
 .device-sync-guest-list ul {

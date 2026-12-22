@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { DeviceSyncScreen } from "../app/_components/device-sync-screen";
+import { DeviceSyncScreen, syncScreenEntered, syncScreenLeft } from "../app/_components/device-sync-screen";
 import type { DeviceSyncUiBridge } from "../app/_ui/device-sync";
 import type { DeviceSyncState } from "../lib/device-sync-types";
 
@@ -15,6 +15,9 @@ function fakeBridge(): DeviceSyncUiBridge {
     close: async () => state,
     forget: async () => state,
     answerReplace: async () => state,
+    newCode: async () => state,
+    acknowledge: async () => state,
+    leave: async () => state,
   };
 }
 
@@ -123,10 +126,103 @@ describe("DeviceSyncScreen (desktop host)", () => {
     );
     expect(html).toContain("Введите этот код на телефоне:");
     expect(html).toContain("482913");
-    expect(html).toContain("Код действует до");
+    expect(html).toContain("Код действует ещё 5:00");
     expect(html).toContain("http://192.168.1.5:51823");
     expect(html).toContain("Отменить");
     expect(html).not.toContain("Принимать телефон");
+  });
+
+  it("shows an expired code as expired with a «Новый код» button", () => {
+    const html = render(
+      idleState({
+        open: true,
+        phase: "waiting",
+        code: "482913",
+        expiresAt: "2026-12-21T11:58:00.000Z",
+        codeExpired: true,
+      }),
+    );
+    expect(html).toContain("Код истёк");
+    expect(html).toContain("Новый код");
+    expect(html).not.toContain("482913");
+  });
+
+  it("says when five wrong codes closed pairing until a new code is issued", () => {
+    const html = render(
+      idleState({
+        open: true,
+        phase: "waiting",
+        code: "482913",
+        expiresAt: "2026-12-21T12:04:00.000Z",
+        codeBlocked: true,
+      }),
+    );
+    expect(html).toContain("Слишком много неверных попыток");
+    expect(html).toContain("Новый код");
+    expect(html).not.toContain("482913");
+  });
+
+  it("shows a running sync with its bar, percent, elapsed time and the phone's activity", () => {
+    const html = render(
+      idleState({
+        open: true,
+        phase: "syncing",
+        code: "482913",
+        progress: { stage: "upload", done: 300, total: 895 },
+        peerActivity: { stage: "apply", done: 0, total: 1 },
+        startedAt: "2026-12-21T11:59:46.000Z",
+      }),
+    );
+    expect(html).toContain("Принимаю картинки: 300 из 895");
+    expect(html).toContain("37%");
+    expect(html).toContain("идёт 0:14");
+    expect(html).toContain("Телефон сохраняет данные…");
+    expect(html).toContain('role="progressbar"');
+  });
+
+  it("shows the saved last report on the idle screen", () => {
+    const html = render(
+      idleState({
+        lastReport: report({
+          toPhone: {
+            ...EMPTY,
+            vacancies: 1004,
+            contacts: 2004,
+            images: 895,
+            state: 964,
+            tags: 22,
+            links: 310,
+            hidden: 3,
+            ocr: 1734,
+          },
+        }),
+      }),
+    );
+    expect(html).toContain("Прошлая синхронизация");
+    expect(html).toContain("Готово за 8 с");
+    expect(html).toContain("Компьютер → телефон: вакансии 1004");
+    expect(html).toContain("Телефон → компьютер: изменений нет");
+  });
+
+  it("leaves the screen through leave and acknowledges the result on entry", async () => {
+    const calls: string[] = [];
+    const bridge = {
+      ...fakeBridge(),
+      acknowledge: async () => {
+        calls.push("acknowledge");
+        return idleState();
+      },
+      leave: async () => {
+        calls.push("leave");
+        return idleState();
+      },
+    };
+    syncScreenEntered(bridge);
+    syncScreenLeft(bridge);
+    syncScreenEntered(null);
+    syncScreenLeft(null);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual(["acknowledge", "leave"]);
   });
 
   it("a pending replace asks to confirm or decline", () => {

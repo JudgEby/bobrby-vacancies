@@ -113,6 +113,14 @@ export function formatDuration(ms: number): string {
   return seconds === 0 ? `${minutes} мин` : `${minutes} мин ${seconds} с`;
 }
 
+/** The running clock next to «идёт»: `0:14`, `1:05`. */
+export function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
 /** Whether a summary changed anything at all. */
 export function hasChanges(summary: ApplySummary): boolean {
   return (

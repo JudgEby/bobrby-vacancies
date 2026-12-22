@@ -12,6 +12,7 @@ import type { TagSummary } from "@/lib/repository";
 import type { SyncStatus } from "@/core/use-cases/sync-status";
 import { appVersion } from "@/lib/version";
 
+import { DeviceSyncStrip } from "./device-sync-strip";
 import { FirstRunDialog } from "./first-run-dialog";
 import { SyncPanel } from "./sync-panel";
 import { TagSettings } from "./tag-settings";
@@ -157,6 +158,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
           </button>
 
           <div className="sidebar-view sidebar-main" hidden={settingsOpen}>
+            {pathname !== "/sync" && <DeviceSyncStrip onOpen={() => navigate("/sync")} />}
             <SyncPanel
               autoSyncEnabled={sync.autoSyncEnabled}
               autoSyncDue={sync.autoSyncDue}

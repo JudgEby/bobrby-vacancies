@@ -7,6 +7,7 @@ import {
 } from "../core/domain/device-sync";
 import {
   formatDuration,
+  formatElapsed,
   hasChanges,
   hostProgressLine,
   parseSyncReport,
@@ -113,6 +114,12 @@ describe("device sync view texts", () => {
     expect(formatDuration(1500)).toBe("2 с");
     expect(formatDuration(72000)).toBe("1 мин 12 с");
     expect(formatDuration(120000)).toBe("2 мин");
+  });
+
+  it("formats the running sync clock as minutes and seconds", () => {
+    expect(formatElapsed(0)).toBe("0:00");
+    expect(formatElapsed(14000)).toBe("0:14");
+    expect(formatElapsed(65000)).toBe("1:05");
   });
 
   it("tells whether a summary changed anything", () => {

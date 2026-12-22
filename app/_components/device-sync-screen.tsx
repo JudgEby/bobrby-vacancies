@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { DeviceSyncProgress } from "@/app/_components/device-sync-progress";
 import { desktopDeviceSyncBridge, type DeviceSyncUiBridge } from "@/app/_ui/device-sync";
 import type {
   DeviceSyncGuestBridge,
@@ -10,14 +11,27 @@ import type {
 } from "@/lib/device-sync-types";
 import type { DeviceSyncState } from "@/lib/device-sync-types";
 import {
+  formatElapsed,
   hostProgressLine,
+  phoneActivityLine,
   progressLine,
   reportHeadline,
   reportLines,
+  serverActionLine,
 } from "@/lib/device-sync-view";
 import { formatPublished } from "@/lib/format";
 
 const POLL_MS = 1000;
+
+/** Called when the desktop sync screen is shown: the «finished while away» result is acknowledged. */
+export function syncScreenEntered(bridge: DeviceSyncUiBridge | null): void {
+  if (bridge !== null) void bridge.acknowledge().catch(() => {});
+}
+
+/** Called when the desktop sync screen is left: an idle receiver closes, a running sync continues. */
+export function syncScreenLeft(bridge: DeviceSyncUiBridge | null): void {
+  if (bridge !== null) void bridge.leave().catch(() => {});
+}
 
 export interface DeviceSyncScreenProps {
   /** "host" on the desktop PC the phone connects to; "guest" on the phone. */
@@ -35,10 +49,29 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function ReportBlock({ report }: { report: NonNullable<DeviceSyncState["result"]> }) {
+  return (
+    <div className="device-sync-result">
+      <p className="device-sync-result-headline">{reportHeadline(report)}</p>
+      {reportLines(report).map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      {report.error !== null && (
+        <p className="device-sync-error" role="alert">
+          {report.error}
+        </p>
+      )}
+      {report.warning !== null && <p className="device-sync-message">{report.warning}</p>}
+    </div>
+  );
+}
+
 /**
  * «Синхронизация с телефоном»: the desktop side of the device sync. Idle shows
- * «Принимать телефон»; waiting shows the six-digit code, the manual address and
- * the paired phones; a pending replace asks «Подтвердить» / «Отклонить».
+ * «Принимать телефон» and the saved last report; waiting shows the six-digit
+ * code with its countdown (or «Код истёк» with «Новый код»), the manual address
+ * and the paired phones; a running sync shows the shared progress block and the
+ * phone's activity; a pending replace asks «Подтвердить» / «Отклонить».
  */
 export function DeviceSyncScreen({
   role = "host",
@@ -86,13 +119,12 @@ function HostSyncScreen({
   const clock = now ?? new Date();
   const bridgeRef = useRef(resolvedBridge);
 
-  // The receiver listens only while this screen is open: leaving «Синхронизация»
-  // for any other screen closes it.
+  // The receiver listens only while this screen is open: leaving while idle
+  // closes it, leaving during a sync lets the sync finish and closes then.
   useEffect(() => {
     const active = bridgeRef.current;
-    return () => {
-      if (active !== null) void active.close().catch(() => {});
-    };
+    syncScreenEntered(active);
+    return () => syncScreenLeft(active);
   }, []);
 
   useEffect(() => {
@@ -146,6 +178,11 @@ function HostSyncScreen({
       </main>
     );
   }
+
+  const codeLive = state.code !== null && !state.codeExpired && !state.codeBlocked;
+  const remainingMs =
+    state.expiresAt === null ? null : Math.max(0, Date.parse(state.expiresAt) - clock.getTime());
+  const syncing = state.result === null && (state.phase === "syncing" || state.progress !== null);
 
   const devices = state.devices.length > 0 && (
     <section className="device-sync-devices">
@@ -206,19 +243,50 @@ function HostSyncScreen({
               Последняя синхронизация: {formatPublished(state.lastSyncAt, clock)}
             </p>
           )}
+          {state.lastReport !== null && (
+            <section className="device-sync-last-report">
+              <h2>Прошлая синхронизация</h2>
+              <ReportBlock report={state.lastReport} />
+              <p className="device-sync-when">
+                {formatPublished(state.lastReport.completedAt, clock)}
+              </p>
+            </section>
+          )}
         </section>
       )}
 
       {state.open && (
         <section className="device-sync-waiting">
-          <p className="device-sync-label">Введите этот код на телефоне:</p>
-          <p className="device-sync-code" aria-label="Код подключения">
-            {state.code}
-          </p>
-          {state.expiresAt !== null && (
-            <p className="device-sync-expires">
-              Код действует до {formatPublished(state.expiresAt, clock)}
-            </p>
+          {codeLive && (
+            <>
+              <p className="device-sync-label">Введите этот код на телефоне:</p>
+              <p className="device-sync-code" aria-label="Код подключения">
+                {state.code}
+              </p>
+              {remainingMs !== null && (
+                <p className="device-sync-expires">
+                  Код действует ещё {formatElapsed(remainingMs)}
+                </p>
+              )}
+            </>
+          )}
+          {!codeLive && (
+            <div className="device-sync-renew">
+              <p className="device-sync-code-expired" role="status">
+                {state.codeBlocked ? "Слишком много неверных попыток" : "Код истёк"}
+              </p>
+              <p className="device-sync-expires">
+                Нажмите «Новый код» — телефон вводит новый код без закрытия окна.
+              </p>
+              <button
+                type="button"
+                className="device-sync-start"
+                disabled={busy}
+                onClick={() => run((active) => active.newCode())}
+              >
+                Новый код
+              </button>
+            </div>
           )}
           {state.url !== null && (
             <p className="device-sync-address">
@@ -226,10 +294,16 @@ function HostSyncScreen({
             </p>
           )}
 
-          {state.progress !== null && state.result === null && (
-            <p className="device-sync-message" role="status">
-              {hostProgressLine(state.progress)}
-            </p>
+          {syncing && (
+            <DeviceSyncProgress
+              progress={state.progress}
+              stageLine={
+                state.progress !== null ? hostProgressLine(state.progress) : "Ожидаю телефон…"
+              }
+              peerLine={phoneActivityLine(state.peerActivity)}
+              startedAt={state.startedAt}
+              clock={clock}
+            />
           )}
 
           {state.pendingReplace !== null && (
@@ -258,16 +332,11 @@ function HostSyncScreen({
             </div>
           )}
 
-          {state.message !== null && <p className="device-sync-message">{state.message}</p>}
-
-          {state.result !== null && (
-            <div className="device-sync-result">
-              <p>{reportHeadline(state.result)}</p>
-              {reportLines(state.result).map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-            </div>
+          {state.message !== null && !syncing && (
+            <p className="device-sync-message">{state.message}</p>
           )}
+
+          {state.result !== null && <ReportBlock report={state.result} />}
 
           <button
             type="button"
@@ -315,7 +384,7 @@ function GuestSyncScreen({
   now?: Date;
 }) {
   const [state, setState] = useState<DeviceSyncGuestState | null>(initialState);
-  const [address, setAddress] = useState("");
+  const [address, setAddress] = useState(() => initialState?.prefillAddress ?? "");
   const [code, setCode] = useState("");
   const [choiceOpen, setChoiceOpen] = useState(initialChoiceOpen);
   const [error, setError] = useState<string | null>(null);
@@ -342,6 +411,11 @@ function GuestSyncScreen({
       clearInterval(timer);
     };
   }, [bridge]);
+
+  const prefill = state?.prefillAddress ?? null;
+  useEffect(() => {
+    if (prefill !== null && address === "") setAddress(prefill);
+  }, [prefill, address]);
 
   const run = (work: (active: DeviceSyncGuestBridge) => Promise<DeviceSyncGuestState>): void => {
     if (bridge === null || busy) return;
@@ -390,6 +464,11 @@ function GuestSyncScreen({
         {error !== null && error !== state.message && (
           <p className="device-sync-error" role="alert">
             {error}
+          </p>
+        )}
+        {state.message !== null && (
+          <p className="device-sync-error" role="status">
+            {state.message}
           </p>
         )}
 
@@ -449,10 +528,13 @@ function GuestSyncScreen({
             Подключить
           </button>
         </form>
-        {state.message !== null && <p className="device-sync-error">{state.message}</p>}
       </main>
     );
   }
+
+  const peerLine =
+    serverActionLine(state.serverPhase) ??
+    (state.peerActivity !== null ? hostProgressLine(state.peerActivity) : null);
 
   return (
     <main className="shell device-sync">
@@ -471,27 +553,37 @@ function GuestSyncScreen({
         </p>
       )}
       {state.message !== null && <p className="device-sync-error">{state.message}</p>}
-      {state.result?.warning != null && (
-        <p className="device-sync-message">{state.result.warning}</p>
-      )}
 
       {state.waitingForConfirm && (
         <p className="device-sync-message" role="status">
           Подтвердите замену на компьютере…
         </p>
       )}
-      {state.syncing && !state.waitingForConfirm && (
-        <p className="device-sync-message" role="status">
-          {state.progress !== null ? progressLine(state.progress) : "Синхронизирую…"}
-        </p>
+      {state.syncing && (
+        <DeviceSyncProgress
+          progress={state.progress}
+          stageLine={
+            state.progress !== null
+              ? progressLine(state.progress)
+              : state.waitingForConfirm
+                ? null
+                : "Синхронизирую…"
+          }
+          peerLine={peerLine}
+          startedAt={state.startedAt}
+          clock={clock}
+        />
       )}
-      {state.result !== null && (
-        <div className="device-sync-result">
-          <p>{reportHeadline(state.result)}</p>
-          {reportLines(state.result).map((line) => (
-            <p key={line}>{line}</p>
-          ))}
-        </div>
+      {state.result !== null && <ReportBlock report={state.result} />}
+
+      {state.lastReport !== null && !state.syncing && state.result === null && (
+        <section className="device-sync-last-report">
+          <h2>Прошлая синхронизация</h2>
+          <ReportBlock report={state.lastReport} />
+          <p className="device-sync-when">
+            {formatPublished(state.lastReport.completedAt, clock)}
+          </p>
+        </section>
       )}
 
       {choiceOpen ? (

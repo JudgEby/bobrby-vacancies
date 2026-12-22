@@ -184,6 +184,54 @@ describe("DeviceSyncScreen (Android guest)", () => {
     expect(html.split("Компьютер недоступен: ECONNREFUSED").length - 1).toBe(1);
   });
 
+  it("shows the phone's stage, percent, elapsed time and what the computer is doing", () => {
+    const html = render(
+      guestState({
+        paired: { id: "pc-1", name: "Мой ПК", lastSyncAt: "2026-12-20T10:00:00.000Z", firstSync: false },
+        syncing: true,
+        progress: { stage: "upload", done: 100, total: 300 },
+        serverPhase: "receiving",
+        startedAt: "2026-12-21T11:59:46.000Z",
+      }),
+    );
+    expect(html).toContain("Отдаю картинки: 100 из 300");
+    expect(html).toContain("37%");
+    expect(html).toContain("идёт 0:14");
+    expect(html).toContain("Компьютер сохраняет данные…");
+    expect(html).toContain('role="progressbar"');
+  });
+
+  it("offers the saved address prefilled and the explanation when the computer forgot the phone", () => {
+    const html = render(
+      guestState({
+        prefillAddress: "http://192.168.1.5:51823",
+        message: "Компьютер больше не узнаёт этот телефон — введите новый код с компьютера",
+      }),
+    );
+    expect(html).toContain('value="http://192.168.1.5:51823"');
+    expect(html).toContain("Компьютер больше не узнаёт этот телефон");
+  });
+
+  it("shows the saved last report on the paired screen", () => {
+    const html = render(
+      guestState({
+        paired: { id: "pc-1", name: "Мой ПК", lastSyncAt: "2026-12-20T10:00:00.000Z", firstSync: false },
+        lastReport: {
+          completedAt: "2026-12-21T12:00:00.000Z",
+          durationMs: 8000,
+          toPhone: { ...EMPTY, state: 12 },
+          toDesktop: EMPTY,
+          warning: null,
+          error: null,
+          lost: false,
+        },
+      }),
+    );
+    expect(html).toContain("Прошлая синхронизация");
+    expect(html).toContain("Готово за 8 с");
+    expect(html).toContain("Компьютер → телефон: метки и заметки 12");
+  });
+
   it("says sync is available in the apps when there is no guest bridge", () => {
     const html = render(null, { bridge: null });
     expect(html).toContain("Синхронизация доступна в приложении для Android");

@@ -12,6 +12,9 @@ export interface DeviceSyncUiBridge {
   close(): Promise<DeviceSyncState>;
   forget(id: string): Promise<DeviceSyncState>;
   answerReplace(accept: boolean): Promise<DeviceSyncState>;
+  newCode(): Promise<DeviceSyncState>;
+  acknowledge(): Promise<DeviceSyncState>;
+  leave(): Promise<DeviceSyncState>;
 }
 
 export function desktopDeviceSyncBridge(): DeviceSyncUiBridge | null {
@@ -29,5 +32,8 @@ export function desktopDeviceSyncBridge(): DeviceSyncUiBridge | null {
     close: () => call<DeviceSyncState>("deviceSync.close"),
     forget: (id) => call<DeviceSyncState>("deviceSync.forget", { id }),
     answerReplace: (accept) => call<DeviceSyncState>("deviceSync.answerReplace", { accept }),
+    newCode: () => call<DeviceSyncState>("deviceSync.newCode"),
+    acknowledge: () => call<DeviceSyncState>("deviceSync.acknowledge"),
+    leave: () => call<DeviceSyncState>("deviceSync.leave"),
   };
 }
