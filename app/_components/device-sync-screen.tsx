@@ -8,18 +8,16 @@ import type {
   DeviceSyncGuestState,
   SyncMode,
 } from "@/lib/device-sync-types";
-import type { ApplySummary, SyncProgress } from "@/core/domain/device-sync";
 import type { DeviceSyncState } from "@/lib/device-sync-types";
+import {
+  hostProgressLine,
+  progressLine,
+  reportHeadline,
+  reportLines,
+} from "@/lib/device-sync-view";
 import { formatPublished } from "@/lib/format";
 
 const POLL_MS = 1000;
-
-function progressLine(progress: SyncProgress): string {
-  if (progress.stage === "inventory") return "Сверка данных…";
-  if (progress.stage === "exchange") return "Обмен данными…";
-  if (progress.stage === "images") return `Картинки: ${progress.done} из ${progress.total}`;
-  return "Сохранение данных…";
-}
 
 export interface DeviceSyncScreenProps {
   /** "host" on the desktop PC the phone connects to; "guest" on the phone. */
@@ -31,11 +29,6 @@ export interface DeviceSyncScreenProps {
   /** Tests render the first-sync choice dialog open without clicking. */
   initialChoiceOpen?: boolean;
   now?: Date;
-}
-
-function summaryLine(result: ApplySummary): string {
-  const vacancies = result.vacancies + result.stubs;
-  return `Метки: ${result.state}, теги: ${result.tags}, скрытые работодатели: ${result.hidden}, вакансии: ${vacancies}, контакты: ${result.contacts}, картинки: ${result.images}, OCR: ${result.ocr}`;
 }
 
 function errorText(error: unknown): string {
@@ -235,7 +228,7 @@ function HostSyncScreen({
 
           {state.progress !== null && state.result === null && (
             <p className="device-sync-message" role="status">
-              {progressLine(state.progress)}
+              {hostProgressLine(state.progress)}
             </p>
           )}
 
@@ -268,9 +261,12 @@ function HostSyncScreen({
           {state.message !== null && <p className="device-sync-message">{state.message}</p>}
 
           {state.result !== null && (
-            <p className="device-sync-result">
-              Готово: {summaryLine(state.result)}.
-            </p>
+            <div className="device-sync-result">
+              <p>{reportHeadline(state.result)}</p>
+              {reportLines(state.result).map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </div>
           )}
 
           <button
@@ -475,7 +471,9 @@ function GuestSyncScreen({
         </p>
       )}
       {state.message !== null && <p className="device-sync-error">{state.message}</p>}
-      {state.warning !== null && <p className="device-sync-message">{state.warning}</p>}
+      {state.result?.warning != null && (
+        <p className="device-sync-message">{state.result.warning}</p>
+      )}
 
       {state.waitingForConfirm && (
         <p className="device-sync-message" role="status">
@@ -488,9 +486,12 @@ function GuestSyncScreen({
         </p>
       )}
       {state.result !== null && (
-        <p className="device-sync-result">
-          Готово: {summaryLine(state.result)}.
-        </p>
+        <div className="device-sync-result">
+          <p>{reportHeadline(state.result)}</p>
+          {reportLines(state.result).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
       )}
 
       {choiceOpen ? (

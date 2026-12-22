@@ -9,6 +9,7 @@ import type {
   DesktopDeviceSyncController,
   DeviceSyncState,
 } from "../lib/device-sync-types";
+import { SCHEMA_VERSION } from "../lib/migrations";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
 const NOW = new Date("2026-12-21T12:00:00.000Z");
@@ -35,6 +36,12 @@ function idleState(overrides: Partial<DeviceSyncState> = {}): DeviceSyncState {
     lastSyncAt: null,
     pendingReplace: null,
     progress: null,
+    startedAt: null,
+    codeExpired: false,
+    codeBlocked: false,
+    peerActivity: null,
+    lastReport: null,
+    unseenReport: false,
     ...overrides,
   };
 }
@@ -65,6 +72,21 @@ function fakeController() {
       calls.push(`answer:${String(accept)}`);
       current = idleState({ open: true, message: accept ? "Замена данных подтверждена" : "Замена данных отклонена" });
       return current;
+    },
+    async newCode() {
+      calls.push("newCode");
+      return current;
+    },
+    async acknowledge() {
+      calls.push("acknowledge");
+      return current;
+    },
+    async leave() {
+      calls.push("leave");
+      return current;
+    },
+    isSyncing() {
+      return current.phase === "syncing";
     },
     async closeServer() {},
   };
@@ -235,7 +257,7 @@ describe("device-sync controller with a real receiver", () => {
     const paired = await postJson(
       Number(port),
       "/pair",
-      { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: 2, code: opened.code, device: PHONE },
+      { protocol: DEVICE_SYNC_PROTOCOL, schemaVersion: SCHEMA_VERSION, code: opened.code, device: PHONE },
     );
     expect(paired.status).toBe(200);
     const token = String(paired.body.token);
@@ -254,7 +276,7 @@ describe("device-sync controller with a real receiver", () => {
       "/exchange",
       {
         protocol: DEVICE_SYNC_PROTOCOL,
-        schemaVersion: 2,
+        schemaVersion: SCHEMA_VERSION,
         mode: "client-source",
         inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
         package: {
@@ -308,7 +330,7 @@ describe("device-sync controller with a real receiver", () => {
     const port = Number(new URL(opened.url as string).port);
     const paired = await postJson(Number(port), "/pair", {
       protocol: DEVICE_SYNC_PROTOCOL,
-      schemaVersion: 2,
+      schemaVersion: SCHEMA_VERSION,
       code: opened.code,
       device: PHONE,
     });
@@ -319,7 +341,7 @@ describe("device-sync controller with a real receiver", () => {
       "/exchange",
       {
         protocol: DEVICE_SYNC_PROTOCOL,
-        schemaVersion: 2,
+        schemaVersion: SCHEMA_VERSION,
         mode: "merge",
         inventory: { vacancies: [], images: [], ocr: [], ownerUpdatedAt: null },
         package: {

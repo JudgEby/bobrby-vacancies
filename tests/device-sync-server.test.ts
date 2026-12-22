@@ -743,12 +743,12 @@ describe("device sync receiver", () => {
     expect(events).toContainEqual({
       kind: "progress",
       deviceId: PHONE.id,
-      progress: { stage: "images", done: 1, total: 2 },
+      progress: { stage: "upload", done: 1, total: 2 },
     });
     expect(events).toContainEqual({
       kind: "progress",
       deviceId: PHONE.id,
-      progress: { stage: "images", done: 2, total: 2 },
+      progress: { stage: "upload", done: 2, total: 2 },
     });
   });
 

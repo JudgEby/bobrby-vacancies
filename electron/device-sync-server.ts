@@ -485,7 +485,7 @@ export async function startDeviceSyncServer(
     uploadedImages.set(deviceRow.id, done);
     const total =
       typeof body.total === "number" && body.total > 0 ? Math.max(body.total, done) : done;
-    emitProgress(deviceRow.id, { stage: "images", done, total });
+    emitProgress(deviceRow.id, { stage: "upload", done, total });
     sendJson(req, res, 200, { status: "ok", stored });
   }
 

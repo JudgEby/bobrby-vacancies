@@ -478,7 +478,7 @@ describe("syncWithComputer", () => {
 
     const synced = await bridge.sync("merge");
     expect(synced.paired).toMatchObject({ id: "pc-1", lastSyncAt: NOW.toISOString(), firstSync: false });
-    expect(synced.result).toEqual(summary({ stubs: 1, state: 1 }));
+    expect(synced.result).toMatchObject({ toPhone: summary({ stubs: 1, state: 1 }), error: null });
 
     const forgotten = await bridge.forget();
     expect(forgotten.paired).toBeNull();
@@ -627,8 +627,9 @@ describe("syncWithComputer", () => {
     const stages = progress
       .map((step) => step.stage)
       .filter((stage, index, all) => index === 0 || all[index - 1] !== stage);
-    expect(stages).toEqual(["inventory", "exchange", "images", "apply", "images"]);
-    expect(progress).toContainEqual({ stage: "images", done: 1, total: 1 });
+    expect(stages).toEqual(["inventory", "exchange", "upload", "apply", "download"]);
+    expect(progress).toContainEqual({ stage: "upload", done: 1, total: 1 });
+    expect(progress).toContainEqual({ stage: "download", done: 1, total: 1 });
     expect(
       calls.filter((entry) => entry.method === "GET" && entry.url.includes("/images")),
     ).toHaveLength(1);

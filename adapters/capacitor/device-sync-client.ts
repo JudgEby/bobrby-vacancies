@@ -7,6 +7,7 @@ import {
   type OwnerPackage,
   type SyncInventory,
   type SyncProgress,
+  type SyncReport,
 } from "../../core/domain/device-sync";
 import type { PairedDevice } from "../../core/ports/device-sync";
 import type { Repositories } from "../../core/ports/repositories";
@@ -156,7 +157,7 @@ async function uploadImages(
       throw new DeviceSyncRequestError(answer.status, errorMessage(answer.status, body));
     }
     done += batch.length;
-    onProgress({ stage: "images", done, total });
+    onProgress({ stage: "upload", done, total });
   }
 }
 
@@ -190,7 +191,7 @@ async function downloadImages(
       if (batch.includes(image.hash)) images.push(image);
     }
     done += batch.length;
-    onProgress({ stage: "images", done, total });
+    onProgress({ stage: "download", done, total });
   }
   return images;
 }
@@ -496,7 +497,7 @@ export function createDeviceSyncGuestBridge(deps: {
   let syncing = false;
   let waitingForConfirm = false;
   let progress: SyncProgress | null = null;
-  let result: ApplySummary | null = null;
+  let result: SyncReport | null = null;
   let warning: string | null = null;
   let message: string | null = null;
 
@@ -519,8 +520,12 @@ export function createDeviceSyncGuestBridge(deps: {
       waitingForConfirm,
       progress,
       result,
-      warning,
       message,
+      startedAt: null,
+      peerActivity: null,
+      serverPhase: null,
+      lastReport: null,
+      prefillAddress: null,
     };
   }
 
@@ -598,7 +603,15 @@ export function createDeviceSyncGuestBridge(deps: {
           paired,
           { address, mode },
         );
-        result = outcome.applied;
+        result = {
+          completedAt: (deps.now ?? ((): Date => new Date()))().toISOString(),
+          durationMs: 0,
+          toPhone: outcome.applied,
+          toDesktop: null,
+          warning: outcome.warning,
+          error: null,
+          lost: false,
+        };
         warning = outcome.warning;
       } catch (error) {
         // The failure stays in the state message; the screen shows it once

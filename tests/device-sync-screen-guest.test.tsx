@@ -18,11 +18,28 @@ function guestState(overrides: Partial<DeviceSyncGuestState> = {}): DeviceSyncGu
     waitingForConfirm: false,
     progress: null,
     result: null,
-    warning: null,
     message: null,
+    startedAt: null,
+    peerActivity: null,
+    serverPhase: null,
+    lastReport: null,
+    prefillAddress: null,
     ...overrides,
   };
 }
+
+const EMPTY = {
+  stubs: 0,
+  vacancies: 0,
+  contacts: 0,
+  images: 0,
+  ocr: 0,
+  state: 0,
+  hidden: 0,
+  tags: 0,
+  links: 0,
+  dropped: 0,
+};
 
 function fakeGuestBridge(): DeviceSyncGuestBridge {
   const state = guestState();
@@ -116,24 +133,32 @@ describe("DeviceSyncScreen (Android guest)", () => {
       guestState({
         paired: { id: "pc-1", name: "Мой ПК", lastSyncAt: "2026-12-21T12:00:00.000Z", firstSync: false },
         result: {
-          stubs: 87,
-          vacancies: 0,
-          contacts: 2,
-          images: 5,
-          ocr: 9,
-          state: 12,
-          hidden: 1,
-          tags: 3,
-          links: 4,
-          dropped: 0,
+          completedAt: "2026-12-21T12:00:00.000Z",
+          durationMs: 8000,
+          toPhone: {
+            ...EMPTY,
+            stubs: 87,
+            contacts: 2,
+            images: 5,
+            ocr: 9,
+            state: 12,
+            hidden: 1,
+            tags: 3,
+            links: 4,
+          },
+          toDesktop: EMPTY,
+          warning:
+            "Часы на телефоне спешат на 10 мин по сравнению с компьютером — порядок правок может нарушиться.",
+          error: null,
+          lost: false,
         },
-        warning: "Часы на телефоне спешат на 10 мин по сравнению с компьютером — порядок правок может нарушиться.",
       }),
     );
-    expect(html).toContain("Готово:");
+    expect(html).toContain("Готово за 8 с");
     expect(html).toContain(
-      "Метки: 12, теги: 3, скрытые работодатели: 1, вакансии: 87, контакты: 2, картинки: 5, OCR: 9",
+      "Компьютер → телефон: вакансии 87, контакты 2, картинки 5, метки и заметки 12, теги 3, привязки тегов 4, скрытые работодатели 1, OCR 9",
     );
+    expect(html).toContain("Телефон → компьютер: изменений нет");
     expect(html).toContain("Часы на телефоне спешат на 10 мин");
   });
 
@@ -142,10 +167,10 @@ describe("DeviceSyncScreen (Android guest)", () => {
       guestState({
         paired: { id: "pc-1", name: "Мой ПК", lastSyncAt: "2026-12-20T10:00:00.000Z", firstSync: false },
         syncing: true,
-        progress: { stage: "images", done: 200, total: 895 },
+        progress: { stage: "download", done: 200, total: 895 },
       }),
     );
-    expect(html).toContain("Картинки: 200 из 895");
+    expect(html).toContain("Принимаю картинки: 200 из 895");
     expect(html).not.toContain("Синхронизирую…");
   });
 

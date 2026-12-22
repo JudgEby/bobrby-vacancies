@@ -118,6 +118,12 @@ export function createDeviceSyncController(
       lastSyncAt,
       pendingReplace,
       progress,
+      startedAt: null,
+      codeExpired: false,
+      codeBlocked: false,
+      peerActivity: null,
+      lastReport: null,
+      unseenReport: false,
     };
   }
 
@@ -166,7 +172,15 @@ export function createDeviceSyncController(
         } else if (event.kind === "done") {
           pendingReplace = null;
           progress = null;
-          result = event.summary;
+          result = {
+            completedAt: now().toISOString(),
+            durationMs: 0,
+            toPhone: null,
+            toDesktop: event.summary,
+            warning: null,
+            error: null,
+            lost: false,
+          };
           phase = "done";
         }
       });
@@ -207,6 +221,28 @@ export function createDeviceSyncController(
       pendingReplace = null;
       message = accept ? "Замена данных подтверждена" : "Замена данных отклонена";
       return state();
+    },
+
+    async newCode(): Promise<DeviceSyncState> {
+      return state();
+    },
+
+    async acknowledge(): Promise<DeviceSyncState> {
+      return state();
+    },
+
+    async leave(): Promise<DeviceSyncState> {
+      await stop();
+      phase = "idle";
+      message = null;
+      result = null;
+      pendingReplace = null;
+      progress = null;
+      return state();
+    },
+
+    isSyncing(): boolean {
+      return phase === "syncing";
     },
 
     async closeServer(): Promise<void> {

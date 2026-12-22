@@ -31,6 +31,38 @@ function idleState(overrides: Partial<DeviceSyncState> = {}): DeviceSyncState {
     lastSyncAt: null,
     pendingReplace: null,
     progress: null,
+    startedAt: null,
+    codeExpired: false,
+    codeBlocked: false,
+    peerActivity: null,
+    lastReport: null,
+    unseenReport: false,
+    ...overrides,
+  };
+}
+
+const EMPTY = {
+  stubs: 0,
+  vacancies: 0,
+  contacts: 0,
+  images: 0,
+  ocr: 0,
+  state: 0,
+  hidden: 0,
+  tags: 0,
+  links: 0,
+  dropped: 0,
+};
+
+function report(overrides: Partial<DeviceSyncState["result"] & object> = {}) {
+  return {
+    completedAt: "2026-12-21T12:00:00.000Z",
+    durationMs: 8000,
+    toPhone: null,
+    toDesktop: null,
+    warning: null,
+    error: null,
+    lost: false,
     ...overrides,
   };
 }
@@ -118,24 +150,26 @@ describe("DeviceSyncScreen (desktop host)", () => {
         phase: "done",
         code: "482913",
         message: "Замена данных подтверждена",
-        result: {
-          stubs: 87,
-          vacancies: 0,
-          contacts: 2,
-          images: 5,
-          ocr: 9,
-          state: 12,
-          hidden: 1,
-          tags: 3,
-          links: 4,
-          dropped: 0,
-        },
+        result: report({
+          toDesktop: {
+            ...EMPTY,
+            stubs: 87,
+            contacts: 2,
+            images: 5,
+            ocr: 9,
+            state: 12,
+            hidden: 1,
+            tags: 3,
+            links: 4,
+          },
+        }),
       }),
     );
-    expect(html).toContain("Готово:");
+    expect(html).toContain("Готово за 8 с");
     expect(html).toContain(
-      "Метки: 12, теги: 3, скрытые работодатели: 1, вакансии: 87, контакты: 2, картинки: 5, OCR: 9",
+      "Телефон → компьютер: вакансии 87, контакты 2, картинки 5, метки и заметки 12, теги 3, привязки тегов 4, скрытые работодатели 1, OCR 9",
     );
+    expect(html).toContain("Компьютер → телефон: изменений нет");
     expect(html).toContain("Замена данных подтверждена");
     expect(html).toContain("Закрыть");
   });
@@ -146,10 +180,10 @@ describe("DeviceSyncScreen (desktop host)", () => {
         open: true,
         phase: "syncing",
         code: "482913",
-        progress: { stage: "images", done: 200, total: 895 },
+        progress: { stage: "upload", done: 200, total: 895 },
       }),
     );
-    expect(html).toContain("Картинки: 200 из 895");
+    expect(html).toContain("Принимаю картинки: 200 из 895");
 
     const exchange = render(
       idleState({
@@ -168,22 +202,11 @@ describe("DeviceSyncScreen (desktop host)", () => {
         open: true,
         phase: "done",
         code: "482913",
-        result: {
-          stubs: 0,
-          vacancies: 1,
-          contacts: 1,
-          images: 1,
-          ocr: 1,
-          state: 0,
-          hidden: 0,
-          tags: 0,
-          links: 0,
-          dropped: 0,
-        },
-        progress: { stage: "images", done: 1, total: 1 },
+        result: report({ toDesktop: { ...EMPTY, vacancies: 1, contacts: 1, images: 1, ocr: 1 } }),
+        progress: { stage: "upload", done: 1, total: 1 },
       }),
     );
-    expect(html).toContain("Готово:");
-    expect(html).not.toContain("Картинки: 1 из 1");
+    expect(html).toContain("Готово за 8 с");
+    expect(html).not.toContain("Принимаю картинки: 1 из 1");
   });
 });

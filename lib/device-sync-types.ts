@@ -1,4 +1,12 @@
-import type { ApplySummary, DevicePlatform, SyncProgress } from "../core/domain/device-sync";
+import type {
+  DevicePlatform,
+  SyncPhase,
+  SyncProgress,
+  SyncReport,
+} from "../core/domain/device-sync";
+
+/** Settings key of the last finished sync report (JSON), kept on both devices. */
+export const LAST_SYNC_REPORT_KEY = "last-sync-report";
 
 /**
  * The device-sync state the desktop window sees over IPC: the receiver is
@@ -23,11 +31,23 @@ export interface DeviceSyncState {
   phase: DeviceSyncPhase;
   message: string | null;
   devices: DeviceSyncDevice[];
-  result: ApplySummary | null;
+  result: SyncReport | null;
   lastSyncAt: string | null;
   pendingReplace: { deviceId: string; deviceName: string } | null;
   /** Progress of the sync running now, or null between syncs. */
   progress: SyncProgress | null;
+  /** When the running sync started (ISO), for «идёт 0:14». */
+  startedAt: string | null;
+  /** The open code's five minutes have passed. */
+  codeExpired: boolean;
+  /** Five wrong codes closed pairing until a new code is issued. */
+  codeBlocked: boolean;
+  /** What the phone reports doing right now, or null. */
+  peerActivity: SyncProgress | null;
+  /** The last finished report saved in settings, or null. */
+  lastReport: SyncReport | null;
+  /** A sync finished after the owner left the screen: the sidebar shows the result once. */
+  unseenReport: boolean;
 }
 
 export type SyncMode = "merge" | "server-source" | "client-source";
@@ -39,6 +59,12 @@ export interface DiscoveredComputer {
   protocol: number;
   /** The desktop's device id, when the pong carries it. */
   id?: string;
+}
+
+/** What the phone tells about the computer while a sync runs. */
+export interface SyncPeerActivity {
+  phase: SyncPhase;
+  progress: SyncProgress | null;
 }
 
 export interface DeviceSyncGuestState {
@@ -54,9 +80,18 @@ export interface DeviceSyncGuestState {
   syncing: boolean;
   waitingForConfirm: boolean;
   progress: SyncProgress | null;
-  result: ApplySummary | null;
-  warning: string | null;
+  result: SyncReport | null;
   message: string | null;
+  /** When the running sync started (ISO). */
+  startedAt: string | null;
+  /** What the computer reports doing now (from `GET /status`). */
+  peerActivity: SyncProgress | null;
+  /** The computer's own phase from `GET /status`. */
+  serverPhase: SyncPhase | null;
+  /** The last finished report saved in settings, or null. */
+  lastReport: SyncReport | null;
+  /** The saved computer address, offered again after the pairing was lost. */
+  prefillAddress: string | null;
 }
 
 /** The phone side of the device sync, as the shared screen sees it. */
@@ -75,5 +110,12 @@ export interface DesktopDeviceSyncController {
   close(): Promise<DeviceSyncState>;
   forget(id: string): Promise<DeviceSyncState>;
   answerReplace(accept: boolean): Promise<DeviceSyncState>;
+  /** Issues a fresh six-digit code without closing the receiver. */
+  newCode(): Promise<DeviceSyncState>;
+  /** Clears the «finished while away» result shown in the sidebar. */
+  acknowledge(): Promise<DeviceSyncState>;
+  /** Leaving the screen: keeps a running sync going and closes the receiver once it settles. */
+  leave(): Promise<DeviceSyncState>;
+  isSyncing(): boolean;
   closeServer(): Promise<void>;
 }

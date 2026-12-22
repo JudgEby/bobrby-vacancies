@@ -8,7 +8,7 @@ import type { ContactKind } from "./ocr-validate";
  * a folded tag name, an image hash) because local integer ids differ between
  * devices. Every timestamp is an ISO 8601 UTC string, compared as text.
  */
-export const DEVICE_SYNC_PROTOCOL = 2;
+export const DEVICE_SYNC_PROTOCOL = 3;
 
 /** The content hash marker of a vacancy row that exists only to carry owner data. */
 export const STUB_HASH = "stub";
@@ -106,7 +106,12 @@ export interface OcrInventoryRow {
   attempts: number;
 }
 
-export type SyncStage = "inventory" | "exchange" | "images" | "apply";
+/**
+ * Stages of one sync, in the order they happen. `upload` moves the phone's
+ * pictures to the computer (phone → PC), `download` moves the computer's
+ * pictures to the phone (PC → phone).
+ */
+export type SyncStage = "inventory" | "exchange" | "upload" | "apply" | "download";
 
 /** Progress of one running sync, reported on both screens. */
 export interface SyncProgress {
@@ -114,6 +119,18 @@ export interface SyncProgress {
   done: number;
   total: number;
 }
+
+/** What the desktop receiver is doing right now, as `GET /status` reports it. */
+export type SyncPhase =
+  | "idle"
+  | "receiving"
+  | "building"
+  | "images-in"
+  | "images-out"
+  | "awaiting-confirm"
+  | "waiting-phone"
+  | "done"
+  | "error";
 
 export interface StateRow {
   externalId: string;
@@ -257,6 +274,55 @@ export interface ApplySummary {
   tags: number;
   links: number;
   dropped: number;
+}
+
+/** A summary with every counter at zero. */
+export function emptySummary(): ApplySummary {
+  return {
+    stubs: 0,
+    vacancies: 0,
+    contacts: 0,
+    images: 0,
+    ocr: 0,
+    state: 0,
+    hidden: 0,
+    tags: 0,
+    links: 0,
+    dropped: 0,
+  };
+}
+
+/**
+ * The final report of one sync, identical on both screens. `toPhone` is what
+ * the phone applied from the computer, `toDesktop` is what the computer
+ * applied from the phone.
+ */
+export interface SyncReport {
+  completedAt: string;
+  durationMs: number;
+  toPhone: ApplySummary | null;
+  toDesktop: ApplySummary | null;
+  warning: string | null;
+  error: string | null;
+  lost: boolean;
+}
+
+/** The phone's closing message: what it applied, or why the sync failed. */
+export interface SyncReceipt {
+  ok: boolean;
+  summary: ApplySummary;
+  error: string | null;
+  durationMs: number;
+}
+
+/** The answer of `GET /status`: what the computer is doing during a sync. */
+export interface DeviceSyncStatus {
+  protocol: number;
+  schemaVersion: number;
+  serverTime: string;
+  phase: SyncPhase;
+  progress: SyncProgress | null;
+  peerProgress: SyncProgress | null;
 }
 
 export function isNewer(candidate: string, current: string): boolean {
