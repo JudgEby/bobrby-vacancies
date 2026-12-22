@@ -1186,6 +1186,68 @@ describe("syncWithComputer protocol 3", () => {
     });
   });
 
+  it("keeps reporting live progress while a repository call is blocked by the sync", async () => {
+    const { repos } = await openPhone();
+    const peerRow = peer();
+    await repos.deviceSync.saveDevice(peerRow);
+    await repos.settings.set("sync-address:pc-1", "http://192.168.1.5:51823", NOW);
+    const baseHandler = happyHandler();
+    let blockListDevices = false;
+    let exchangeReached!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      exchangeReached = resolve;
+    });
+    let releaseExchange!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseExchange = resolve;
+    });
+    const { http } = fakeHttp(async (options) => {
+      if (options.url.endsWith("/inventory")) {
+        blockListDevices = true;
+        return baseHandler(options);
+      }
+      if (options.url.endsWith("/exchange")) {
+        exchangeReached();
+        await gate;
+        return baseHandler(options);
+      }
+      return baseHandler(options);
+    });
+    const blockedRepos = {
+      ...repos,
+      deviceSync: {
+        ...repos.deviceSync,
+        listDevices: async () => {
+          if (blockListDevices) return new Promise<never>(() => {});
+          return repos.deviceSync.listDevices();
+        },
+      },
+    };
+    const bridge = createDeviceSyncGuestBridge({
+      repositories: blockedRepos,
+      http,
+      discover: async () => [],
+      now: () => NOW,
+    });
+    await bridge.state();
+    const running = bridge.sync("merge");
+    await reached;
+    const live = await Promise.race([
+      bridge.state(),
+      new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 100)),
+    ]);
+    expect(live).not.toBe("hung");
+    if (live !== "hung") {
+      expect(live.syncing).toBe(true);
+      expect(live.progress).toEqual({ stage: "exchange", done: 0, total: 1 });
+    }
+    blockListDevices = false;
+    releaseExchange();
+    const finished = await running;
+    expect(finished.syncing).toBe(false);
+    expect(finished.result).toEqual(serverReport());
+  });
+
   it("sends a failure receipt when the sync breaks after the exchange", async () => {
     const { repos } = await openPhone();
     const peerRow = peer();

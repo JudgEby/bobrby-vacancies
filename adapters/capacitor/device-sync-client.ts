@@ -744,9 +744,10 @@ export function createDeviceSyncGuestBridge(deps: {
   let peerActivity: SyncProgress | null = null;
   let serverPhase: SyncPhase | null = null;
   let prefillAddress: string | null = null;
+  let syncingPair: PairedDevice | null = null;
 
   async function state(): Promise<DeviceSyncGuestState> {
-    if (!lastReportLoaded) {
+    if (!lastReportLoaded && !(syncing && syncingPair !== null)) {
       lastReportLoaded = true;
       try {
         lastReport = parseSyncReport(await deps.repositories.settings.get(LAST_SYNC_REPORT_KEY));
@@ -754,8 +755,16 @@ export function createDeviceSyncGuestBridge(deps: {
         lastReport = null;
       }
     }
-    const devices = await deps.repositories.deviceSync.listDevices();
-    const pair = devices.find((row) => row.platform === "desktop") ?? null;
+    // While a sync runs its own repository work holds the phone's single
+    // database queue: the screen must still get the live progress from memory
+    // instead of waiting behind the apply and freezing at an old stage.
+    let pair: PairedDevice | null;
+    if (syncing && syncingPair !== null) {
+      pair = syncingPair;
+    } else {
+      const devices = await deps.repositories.deviceSync.listDevices();
+      pair = devices.find((row) => row.platform === "desktop") ?? null;
+    }
     return {
       paired:
         pair === null
@@ -863,6 +872,7 @@ export function createDeviceSyncGuestBridge(deps: {
       const devices = await deps.repositories.deviceSync.listDevices();
       const paired = devices.find((row) => row.platform === "desktop");
       if (paired === undefined) throw new DeviceSyncRequestError(0, "Телефон не подключён к компьютеру");
+      syncingPair = paired;
       syncing = true;
       waitingForConfirm = false;
       progress = null;
@@ -934,6 +944,7 @@ export function createDeviceSyncGuestBridge(deps: {
         message = error instanceof Error ? error.message : String(error);
       } finally {
         syncing = false;
+        syncingPair = null;
         waitingForConfirm = false;
         progress = null;
         startedAt = null;
