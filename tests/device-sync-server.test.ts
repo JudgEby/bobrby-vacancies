@@ -262,6 +262,8 @@ describe("device sync receiver", () => {
         body: { ...meta, code: "000000", device: PHONE },
       });
       expect(wrong.status).toBe(403);
+      expect(String(wrong.body.error)).toContain("проверьте код на компьютере");
+      expect(String(wrong.body.error)).not.toContain("заново");
     }
     const right = await request(server, "POST", "/pair", {
       body: { ...meta, code: server.code, device: PHONE },

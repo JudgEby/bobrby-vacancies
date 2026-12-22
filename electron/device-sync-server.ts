@@ -409,8 +409,12 @@ export async function startDeviceSyncServer(
   }
 
   function requirePairing(): void {
-    if (!pairingOpen()) {
-      throw new HttpError(403, "Код неверен или устарел — откройте окно синхронизации заново");
+    if (closed) throw new HttpError(403, "Приём телефона закрыт — откройте «Принимать телефон» на компьютере");
+    if (failedAttempts >= maxAttempts) {
+      throw new HttpError(403, "Слишком много неверных попыток — нажмите «Новый код» на компьютере");
+    }
+    if (now().getTime() >= Date.parse(expiresAt)) {
+      throw new HttpError(403, "Код истёк — нажмите «Новый код» на компьютере");
     }
   }
 
@@ -537,7 +541,7 @@ export async function startDeviceSyncServer(
     const given = typeof body.code === "string" ? body.code.trim() : "";
     if (given !== code) {
       failedAttempts += 1;
-      throw new HttpError(403, "Код неверен или устарел — откройте окно синхронизации заново");
+      throw new HttpError(403, "Код неверен — проверьте код на компьютере");
     }
     const peer = asRecord(body.device);
     if (typeof peer.id !== "string" || typeof peer.name !== "string") {
