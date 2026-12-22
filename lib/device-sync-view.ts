@@ -121,6 +121,11 @@ export function formatElapsed(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
+/** True on the poll where a running sync has just settled; the shell then reloads its data. */
+export function syncFinished(wasSyncing: boolean, isSyncing: boolean): boolean {
+  return wasSyncing && !isSyncing;
+}
+
 /** Whether a summary changed anything at all. */
 export function hasChanges(summary: ApplySummary): boolean {
   return (

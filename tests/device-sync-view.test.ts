@@ -16,6 +16,7 @@ import {
   reportHeadline,
   reportLines,
   serverActionLine,
+  syncFinished,
   syncPercent,
 } from "../lib/device-sync-view";
 
@@ -60,6 +61,13 @@ describe("device sync view texts", () => {
     expect(syncPercent({ stage: "upload", done: 50, total: 100 })).toBe(40);
     expect(syncPercent({ stage: "download", done: 895, total: 895 })).toBe(100);
     expect(syncPercent({ stage: "exchange", done: 1, total: 0 })).toBe(30);
+  });
+
+  it("detects the moment a running sync finishes so the shell can refresh", () => {
+    expect(syncFinished(false, false)).toBe(false);
+    expect(syncFinished(false, true)).toBe(false);
+    expect(syncFinished(true, true)).toBe(false);
+    expect(syncFinished(true, false)).toBe(true);
   });
 
   it("writes the phone's own stage line", () => {

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { DeviceSyncProgress } from "@/app/_components/device-sync-progress";
 import { desktopDeviceSyncBridge, type DeviceSyncUiBridge } from "@/app/_ui/device-sync";
+import { useRuntime } from "@/app/_ui/runtime";
 import type {
   DeviceSyncGuestBridge,
   DeviceSyncGuestState,
@@ -18,6 +19,7 @@ import {
   reportHeadline,
   reportLines,
   serverActionLine,
+  syncFinished,
 } from "@/lib/device-sync-view";
 import { formatPublished } from "@/lib/format";
 
@@ -118,6 +120,10 @@ function HostSyncScreen({
   const [busy, setBusy] = useState(false);
   const clock = now ?? new Date();
   const bridgeRef = useRef(resolvedBridge);
+  const { refresh } = useRuntime();
+  const wasSyncing = useRef(false);
+  const syncing =
+    state !== null && state.result === null && (state.phase === "syncing" || state.progress !== null);
 
   // The receiver listens only while this screen is open: leaving while idle
   // closes it, leaving during a sync lets the sync finish and closes then.
@@ -126,6 +132,13 @@ function HostSyncScreen({
     syncScreenEntered(active);
     return () => syncScreenLeft(active);
   }, []);
+
+  // A finished sync may have changed vacancies, tags or marks behind the
+  // sidebar: reload the shell once so its counts follow the new data.
+  useEffect(() => {
+    if (syncFinished(wasSyncing.current, syncing)) refresh();
+    wasSyncing.current = syncing;
+  }, [syncing, refresh]);
 
   useEffect(() => {
     if (resolvedBridge === null) return;
@@ -182,7 +195,6 @@ function HostSyncScreen({
   const codeLive = state.code !== null && !state.codeExpired && !state.codeBlocked;
   const remainingMs =
     state.expiresAt === null ? null : Math.max(0, Date.parse(state.expiresAt) - clock.getTime());
-  const syncing = state.result === null && (state.phase === "syncing" || state.progress !== null);
 
   const devices = state.devices.length > 0 && (
     <section className="device-sync-devices">
@@ -390,6 +402,9 @@ function GuestSyncScreen({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const clock = now ?? new Date();
+  const { refresh } = useRuntime();
+  const wasSyncing = useRef(false);
+  const syncing = state?.syncing ?? false;
 
   useEffect(() => {
     if (bridge === null) return;
@@ -416,6 +431,13 @@ function GuestSyncScreen({
   useEffect(() => {
     if (prefill !== null && address === "") setAddress(prefill);
   }, [prefill, address]);
+
+  // A finished sync may have changed vacancies, tags or marks behind the
+  // sidebar: reload the shell once so its counts follow the new data.
+  useEffect(() => {
+    if (syncFinished(wasSyncing.current, syncing)) refresh();
+    wasSyncing.current = syncing;
+  }, [syncing, refresh]);
 
   const run = (work: (active: DeviceSyncGuestBridge) => Promise<DeviceSyncGuestState>): void => {
     if (bridge === null || busy) return;
