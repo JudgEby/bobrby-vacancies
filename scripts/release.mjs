@@ -8,10 +8,11 @@ import { apkArtifactPath } from "./android/collect-apk.mjs";
 /**
  * Helpers and CLI for releasing a version.
  *
- * `npm run release -- <version> --notes <file>` lifts the version in
- * `package.json`, commits it on `develop`, moves `main` to that commit, tags
- * `v<version>`, builds the desktop installer and portable zip, and publishes a
- * GitHub Release. Nothing is pushed when a step before publishing fails.
+ * `npm run release -- <version> --notes <file> [--platforms windows|android|windows,android]`
+ * lifts the version in `package.json`, commits it on `develop`, moves `main` to
+ * that commit, tags `v<version>`, builds the chosen platforms' artifacts
+ * (both by default), and publishes a GitHub Release with only those files.
+ * Nothing is pushed when a step before publishing fails.
  */
 
 export function parseVersion(text) {
@@ -87,12 +88,44 @@ export function missingAndroidSigning(env = process.env) {
   });
 }
 
-export function releaseSteps({ version, kind, notesPath, root }) {
+export const PLATFORMS = ["windows", "android"];
+
+/**
+ * Platforms a release is built for, from the `--platforms` value.
+ * Omitted means both; the result keeps the order of `PLATFORMS`.
+ * @param {string | undefined} value
+ * @returns {string[]}
+ */
+export function parsePlatforms(value) {
+  if (value === undefined) return [...PLATFORMS];
+  const parts = String(value)
+    .split(",")
+    .map((part) => part.trim());
+  if (parts.some((part) => !PLATFORMS.includes(part))) {
+    throw new Error(`--platforms must be ${PLATFORMS.join(", ")} or a comma-separated list of them`);
+  }
+  return PLATFORMS.filter((platform) => parts.includes(platform));
+}
+
+/**
+ * Android signing needs only a release that includes Android.
+ * @param {string[]} [platforms]
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {string[]}
+ */
+export function missingSigningFor(platforms = PLATFORMS, env = process.env) {
+  return platforms.includes("android") ? missingAndroidSigning(env) : [];
+}
+
+export function releaseSteps({ version, kind, notesPath, root, platforms = PLATFORMS }) {
   const releaseDir = join(root, "build", "desktop", "release");
   // Forward slashes work for `gh` on Windows and keep the step values stable.
   const installer = join(releaseDir, `Bobrby-Vacancies-Setup-${version}.exe`).replaceAll("\\", "/");
   const zip = join(releaseDir, `Bobrby-Vacancies-${version}-win-x64.zip`).replaceAll("\\", "/");
   const apk = apkArtifactPath(root, version).replaceAll("\\", "/");
+  const windows = platforms.includes("windows");
+  const android = platforms.includes("android");
+  const assets = [...(windows ? [installer, zip] : []), ...(android ? [apk] : [])];
   const steps = [
     { name: "test", command: "npm", args: ["test"] },
     { name: "typecheck", command: "npm", args: ["run", "typecheck"] },
@@ -107,14 +140,22 @@ export function releaseSteps({ version, kind, notesPath, root }) {
   steps.push(
     { name: "rewind-main", command: "git", args: ["branch", "-f", "main", "HEAD"] },
     { name: "tag", command: "git", args: ["tag", `v${version}`] },
-    { name: "build", command: "npm", args: ["run", "desktop:build"] },
-    { name: "android-sync", command: "npm", args: ["run", "android:sync"] },
-    { name: "android-release", command: "npm", args: ["run", "android:release"] },
-    {
-      name: "collect-apk",
-      command: "node",
-      args: ["scripts/android/collect-apk.mjs", version],
-    },
+  );
+  if (windows) {
+    steps.push({ name: "build", command: "npm", args: ["run", "desktop:build"] });
+  }
+  if (android) {
+    steps.push(
+      { name: "android-sync", command: "npm", args: ["run", "android:sync"] },
+      { name: "android-release", command: "npm", args: ["run", "android:release"] },
+      {
+        name: "collect-apk",
+        command: "node",
+        args: ["scripts/android/collect-apk.mjs", version],
+      },
+    );
+  }
+  steps.push(
     // `gh release create` refuses a tag that exists only locally.
     { name: "push-tag", command: "git", args: ["push", "origin", `v${version}`] },
     {
@@ -128,9 +169,7 @@ export function releaseSteps({ version, kind, notesPath, root }) {
         `Bobrby Vacancies ${version}`,
         "--notes-file",
         notesPath,
-        installer,
-        zip,
-        apk,
+        ...assets,
       ],
     },
   );
@@ -162,18 +201,36 @@ function fail(message) {
 
 function main() {
   const argv = process.argv.slice(2);
-  const version = argv.find((arg, index) => !arg.startsWith("--") && argv[index - 1] !== "--notes");
+  const valueFlags = new Set(["--notes", "--platforms"]);
+  const version = argv.find((arg, index) => !arg.startsWith("--") && !valueFlags.has(argv[index - 1]));
   const notesIndex = argv.indexOf("--notes");
   const notesArg = notesIndex >= 0 ? argv[notesIndex + 1] : undefined;
-  if (!version || !notesArg) {
-    fail("usage: npm run release -- <version> --notes <file>");
+  const platformsIndex = argv.indexOf("--platforms");
+  const platformsArg = platformsIndex >= 0 ? argv[platformsIndex + 1] : undefined;
+  const usage =
+    "usage: npm run release -- <version> --notes <file> [--platforms windows|android|windows,android]";
+  if (!version || !notesArg || notesArg.startsWith("--")) {
+    fail(usage);
+  }
+  let platforms;
+  if (platformsIndex >= 0) {
+    if (platformsArg === undefined || platformsArg.startsWith("--")) {
+      fail(`${usage}; --platforms needs a value`);
+    }
+    try {
+      platforms = parsePlatforms(platformsArg);
+    } catch (error) {
+      fail(error.message);
+    }
+  } else {
+    platforms = parsePlatforms(undefined);
   }
 
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const notesPath = resolve(notesArg);
   if (!existsSync(notesPath)) fail(`notes file not found: ${notesPath}`);
 
-  const missingSigning = missingAndroidSigning(process.env);
+  const missingSigning = missingSigningFor(platforms);
   if (missingSigning.length > 0) {
     fail(
       `Android release signing needs environment variables: ${ANDROID_SIGNING_VARS.join(", ")}; ` +
@@ -230,7 +287,7 @@ function main() {
   const mainAtHead = git(root, "rev-parse", "main").trim() === head;
   const releaseExists = run("gh", ["release", "view", tagName], root, false);
 
-  const steps = releaseSteps({ version, kind, notesPath, root });
+  const steps = releaseSteps({ version, kind, notesPath, root, platforms });
   for (const step of steps) {
     if (step.name === "bump") {
       pkg.version = version;

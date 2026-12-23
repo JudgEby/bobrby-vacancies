@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   ANDROID_SIGNING_VARS,
+  PLATFORMS,
   checkNextVersion,
   missingAndroidSigning,
+  missingSigningFor,
+  parsePlatforms,
   parseVersion,
   preflightErrors,
   releaseSteps,
@@ -169,6 +172,90 @@ describe("releaseSteps", () => {
     const steps = releaseSteps({ version: "0.1.0", kind: "same", notesPath: notes, root });
     expect(steps.map((step) => step.name)).not.toContain("bump");
     expect(steps.map((step) => step.name)).toContain("android-release");
+  });
+
+  it("builds only Windows files for a Windows-only release", () => {
+    const steps = releaseSteps({
+      version: "0.2.0",
+      kind: "bump",
+      notesPath: notes,
+      root,
+      platforms: ["windows"],
+    });
+    const names = steps.map((step) => step.name);
+    expect(names).toContain("build");
+    expect(names).not.toContain("android-sync");
+    expect(names).not.toContain("android-release");
+    expect(names).not.toContain("collect-apk");
+    expect(steps.find((step) => step.name === "gh-release")).toMatchObject({
+      command: "gh",
+      args: [
+        "release",
+        "create",
+        "v0.2.0",
+        "--title",
+        "Bobrby Vacancies 0.2.0",
+        "--notes-file",
+        notes,
+        exe,
+        zip,
+      ],
+    });
+  });
+
+  it("builds only the APK for an Android-only release", () => {
+    const steps = releaseSteps({
+      version: "0.2.0",
+      kind: "bump",
+      notesPath: notes,
+      root,
+      platforms: ["android"],
+    });
+    const names = steps.map((step) => step.name);
+    expect(names).not.toContain("build");
+    expect(names).toEqual(expect.arrayContaining(["android-sync", "android-release", "collect-apk"]));
+    expect(steps.find((step) => step.name === "gh-release")).toMatchObject({
+      command: "gh",
+      args: [
+        "release",
+        "create",
+        "v0.2.0",
+        "--title",
+        "Bobrby Vacancies 0.2.0",
+        "--notes-file",
+        notes,
+        apk,
+      ],
+    });
+  });
+});
+
+describe("parsePlatforms", () => {
+  it("defaults to both platforms", () => {
+    expect(PLATFORMS).toEqual(["windows", "android"]);
+    expect(parsePlatforms(undefined)).toEqual(["windows", "android"]);
+  });
+
+  it("accepts one or both platforms without repeats", () => {
+    expect(parsePlatforms("windows")).toEqual(["windows"]);
+    expect(parsePlatforms("android")).toEqual(["android"]);
+    expect(parsePlatforms("android,windows")).toEqual(["windows", "android"]);
+    expect(parsePlatforms("windows, windows")).toEqual(["windows"]);
+  });
+
+  it("rejects empty or unknown platforms", () => {
+    expect(() => parsePlatforms("")).toThrow(/platform/);
+    expect(() => parsePlatforms("windows,")).toThrow(/platform/);
+    expect(() => parsePlatforms(" ")).toThrow(/platform/);
+    expect(() => parsePlatforms("linux")).toThrow(/platform/);
+  });
+});
+
+describe("missingSigningFor", () => {
+  it("asks for Android signing only when Android is in the release", () => {
+    expect(missingSigningFor(["windows"], {})).toEqual([]);
+    expect(missingSigningFor(["android"], {})).toEqual(ANDROID_SIGNING_VARS);
+    expect(missingSigningFor(["windows", "android"], {})).toEqual(ANDROID_SIGNING_VARS);
   });
 });
 
