@@ -8,6 +8,7 @@ import {
   missingSigningFor,
   parsePlatforms,
   parseVersion,
+  platformsArg,
   preflightErrors,
   releaseSteps,
   run,
@@ -248,6 +249,19 @@ describe("parsePlatforms", () => {
     expect(() => parsePlatforms("windows,")).toThrow(/platform/);
     expect(() => parsePlatforms(" ")).toThrow(/platform/);
     expect(() => parsePlatforms("linux")).toThrow(/platform/);
+  });
+});
+
+describe("platformsArg", () => {
+  it("reads the separate --platforms value", () => {
+    expect(platformsArg(["1.4.2", "--notes", "n.md"])).toBeUndefined();
+    expect(platformsArg(["1.4.2", "--notes", "n.md", "--platforms", "windows"])).toBe("windows");
+  });
+
+  it("refuses the --platforms= form and a missing value instead of defaulting to both", () => {
+    expect(() => platformsArg(["1.4.2", "--platforms=windows"])).toThrow(/separate/);
+    expect(() => platformsArg(["1.4.2", "--platforms"])).toThrow(/value/);
+    expect(() => platformsArg(["1.4.2", "--platforms", "--notes", "n.md"])).toThrow(/value/);
   });
 });
 

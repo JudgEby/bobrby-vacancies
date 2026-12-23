@@ -234,8 +234,9 @@ minor, fixes bump patch, a ready milestone may jump to `1.0.0`) and the Russian
 release notes, and after the owner confirms both runs
 `npm run release -- <version> --notes <file> [--platforms windows|android|windows,android]`
 (`scripts/release.mjs`). `--platforms` names the platforms the release is built
-for; omitted means both, and an empty or unknown value stops the command before
-any git change. The version number stays shared by both platforms; a platform
+for; omitted means both, and an empty, unknown or `--platforms=<value>` (equals)
+value stops the command before any git change (`platformsArg` accepts only the
+separate `--platforms <value>` form). The version number stays shared by both platforms; a platform
 left out of a release simply keeps its previous version until its next release.
 A first release may keep the version already in `package.json` without a
 separate bump commit.

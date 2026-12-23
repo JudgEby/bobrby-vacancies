@@ -88,6 +88,29 @@ export function missingAndroidSigning(env = process.env) {
   });
 }
 
+/**
+ * Raw `--platforms` value from the command line arguments, or undefined when
+ * the flag is absent. Only the separate form `--platforms <value>` is accepted:
+ * the `--platforms=<value>` form is refused instead of being ignored and
+ * silently publishing both platforms.
+ * @param {string[]} argv
+ * @returns {string | undefined}
+ */
+export function platformsArg(argv) {
+  if (argv.some((arg) => arg.startsWith("--platforms="))) {
+    throw new Error(
+      "--platforms takes a separate argument: --platforms windows|android|windows,android",
+    );
+  }
+  const index = argv.indexOf("--platforms");
+  if (index < 0) return undefined;
+  const value = argv[index + 1];
+  if (value === undefined || value.startsWith("--")) {
+    throw new Error("--platforms needs a value: --platforms windows|android|windows,android");
+  }
+  return value;
+}
+
 export const PLATFORMS = ["windows", "android"];
 
 /**
@@ -205,25 +228,16 @@ function main() {
   const version = argv.find((arg, index) => !arg.startsWith("--") && !valueFlags.has(argv[index - 1]));
   const notesIndex = argv.indexOf("--notes");
   const notesArg = notesIndex >= 0 ? argv[notesIndex + 1] : undefined;
-  const platformsIndex = argv.indexOf("--platforms");
-  const platformsArg = platformsIndex >= 0 ? argv[platformsIndex + 1] : undefined;
   const usage =
     "usage: npm run release -- <version> --notes <file> [--platforms windows|android|windows,android]";
   if (!version || !notesArg || notesArg.startsWith("--")) {
     fail(usage);
   }
   let platforms;
-  if (platformsIndex >= 0) {
-    if (platformsArg === undefined || platformsArg.startsWith("--")) {
-      fail(`${usage}; --platforms needs a value`);
-    }
-    try {
-      platforms = parsePlatforms(platformsArg);
-    } catch (error) {
-      fail(error.message);
-    }
-  } else {
-    platforms = parsePlatforms(undefined);
+  try {
+    platforms = parsePlatforms(platformsArg(argv));
+  } catch (error) {
+    fail(error.message);
   }
 
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");

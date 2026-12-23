@@ -65,6 +65,11 @@ export interface UpdateOffer {
   asset: ReleaseAsset;
 }
 
+/**
+ * Result of reading the release list. An `up-to-date` result's `version` is
+ * the newest release found for this platform, or the running version when the
+ * list has none; callers use it only for diagnostics.
+ */
 export type ReleaseCheck =
   | { kind: "available"; offer: UpdateOffer }
   | { kind: "up-to-date"; version: string }

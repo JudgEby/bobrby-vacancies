@@ -300,7 +300,9 @@ describe("pickUpdate", () => {
   it("skips drafts, prereleases, malformed entries and invalid tags", () => {
     const list = [
       platformRelease("1.5.0", ["installed"], { draft: true }),
-      platformRelease("1.4.0", ["installed"], { prerelease: true }),
+      platformRelease("1.4.6", ["installed"], { prerelease: true }),
+      platformRelease("1.4.5", ["installed"], { tag_name: "v1.4" }),
+      { ...platformRelease("1.4.4", ["installed"]), tag_name: 42 },
       null,
       "x",
       { tag_name: "v1.3.5", assets: "not-an-array" },
