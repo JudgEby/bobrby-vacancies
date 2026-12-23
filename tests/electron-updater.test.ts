@@ -21,7 +21,7 @@ import {
   type Updater,
   type UpdaterDeps,
 } from "../electron/updater";
-import { RELEASES_LATEST_URL } from "../lib/update-release";
+import { RELEASES_URL } from "../lib/update-release";
 import type { UpdateState } from "../lib/update-types";
 
 const SETUP_BYTES = Buffer.from("installer bytes for 1.2.0");
@@ -41,25 +41,27 @@ interface Route {
 function releasePayload(
   version: string,
   options: { setupDigest?: string; zipDigest?: string } = {},
-): Record<string, unknown> {
-  return {
-    tag_name: `v${version}`,
-    body: "Что нового:\n- исправления",
-    assets: [
-      {
-        name: `Bobrby-Vacancies-Setup-${version}.exe`,
-        browser_download_url: `https://dl.test/Setup-${version}.exe`,
-        size: SETUP_BYTES.length,
-        digest: `sha256:${options.setupDigest ?? SETUP_SHA}`,
-      },
-      {
-        name: `Bobrby-Vacancies-${version}-win-x64.zip`,
-        browser_download_url: `https://dl.test/portable-${version}.zip`,
-        size: ZIP_BYTES.length,
-        digest: `sha256:${options.zipDigest ?? ZIP_SHA}`,
-      },
-    ],
-  };
+): Record<string, unknown>[] {
+  return [
+    {
+      tag_name: `v${version}`,
+      body: "Что нового:\n- исправления",
+      assets: [
+        {
+          name: `Bobrby-Vacancies-Setup-${version}.exe`,
+          browser_download_url: `https://dl.test/Setup-${version}.exe`,
+          size: SETUP_BYTES.length,
+          digest: `sha256:${options.setupDigest ?? SETUP_SHA}`,
+        },
+        {
+          name: `Bobrby-Vacancies-${version}-win-x64.zip`,
+          browser_download_url: `https://dl.test/portable-${version}.zip`,
+          size: ZIP_BYTES.length,
+          digest: `sha256:${options.zipDigest ?? ZIP_SHA}`,
+        },
+      ],
+    },
+  ];
 }
 
 function fakeFetch(route: Route) {
@@ -67,7 +69,7 @@ function fakeFetch(route: Route) {
   const impl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = String(input);
     calls.push({ url, init });
-    if (url === RELEASES_LATEST_URL) {
+    if (url === RELEASES_URL) {
       if (route.releaseError !== undefined) throw route.releaseError;
       if (route.releaseStatus !== undefined && route.releaseStatus !== 200) {
         return new Response("nope", { status: route.releaseStatus });
@@ -218,7 +220,7 @@ describe("createUpdater", () => {
       dismissed: false,
     });
     expect(phaseNames(h.states)).toEqual(["checking", "available"]);
-    expect(h.calls[0].url).toBe(RELEASES_LATEST_URL);
+    expect(h.calls[0].url).toBe(RELEASES_URL);
     const headers = h.calls[0].init?.headers as Record<string, string>;
     expect(headers.Accept).toBe("application/vnd.github+json");
   });
@@ -480,7 +482,7 @@ describe("createUpdater", () => {
     await firstProgress;
     const during = await h.updater.check();
     expect(during.phase).toBe("downloading");
-    expect(h.calls.filter((call) => call.url === RELEASES_LATEST_URL)).toHaveLength(1);
+    expect(h.calls.filter((call) => call.url === RELEASES_URL)).toHaveLength(1);
     h.updater.cancel();
     const final = await pending;
     expect(final.phase).toBe("available");
@@ -559,18 +561,20 @@ describe("createUpdater", () => {
     expect(h.updater.dismiss()).toMatchObject({ dismissed: true });
     expect(await h.updater.check()).toMatchObject({ dismissed: true, latestVersion: "1.2.0" });
 
-    route.release = {
-      tag_name: "v1.3.0",
-      body: "Ещё новее",
-      assets: [
-        {
-          name: "Bobrby-Vacancies-Setup-1.3.0.exe",
-          browser_download_url: "https://dl.test/Setup-1.3.0.exe",
-          size: SETUP_BYTES.length,
-          digest: `sha256:${SETUP_SHA}`,
-        },
-      ],
-    };
+    route.release = [
+      {
+        tag_name: "v1.3.0",
+        body: "Ещё новее",
+        assets: [
+          {
+            name: "Bobrby-Vacancies-Setup-1.3.0.exe",
+            browser_download_url: "https://dl.test/Setup-1.3.0.exe",
+            size: SETUP_BYTES.length,
+            digest: `sha256:${SETUP_SHA}`,
+          },
+        ],
+      },
+    ];
     expect(await h.updater.check()).toMatchObject({
       dismissed: false,
       latestVersion: "1.3.0",

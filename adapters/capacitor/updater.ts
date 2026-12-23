@@ -1,6 +1,6 @@
 import { CapacitorHttp } from "@capacitor/core";
 
-import { RELEASES_LATEST_URL, pickUpdate, type UpdateOffer } from "../../lib/update-release";
+import { RELEASES_URL, pickUpdate, type UpdateOffer } from "../../lib/update-release";
 import {
   initialUpdateState,
   type BobrbyUpdaterBridge,
@@ -164,7 +164,7 @@ export function createCapacitorUpdater(deps: CapacitorUpdaterDeps): CapacitorUpd
       const beforeOffer = offer;
       emit({ phase: "checking", error: null });
       try {
-        const response = await http.get(RELEASES_LATEST_URL, { ...RELEASE_HEADERS });
+        const response = await http.get(RELEASES_URL, { ...RELEASE_HEADERS });
         if (response.status < 200 || response.status >= 300) {
           const error = new Error(`GitHub answered HTTP ${response.status}`);
           (error as Error & { code?: UpdateErrorCode }).code = "network";

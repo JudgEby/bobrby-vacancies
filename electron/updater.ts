@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { RELEASES_LATEST_URL, pickUpdate, type UpdateOffer } from "../lib/update-release";
+import { RELEASES_URL, pickUpdate, type UpdateOffer } from "../lib/update-release";
 import {
   initialUpdateState,
   type UpdateFlavor,
@@ -123,7 +123,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       emit({ phase: "checking", error: null });
       try {
         const fetchImpl = deps.fetchImpl ?? fetch;
-        const response = await fetchImpl(RELEASES_LATEST_URL, {
+        const response = await fetchImpl(RELEASES_URL, {
           signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
           redirect: "follow",
           headers: {

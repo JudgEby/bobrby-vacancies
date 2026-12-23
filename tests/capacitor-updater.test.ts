@@ -17,7 +17,7 @@ import type {
   UpdaterInstallResult,
   UpdaterProgressEvent,
 } from "../adapters/capacitor/updater-native";
-import { RELEASES_LATEST_URL } from "../lib/update-release";
+import { RELEASES_URL } from "../lib/update-release";
 import type { BobrbyUpdaterBridge } from "../lib/update-types";
 import { initialUpdateState, type UpdateState } from "../lib/update-types";
 import { createNodeDriver } from "./helpers/sqlite-node-driver";
@@ -29,10 +29,10 @@ const APK_SHA = "c".repeat(64);
 const APK_PATH = "/cache/updates/Bobrby-Vacancies-1.2.0-android.apk";
 const NOW = new Date("2026-12-19T12:00:00.000Z");
 
-function releasePayload(
+function apkRelease(
   version = "1.2.0",
   options: { name?: string; digest?: string | null } = {},
-): unknown {
+): Record<string, unknown> {
   const asset: Record<string, unknown> = {
     name: options.name ?? `Bobrby-Vacancies-${version}-android.apk`,
     browser_download_url: `https://dl.test/android-${version}.apk`,
@@ -44,6 +44,13 @@ function releasePayload(
     body: "Что нового:\n- быстрее",
     assets: [asset],
   };
+}
+
+function releasePayload(
+  version = "1.2.0",
+  options: { name?: string; digest?: string | null } = {},
+): unknown {
+  return [apkRelease(version, options)];
 }
 
 interface DownloadOptions {
@@ -166,7 +173,7 @@ describe("createCapacitorUpdater", () => {
 
     expect(harness.calls).toEqual([
       {
-        url: RELEASES_LATEST_URL,
+        url: RELEASES_URL,
         headers: {
           Accept: "application/vnd.github+json",
           "User-Agent": "BobrbyVacancies-Updater",
@@ -207,13 +214,12 @@ describe("createCapacitorUpdater", () => {
       latestVersion: null,
     });
 
-    const wrongName = createHarness({
+    const windowsOnly = createHarness({
       payload: releasePayload("1.2.0", { name: "Bobrby-Vacancies-Setup-1.2.0.exe" }),
     });
-    expect(await wrongName.updater.check()).toMatchObject({
-      phase: "error",
-      latestVersion: "1.2.0",
-      error: { code: "no-asset", retry: "check" },
+    expect(await windowsOnly.updater.check()).toMatchObject({
+      phase: "upToDate",
+      latestVersion: null,
     });
 
     const noDigest = createHarness({ payload: releasePayload("1.2.0", { digest: null }) });
@@ -223,9 +229,21 @@ describe("createCapacitorUpdater", () => {
     });
     await Promise.all([
       same.updater.close(),
-      wrongName.updater.close(),
+      windowsOnly.updater.close(),
       noDigest.updater.close(),
     ]);
+  });
+
+  it("offers the newest Android release under a newer Windows-only release", async () => {
+    const windowsOnly = apkRelease("1.4.1", { name: "Bobrby-Vacancies-Setup-1.4.1.exe" });
+    const android = apkRelease("1.4.0");
+    const harness = createHarness({ currentVersion: "1.3.0", payload: [windowsOnly, android] });
+    expect(await harness.updater.check()).toMatchObject({
+      phase: "available",
+      latestVersion: "1.4.0",
+      error: null,
+    });
+    await harness.updater.close();
   });
 
   it("marks the offer dismissed for this version in this run", async () => {
