@@ -233,15 +233,19 @@ receiver on Android 9+. Protocol details are in `device-sync.md`.
 
 ## In-app updater
 
-- The Android flavor of `lib/update-release.ts` picks the asset
-  `Bobrby-Vacancies-<version>-android.apk` from GitHub's latest release and
-  requires `sha256:<64 hex>` in `digest`, like the Windows flavors. The shared
-  dialog (`app/_components/update-*`, `lib/update-view.ts`) is used on both
-  platforms; `UpdateErrorCode` includes Android's `permission` and `install`
-  cases, and the available/downloading texts are platform-neutral.
+- The Android flavor of `lib/update-release.ts` reads the release list from
+  `RELEASES_URL` and picks the newest release above the running version that
+  carries `Bobrby-Vacancies-<version>-android.apk` (the APK asset also needs
+  `sha256:<64 hex>` in `digest`, like the Windows flavors). A release without
+  an Android APK is a Windows-only release: the phone skips it, so a newer
+  Windows release neither hides the previous Android release nor shows as a
+  useless update after the phone took the Android one. The shared dialog
+  (`app/_components/update-*`, `lib/update-view.ts`) is used on both platforms;
+  `UpdateErrorCode` includes Android's `permission` and `install` cases, and the
+  available/downloading texts are platform-neutral.
 - `adapters/capacitor/updater.ts` (`createCapacitorUpdater`) is the Android
   state machine, shaped like `electron/updater.ts`: a silent startup check or a
-  manual check against `RELEASES_LATEST_URL` through `CapacitorHttp`
+  manual check against `RELEASES_URL` through `CapacitorHttp`
   (`Accept: application/vnd.github+json`, `User-Agent: BobrbyVacancies-Updater`,
   15 s timeouts); `available`/`upToDate`/`no-asset`/`network` transitions with
   the same dismissed rule; `downloadAndInstall()` refuses while `syncRunning()`
@@ -298,10 +302,10 @@ receiver on Android 9+. Protocol details are in `device-sync.md`.
 - `scripts/android/collect-apk.mjs` copies the signed
   `android/app/build/outputs/apk/release/app-release.apk` to
   `build/desktop/release/Bobrby-Vacancies-<version>-android.apk` and fails on a
-  missing or empty build; `scripts/release.mjs` runs it after
-  `npm run android:sync` and `npm run android:release`, attaches the APK as the
-  third release asset, and refuses to start when any `BOBRBY_ANDROID_*`
-  variable is missing.
+  missing or empty build; `scripts/release.mjs` runs it (with
+  `npm run android:sync` and `npm run android:release`) only when the release's
+  `--platforms` includes `android`, attaches the APK to the GitHub Release only
+  then, and requires the `BOBRBY_ANDROID_*` variables only for such a release.
 
 ## Call and share buttons
 

@@ -232,73 +232,91 @@ task; `main` carries only releases. A release starts on the owner's request: the
 agent proposes the next SemVer version (`major.minor.patch`: new features bump
 minor, fixes bump patch, a ready milestone may jump to `1.0.0`) and the Russian
 release notes, and after the owner confirms both runs
-`npm run release -- <version> --notes <file>` (`scripts/release.mjs`). A first
-release may keep the version already in `package.json` without a separate bump
-commit.
+`npm run release -- <version> --notes <file> [--platforms windows|android|windows,android]`
+(`scripts/release.mjs`). `--platforms` names the platforms the release is built
+for; omitted means both, and an empty or unknown value stops the command before
+any git change. The version number stays shared by both platforms; a platform
+left out of a release simply keeps its previous version until its next release.
+A first release may keep the version already in `package.json` without a
+separate bump commit.
 
 `scripts/release.mjs` fetches `origin` and checks the branch is `develop`, the
 tree is clean, `main` and `origin/main` are ancestors of `develop` (so moving
 and pushing `main` never drops a release), `main` is not checked out in another
 worktree, and any existing tag for this version points at `HEAD` (a retry after
 a failed build resumes instead of failing on the tag); `parseVersion`,
-`checkNextVersion`, `preflightErrors`, `releaseSteps` and `run` are covered by
-`tests/release.test.ts`. Before any git change it checks the four
-`BOBRBY_ANDROID_*` signing variables are present (`missingAndroidSigning`
-names only the missing ones; values are never printed). It then runs `npm test`
-and `npm run typecheck`, and for a new version writes it into `package.json`
-(and `package-lock.json` when present) and commits `chore: release <version>` on
-`develop`. Next it moves `main` to that commit, tags `v<version>`, runs
-`npm run desktop:build` on this PC, checks the installer and zip exist, runs
-`npm run android:sync` and `npm run android:release`, and runs
+`checkNextVersion`, `parsePlatforms`, `preflightErrors`, `releaseSteps`,
+`missingSigningFor` and `run` are covered by `tests/release.test.ts`. Before any
+git change it checks the four `BOBRBY_ANDROID_*` signing variables are present
+when the release includes Android (`missingSigningFor`; `missingAndroidSigning`
+names only the missing ones; values are never printed; a Windows-only release
+needs none of them). It then runs `npm test` and `npm run typecheck`, and for a
+new version writes it into `package.json` (and `package-lock.json` when present)
+and commits `chore: release <version>` on `develop`. Next it moves `main` to
+that commit, tags `v<version>`, and builds only the chosen platforms: Windows
+runs `npm run desktop:build` on this PC and checks the installer and zip exist;
+Android runs `npm run android:sync`, `npm run android:release`, and
 `scripts/android/collect-apk.mjs` to copy the signed
 `android/app/build/outputs/apk/release/app-release.apk` to
-`build/desktop/release/Bobrby-Vacancies-<version>-android.apk`. It then checks
-that artifact exists, pushes the tag `v<version>`, and creates a GitHub Release
-`Bobrby Vacancies <version>` with the release notes and the installer, portable
-zip and Android APK from `build/desktop/release`. Only after the release is
-created does it push `develop` and `main` to `origin`. Any failure before
-publishing prints the step it stopped at and leaves the remote untouched (any
-local version commit, `main` move and tag stay local); a failed push after
-publishing prints the manual `git push origin develop main v<version>`
-command. macOS and Linux builds and GitHub Actions are out of scope; the build
-runs only on the owner's Windows PC.
+`build/desktop/release/Bobrby-Vacancies-<version>-android.apk` and checks it
+exists. It then pushes the tag `v<version>` and creates a GitHub Release
+`Bobrby Vacancies <version>` with the release notes and only the chosen
+platforms' files from `build/desktop/release` (Windows: installer and portable
+zip; Android: APK). Only after the release is created does it push `develop` and
+`main` to `origin`. Any failure before publishing prints the step it stopped at
+and leaves the remote untouched (any local version commit, `main` move and tag
+stay local); a failed push after publishing prints the manual
+`git push origin develop main v<version>` command. macOS and Linux builds and
+GitHub Actions are out of scope; the build runs only on the owner's Windows PC.
 
-Release notes are written in Russian and always end with two practical
-sections: **Установка** (installer and portable archive, SmartScreen warning)
-and **Как обновлять программу** matching `docs/desktop/install-ru.md`
-(§Обновление программы): in builds with the in-app updater both copies update
-through «Обновить программу» in the program itself (the installed copy takes
-the setup exe, the portable copy the zip, from this release); updating by hand
-by closing the program and installing the new setup over the old version or
-extracting the new zip over the same folder keeping `data` stays the fallback
-and the only way from the first 1.0.0 release. The same instructions go into
-`docs/desktop/install-ru.md` when the update process changes. Releases carrying
-the Android APK also cover Android install and update as `docs/android/install-ru.md`
-describes (one-time unknown-sources permission, the «Открыть с помощью»
-chooser's «Установщик пакетов» and Play Protect's «Подробнее» → «Всё равно
-установить» for an unsigned sideload).
+Release notes are written in Russian and cover only the platforms included in
+the release: a Windows-only release describes no APK or Android install, an
+Android-only release describes no installer or portable archive. The notes end
+with the practical section for each included platform: **Установка** (installer
+and portable archive, SmartScreen warning) or the Android install steps, and
+**Как обновлять программу** matching `docs/desktop/install-ru.md`
+(§Обновление программы): in builds with the in-app updater both Windows copies
+update through «Обновить программу» in the program itself (the installed copy
+takes the setup exe, the portable copy the zip, from its latest Windows
+release); updating by hand by closing the program and installing the new setup
+over the old version or extracting the new zip over the same folder keeping
+`data` stays the fallback and the only way from the first 1.0.0 release. The
+same instructions go into `docs/desktop/install-ru.md` when the update process
+changes. Releases including Android also cover Android install and update as
+`docs/android/install-ru.md` describes (one-time unknown-sources permission, the
+«Открыть с помощью» chooser's «Установщик пакетов» and Play Protect's
+«Подробнее» → «Всё равно установить» for an unsigned sideload).
 
 ## Updating
 
-The packaged app checks GitHub's latest release in the background on startup
-and offers a newer version in a modal dialog. «Обновить программу» in the
-sidebar footer appears under «Настройки» only while a newer version is on offer
-(state `available`), with the version in a badge; it opens the dialog.
-«Проверить обновление» in the settings view, under the version line, opens the
-same dialog and checks GitHub again only when no fresh answer is known. In a
-plain browser and in development `window.bobrbyUpdater` does not exist, so
-neither button is rendered.
+The packaged app checks GitHub's release list in the background on startup
+and offers a newer version for its platform in a modal dialog. «Обновить
+программу» in the sidebar footer appears under «Настройки» only while a newer
+version is on offer (state `available`), with the version in a badge; it opens
+the dialog. «Проверить обновление» in the settings view, under the version
+line, opens the same dialog and checks GitHub again only when no fresh answer is
+known. In a plain browser and in development `window.bobrbyUpdater` does not
+exist, so neither button is rendered.
 
 - **Release lookup.** `createUpdater` in `electron/updater.ts` fetches
-  `RELEASES_LATEST_URL` (`lib/update-release.ts`) with a 15 s timeout.
-  `pickUpdate` reads `tag_name` (`v<major>.<minor>.<patch>`), the release body
-  (plain-text notes) and the asset named for this build: installed copies need
-  `Bobrby-Vacancies-Setup-<version>.exe`, portable copies
+  `RELEASES_URL` (`lib/update-release.ts`: one page of up to 100 releases) with
+  a 15 s timeout. `pickUpdate` skips drafts, prereleases, malformed entries and
+  tags that are not `v<major>.<minor>.<patch>`. A release counts for a platform
+  when it carries at least one of that platform's files: Windows needs
+  `Bobrby-Vacancies-Setup-<version>.exe` or
   `Bobrby-Vacancies-<version>-win-x64.zip`; the Android flavor is described in
-  `android.md`. The asset's GitHub `digest` must be `sha256:<64 hex>`; a release
-  without the matching asset or digest is reported as an error, never as
-  "up to date". A check failure during the startup check is silent (the
-  previous state stays); a manual check shows the explanation.
+  `android.md`. Among releases for the running platform newer than the installed
+  version the highest version is chosen by number (list order does not matter),
+  so a newer Windows-only release does not hide an older Android release from a
+  phone and vice versa; with none it reports `upToDate`. The chosen release's
+  exact file is then required: installed copies need
+  `Bobrby-Vacancies-Setup-<version>.exe`, portable copies
+  `Bobrby-Vacancies-<version>-win-x64.zip`, and its GitHub `digest` must be
+  `sha256:<64 hex>`. A release for the platform that lacks that exact file or
+  digest is reported as an error (`no-asset`), never as "up to date"; the
+  plain-text release body becomes the notes. A check failure during the startup
+  check is silent (the previous state stays); a manual check shows the
+  explanation.
 - **State and bridge.** The main process owns `UpdateState` (`lib/update-types.ts`):
   `idle | checking | upToDate | available | downloading | preparing | installing | error`,
   plus versions, notes, bytes and a coded error. `electron/preload.ts` exposes

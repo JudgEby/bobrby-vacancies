@@ -55,7 +55,7 @@ recognition needs no network after this step.
 | `npm run android:debug` | Gradle `assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk` (debug key, id `by.bobrby.vacancies.dev`, package version + `-dev`) |
 | `npm run android:debug:install` | build the debug APK, verify its dev package id with `aapt`, and `adb install -r` it on the connected phone |
 | `npm run android:release` | Gradle `assembleRelease` → `android/app/build/outputs/apk/release/app-release.apk` (signed from env; production id `by.bobrby.vacancies`, owner's release pipeline only) |
-| `npm run release -- <version> --notes <file>` | publish a release: desktop build, signed APK, GitHub release (owner's request only) |
+| `npm run release -- <version> --notes <file> [--platforms windows\|android\|windows,android]` | publish a release: build and attach only the chosen platforms (both by default): desktop build and/or signed APK, GitHub release (owner's request only) |
 
 ### Android APK
 
