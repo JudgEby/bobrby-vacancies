@@ -40,6 +40,27 @@ function release(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function platformRelease(
+  version: string,
+  kinds: Array<"installed" | "portable" | "android">,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    tag_name: `v${version}`,
+    body: `Что нового в ${version}`,
+    assets: kinds.map((kind) => {
+      const name = assetNameFor(kind, version);
+      return {
+        name,
+        browser_download_url: `https://github.com/x/y/releases/download/v${version}/${name}`,
+        size: 1_000,
+        digest: `sha256:${"d".repeat(64)}`,
+      };
+    }),
+    ...overrides,
+  };
+}
+
 describe("compareVersions", () => {
   it("orders by numeric parts, not by text", () => {
     expect(compareVersions("1.0.0", "1.0.0")).toBe(0);
@@ -88,7 +109,7 @@ describe("sha256FromDigest", () => {
 
 describe("pickUpdate", () => {
   it("offers the installer to an installed copy", () => {
-    const result = pickUpdate("1.0.0", release(), "installed");
+    const result = pickUpdate("1.0.0", [release()], "installed");
     expect(result).toEqual({
       kind: "available",
       offer: {
@@ -105,7 +126,7 @@ describe("pickUpdate", () => {
   });
 
   it("offers the portable zip to a portable copy", () => {
-    const result = pickUpdate("1.0.0", release(), "portable");
+    const result = pickUpdate("1.0.0", [release()], "portable");
     expect(result.kind).toBe("available");
     if (result.kind === "available") {
       expect(result.offer.asset).toEqual({
@@ -118,7 +139,7 @@ describe("pickUpdate", () => {
   });
 
   it("offers the android APK to the phone build", () => {
-    const result = pickUpdate("1.0.0", release(), "android");
+    const result = pickUpdate("1.0.0", [release()], "android");
     expect(result).toEqual({
       kind: "available",
       offer: {
@@ -134,18 +155,27 @@ describe("pickUpdate", () => {
     });
   });
 
-  it("refuses an android release without the APK or its digest", () => {
-    const missingAsset = release();
-    missingAsset.assets = missingAsset.assets.slice(0, 2);
-    expect(pickUpdate("1.0.0", missingAsset, "android")).toMatchObject({
+  it("skips a release that has no file for the android platform", () => {
+    const windowsOnly = release();
+    windowsOnly.assets = windowsOnly.assets.slice(0, 2);
+    expect(pickUpdate("1.0.0", [windowsOnly], "android")).toEqual({
+      kind: "up-to-date",
+      version: "1.0.0",
+    });
+  });
+
+  it("refuses an android file whose url or digest is unusable", () => {
+    const noUrl = release();
+    (noUrl.assets[2] as { browser_download_url?: string }).browser_download_url = "";
+    expect(pickUpdate("1.0.0", [noUrl], "android")).toMatchObject({
       kind: "no-asset",
       version: "1.2.0",
       missing: "asset",
     });
 
-    const missingDigest = release();
-    (missingDigest.assets[2] as { digest?: string }).digest = undefined;
-    expect(pickUpdate("1.0.0", missingDigest, "android")).toMatchObject({
+    const noDigest = release();
+    (noDigest.assets[2] as { digest?: string }).digest = undefined;
+    expect(pickUpdate("1.0.0", [noDigest], "android")).toMatchObject({
       kind: "no-asset",
       version: "1.2.0",
       missing: "digest",
@@ -153,18 +183,18 @@ describe("pickUpdate", () => {
   });
 
   it("does not offer the same or an older version", () => {
-    expect(pickUpdate("1.2.0", release(), "installed")).toEqual({
+    expect(pickUpdate("1.2.0", [release()], "installed")).toEqual({
       kind: "up-to-date",
       version: "1.2.0",
     });
-    expect(pickUpdate("1.3.0", release(), "installed")).toEqual({
+    expect(pickUpdate("1.3.0", [release()], "installed")).toEqual({
       kind: "up-to-date",
       version: "1.2.0",
     });
   });
 
   it("handles a release without notes", () => {
-    const result = pickUpdate("1.0.0", release({ body: null }), "installed");
+    const result = pickUpdate("1.0.0", [release({ body: null })], "installed");
     expect(result.kind).toBe("available");
     if (result.kind === "available") expect(result.offer.notes).toBe("");
   });
@@ -172,7 +202,7 @@ describe("pickUpdate", () => {
   it("refuses a release whose asset for this build is missing", () => {
     const payload = release();
     payload.assets = payload.assets.slice(0, 1);
-    expect(pickUpdate("1.0.0", payload, "portable")).toMatchObject({
+    expect(pickUpdate("1.0.0", [payload], "portable")).toMatchObject({
       kind: "no-asset",
       version: "1.2.0",
       missing: "asset",
@@ -182,7 +212,7 @@ describe("pickUpdate", () => {
   it("matches assets by the exact versioned name", () => {
     const payload = release();
     payload.assets[0].name = "Bobrby-Vacancies-Setup-1.1.0.exe";
-    expect(pickUpdate("1.0.0", payload, "installed")).toMatchObject({
+    expect(pickUpdate("1.0.0", [payload], "installed")).toMatchObject({
       kind: "no-asset",
       missing: "asset",
     });
@@ -191,7 +221,7 @@ describe("pickUpdate", () => {
   it("refuses an asset whose digest is absent or malformed", () => {
     const payload = release();
     (payload.assets[0] as { digest?: string }).digest = undefined;
-    expect(pickUpdate("1.0.0", payload, "installed")).toMatchObject({
+    expect(pickUpdate("1.0.0", [payload], "installed")).toMatchObject({
       kind: "no-asset",
       version: "1.2.0",
       missing: "digest",
@@ -199,31 +229,112 @@ describe("pickUpdate", () => {
 
     const other = release();
     other.assets[0].digest = "sha256:1234";
-    expect(pickUpdate("1.0.0", other, "installed")).toMatchObject({
+    expect(pickUpdate("1.0.0", [other], "installed")).toMatchObject({
       kind: "no-asset",
       missing: "digest",
     });
   });
 
-  it("refuses a release whose tag is not a plain version", () => {
-    expect(pickUpdate("1.0.0", release({ tag_name: "v1.2" }), "installed")).toMatchObject({
+  it("ignores an asset entry with no download url", () => {
+    const payload = release();
+    (payload.assets[0] as { browser_download_url?: string }).browser_download_url = "";
+    expect(pickUpdate("1.0.0", [payload], "installed")).toMatchObject({
+      kind: "no-asset",
+      missing: "asset",
+    });
+  });
+
+  it("picks the highest version regardless of list order", () => {
+    const list = [
+      platformRelease("1.3.0", ["installed", "portable"]),
+      platformRelease("1.4.0", ["installed", "portable"]),
+      platformRelease("1.2.0", ["installed", "portable"]),
+    ];
+    expect(pickUpdate("1.0.0", list, "installed")).toMatchObject({
+      kind: "available",
+      offer: { version: "1.4.0", notes: "Что нового в 1.4.0" },
+    });
+    expect(pickUpdate("1.0.0", [...list].reverse(), "portable")).toMatchObject({
+      kind: "available",
+      offer: { version: "1.4.0" },
+    });
+  });
+
+  it("still offers the newest own-platform release under a newer release for another platform", () => {
+    const list = [
+      platformRelease("1.4.1", ["installed", "portable"]),
+      platformRelease("1.4.0", ["android"]),
+    ];
+    expect(pickUpdate("1.3.0", list, "android")).toMatchObject({
+      kind: "available",
+      offer: { version: "1.4.0", notes: "Что нового в 1.4.0" },
+    });
+    expect(pickUpdate("1.4.0", list, "android")).toEqual({
+      kind: "up-to-date",
+      version: "1.4.0",
+    });
+  });
+
+  it("does not hide a newer Windows release under an Android-only release", () => {
+    const list = [
+      platformRelease("1.4.1", ["android"]),
+      platformRelease("1.4.0", ["installed", "portable"]),
+    ];
+    expect(pickUpdate("1.3.0", list, "installed")).toMatchObject({
+      kind: "available",
+      offer: { version: "1.4.0" },
+    });
+    expect(pickUpdate("1.3.0", list, "portable")).toMatchObject({
+      kind: "available",
+      offer: { version: "1.4.0" },
+    });
+  });
+
+  it("skips releases with no Windows file when looking for a Windows update", () => {
+    expect(pickUpdate("1.3.0", [platformRelease("1.4.0", ["android"])], "installed")).toEqual({
+      kind: "up-to-date",
+      version: "1.3.0",
+    });
+  });
+
+  it("skips drafts, prereleases, malformed entries and invalid tags", () => {
+    const list = [
+      platformRelease("1.5.0", ["installed"], { draft: true }),
+      platformRelease("1.4.0", ["installed"], { prerelease: true }),
+      null,
+      "x",
+      { tag_name: "v1.3.5", assets: "not-an-array" },
+      platformRelease("1.3.0", ["installed"]),
+    ];
+    expect(pickUpdate("1.0.0", list, "installed")).toMatchObject({
+      kind: "available",
+      offer: { version: "1.3.0" },
+    });
+  });
+
+  it("reports a Windows release with only the installer as a missing portable asset", () => {
+    const installerOnly = platformRelease("1.4.1", ["installed"]);
+    expect(pickUpdate("1.3.0", [installerOnly], "portable")).toMatchObject({
+      kind: "no-asset",
+      version: "1.4.1",
+      missing: "asset",
+    });
+    expect(pickUpdate("1.3.0", [installerOnly], "installed")).toMatchObject({
+      kind: "available",
+      offer: { version: "1.4.1" },
+    });
+  });
+
+  it("reports a payload that is not a release list", () => {
+    expect(pickUpdate("1.0.0", null, "installed")).toEqual({
       kind: "no-asset",
       version: null,
       missing: "tag",
     });
-    expect(pickUpdate("1.0.0", release({ tag_name: 42 }), "installed")).toMatchObject({
+    expect(pickUpdate("1.0.0", release(), "installed")).toEqual({
       kind: "no-asset",
+      version: null,
       missing: "tag",
-    });
-    expect(pickUpdate("1.0.0", null, "installed")).toMatchObject({ kind: "no-asset", missing: "tag" });
-  });
-
-  it("ignores an asset entry with no download url", () => {
-    const payload = release();
-    (payload.assets[0] as { browser_download_url?: string }).browser_download_url = "";
-    expect(pickUpdate("1.0.0", payload, "installed")).toMatchObject({
-      kind: "no-asset",
-      missing: "asset",
     });
   });
 });
