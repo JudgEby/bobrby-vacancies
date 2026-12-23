@@ -67,6 +67,11 @@ Bobrby Vacancies.exe (Electron main)
   `preload.cjs` beside `main.cjs`, which exposes `window.bobrbyUpdater` (the six
   updater methods) and `window.bobrbyApp` (the single `invoke` call);
   development has no preload.
+- The window's `backgroundColor` — the colour behind the page before it paints
+  — is the saved theme's paper colour from `themePaper` (`lib/theme.ts`); the
+  saved palette is read from the `theme` settings row (`THEME_KEY`) at start,
+  and development uses the light paper. The static UI itself restores the theme
+  from `localStorage` (`web/index.html`) and then takes it from the sidebar.
 - Window place and size: the `close` event saves `getNormalBounds()` and
   `isMaximized()` to `window.json` beside the database (`data\window.json` for
   a portable copy, `%APPDATA%\BobrbyVacancies\window.json` for the installer;

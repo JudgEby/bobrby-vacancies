@@ -30,6 +30,7 @@ export function fakeClient(overrides: Partial<AppDataClient> = {}): AppDataClien
     startSync: fail("startSync"),
     setAutoSync: fail("setAutoSync"),
     setTextScale: fail("setTextScale"),
+    setTheme: fail("setTheme"),
     applyState: fail("applyState"),
     undo: fail("undo"),
     tags: {

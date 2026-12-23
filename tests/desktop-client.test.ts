@@ -125,6 +125,7 @@ describe("createDesktopAppDataClient", () => {
       if (method === "startSync") return { ok: true, value: { pid: 4242 } };
       if (method === "setAutoSync") return { ok: true, value: { autoSync: false } };
       if (method === "setTextScale") return { ok: true, value: { textScale: 120 } };
+      if (method === "setTheme") return { ok: true, value: { theme: "cocoa" } };
       return { ok: true, value: { ok: true } };
     };
     const { bridge, calls } = fakeBridge(reply);
@@ -134,6 +135,7 @@ describe("createDesktopAppDataClient", () => {
     await expect(client.startSync()).resolves.toEqual({ pid: 4242 });
     await expect(client.setAutoSync(false)).resolves.toEqual({ autoSync: false });
     await expect(client.setTextScale(120)).resolves.toEqual({ textScale: 120 });
+    await expect(client.setTheme("cocoa")).resolves.toEqual({ theme: "cocoa" });
     await client.applyState({ action: "status", id: 7, status: "favorite" });
     await client.undo(31);
 
@@ -142,6 +144,7 @@ describe("createDesktopAppDataClient", () => {
       { method: "startSync", payload: undefined },
       { method: "setAutoSync", payload: false },
       { method: "setTextScale", payload: 120 },
+      { method: "setTheme", payload: "cocoa" },
       { method: "applyState", payload: { action: "status", id: 7, status: "favorite" } },
       { method: "undo", payload: { id: 31 } },
     ]);

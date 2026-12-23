@@ -1,7 +1,11 @@
 import {
   parseTextScale,
+  parseTheme,
   TEXT_SCALE_DEFAULT,
   TEXT_SCALE_KEY,
+  THEME_DEFAULT,
+  THEME_KEY,
+  type ThemeId,
 } from "../domain/settings";
 import type { TagSummary } from "../domain/models";
 import type { Repositories } from "../ports/repositories";
@@ -20,6 +24,7 @@ export interface SidebarState {
   total: number;
   sync: SyncStatus;
   textScalePercent: number;
+  theme: ThemeId;
   tags: TagSummary[];
 }
 
@@ -28,10 +33,12 @@ export async function buildSidebar(
   now: Date = new Date(),
 ): Promise<SidebarState> {
   const savedPercent = await repos.settings.get(TEXT_SCALE_KEY);
+  const savedTheme = await repos.settings.get(THEME_KEY);
   return {
     total: await repos.vacancies.count("all", now),
     sync: await buildSyncStatus(repos, now),
     textScalePercent: parseTextScale(savedPercent) ?? TEXT_SCALE_DEFAULT,
+    theme: parseTheme(savedTheme) ?? THEME_DEFAULT,
     tags: await repos.tags.list(),
   };
 }

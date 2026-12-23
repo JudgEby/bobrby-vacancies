@@ -120,6 +120,19 @@ describe("desktop backend IPC replies", () => {
       value: { autoSync: false },
     });
 
+    for (const badTheme of ["neon", 42, null, true]) {
+      expect(await backend.invoke("setTheme", badTheme)).toMatchObject({ ok: false, status: 400 });
+    }
+    expect(await backend.invoke("setTheme", "twilight")).toEqual({
+      ok: true,
+      value: { theme: "twilight" },
+    });
+    const themed = await backend.invoke("sidebar", undefined);
+    expect(themed.ok).toBe(true);
+    if (themed.ok) {
+      expect((themed.value as { model: { theme: string } }).model.theme).toBe("twilight");
+    }
+
     expect(
       await backend.invoke("applyState", { action: "status", id: 999, status: "favorite" }),
     ).toMatchObject({ ok: false, status: 404 });

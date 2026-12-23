@@ -11,6 +11,7 @@ import { pluralVacancies } from "@/lib/format";
 import { SUPPORT_URL } from "@/lib/links";
 import type { TagSummary } from "@/lib/repository";
 import type { SyncStatus } from "@/core/use-cases/sync-status";
+import type { ThemeId } from "@/lib/theme";
 import { appVersion } from "@/lib/version";
 
 import { CrawlStrip } from "./crawl-strip";
@@ -19,6 +20,7 @@ import { FirstRunDialog } from "./first-run-dialog";
 import { SyncPanel } from "./sync-panel";
 import { TagSettings } from "./tag-settings";
 import { TextSizeControl } from "./text-size-control";
+import { ThemeControl } from "./theme-control";
 import {
   UpdateCheckButton,
   UpdateFooterButton,
@@ -32,6 +34,8 @@ export interface SidebarProps {
   sync: SyncStatus;
   /** The saved text size, so the settings view opens on the current one. */
   textScalePercent: number;
+  /** The saved theme, so the settings view marks the palette the page is drawn with. */
+  theme: ThemeId;
   /** The server's clock, so a relative time renders the same on both sides. */
   serverNow: string;
   /** The tag dictionary, read with the rest of the column on every request. */
@@ -53,7 +57,7 @@ export interface SidebarProps {
  * «Синхронизировать»; the latter opens `/sync` and keeps the automatic start
  * off for the session.
  */
-export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: SidebarProps) {
+export function Sidebar({ total, sync, textScalePercent, theme, serverNow, tags }: SidebarProps) {
   const { pathname, deviceSyncRole, navigate } = useRuntime();
   // On the list itself the name is already where the link would lead: a link
   // that changes nothing reads as a broken button, so there it is plain text.
@@ -223,6 +227,7 @@ export function Sidebar({ total, sync, textScalePercent, serverNow, tags }: Side
               ← Назад
             </button>
             <h2 className="sidebar-heading">Настройки</h2>
+            <ThemeControl initialTheme={theme} />
             <TextSizeControl initialPercent={textScalePercent} />
             <p className="sidebar-version">Версия {appVersion()}</p>
             <UpdateCheckButton />

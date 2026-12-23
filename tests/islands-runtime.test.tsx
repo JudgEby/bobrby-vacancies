@@ -18,6 +18,7 @@ const SIDEBAR = {
     lastCompleted: null,
   },
   textScalePercent: 100,
+  theme: "light" as const,
   serverNow: NOW.toISOString(),
   tags: [],
 };

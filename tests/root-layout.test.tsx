@@ -51,6 +51,18 @@ describe("RootLayout", () => {
     expect(await renderShell()).toContain("--text-scale:1");
   });
 
+  it("draws the saved theme on the root element from the first byte", async () => {
+    expect(await renderShell()).toContain('data-theme="light"');
+
+    setSetting(db, "theme", "midnight");
+    expect(await renderShell()).toContain('data-theme="midnight"');
+  });
+
+  it("falls back to the light theme when the stored one is unknown", async () => {
+    setSetting(db, "theme", "neon");
+    expect(await renderShell()).toContain('data-theme="light"');
+  });
+
   it("wraps every page in the frame with the sidebar next to it", async () => {
     const html = await renderShell();
 

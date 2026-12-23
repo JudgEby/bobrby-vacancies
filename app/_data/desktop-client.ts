@@ -157,6 +157,10 @@ export function createDesktopAppDataClient(bridge: BobrbyAppBridge): AppDataClie
       return request<{ textScale: number }>(bridge, "setTextScale", percent);
     },
 
+    async setTheme(theme) {
+      return request<{ theme: typeof theme }>(bridge, "setTheme", theme);
+    },
+
     async applyState(command) {
       await request<unknown>(bridge, "applyState", command);
     },

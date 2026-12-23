@@ -31,7 +31,7 @@ export default async function RootLayout({
   const style = { [TEXT_SCALE_PROPERTY]: textScale } as React.CSSProperties;
 
   return (
-    <html lang="ru" style={style}>
+    <html lang="ru" data-theme={sidebar.theme} style={style}>
       <body>
         <NextRuntimeProvider>
           <div className="frame">
@@ -39,6 +39,7 @@ export default async function RootLayout({
               total={sidebar.total}
               sync={sidebar.sync}
               textScalePercent={sidebar.textScalePercent}
+              theme={sidebar.theme}
               serverNow={now.toISOString()}
               tags={sidebar.tags}
             />

@@ -140,6 +140,11 @@ export function createHttpAppDataClient(fetchImpl: typeof fetch = fetch): AppDat
       return { textScale: (answer as { textScale: number }).textScale };
     },
 
+    async setTheme(theme) {
+      const answer = await postJson(fetchImpl, "/api/settings", { theme });
+      return { theme: (answer as { theme: typeof theme }).theme };
+    },
+
     async applyState(command) {
       await postJson(fetchImpl, "/api/state", command);
     },

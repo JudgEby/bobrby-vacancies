@@ -27,6 +27,7 @@ function render(
         total={0}
         sync={EMPTY_SYNC}
         textScalePercent={100}
+        theme="light"
         serverNow={NOW.toISOString()}
         tags={[]}
         {...overrides}

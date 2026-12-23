@@ -7,7 +7,13 @@ import {
   UnknownVacancyError,
 } from "../../core/domain/errors";
 import type { TagRef, TagSummary } from "../../core/domain/models";
-import { AUTO_SYNC_KEY, TEXT_SCALE_KEY, parseTextScale } from "../../core/domain/settings";
+import {
+  AUTO_SYNC_KEY,
+  parseTextScale,
+  parseTheme,
+  TEXT_SCALE_KEY,
+  THEME_KEY,
+} from "../../core/domain/settings";
 import { TAG_NAME_TAKEN_MESSAGE, type TagColor } from "../../core/domain/tags";
 import type { Repositories } from "../../core/ports/repositories";
 import { buildDetailPage } from "../../core/use-cases/detail-page";
@@ -186,6 +192,13 @@ export function createInProcessAppDataClient(deps: InProcessAppDataClientDeps): 
       if (parsed === null) throw new AppDataError(400, "textScale is not on the 90-150 grid");
       await repos.settings.set(TEXT_SCALE_KEY, String(parsed), now());
       return { textScale: parsed };
+    },
+
+    async setTheme(theme) {
+      const parsed = parseTheme(theme);
+      if (parsed === null) throw new AppDataError(400, "theme is not one of the palettes");
+      await repos.settings.set(THEME_KEY, parsed, now());
+      return { theme: parsed };
     },
 
     async applyState(command: StateCommand) {

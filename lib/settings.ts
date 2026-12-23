@@ -1,16 +1,29 @@
 import type Database from "better-sqlite3";
 
-import { AUTO_SYNC_KEY, parseTextScale, TEXT_SCALE_KEY } from "../core/domain/settings";
+import {
+  AUTO_SYNC_KEY,
+  parseTextScale,
+  parseTheme,
+  TEXT_SCALE_KEY,
+  THEME_DEFAULT,
+  THEME_KEY,
+  type ThemeId,
+} from "../core/domain/settings";
 
 export {
   AUTO_SYNC_KEY,
   parseTextScale,
+  parseTheme,
   TEXT_SCALE_DEFAULT,
   TEXT_SCALE_KEY,
   TEXT_SCALE_MAX,
   TEXT_SCALE_MIN,
   TEXT_SCALE_STEP,
   TEXT_SCALE_VALUES,
+  THEME_DEFAULT,
+  THEME_IDS,
+  THEME_KEY,
+  type ThemeId,
 } from "../core/domain/settings";
 
 /** One stored preference, or null when it was never saved. */
@@ -59,4 +72,15 @@ export function setTextScalePercent(
 ): void {
   if (!parseTextScale(String(percent))) return;
   setSetting(db, TEXT_SCALE_KEY, String(percent), now);
+}
+
+/** The saved theme, or the light one when the row is missing or unusable. */
+export function getTheme(db: Database.Database): ThemeId {
+  return parseTheme(getSetting(db, THEME_KEY)) ?? THEME_DEFAULT;
+}
+
+/** Stores the theme; an id outside the theme list is ignored, not guessed. */
+export function setTheme(db: Database.Database, theme: ThemeId, now: Date = new Date()): void {
+  if (parseTheme(theme) === null) return;
+  setSetting(db, THEME_KEY, theme, now);
 }

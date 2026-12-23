@@ -1,4 +1,5 @@
 import type { VacancySummary } from "@/core/domain/models";
+import type { ThemeId } from "@/core/domain/settings";
 import type { DetailPageState } from "@/core/use-cases/detail-page";
 import type { ListPageState } from "@/core/use-cases/list-page";
 import type { StateCommand } from "@/core/use-cases/state-commands";
@@ -51,6 +52,7 @@ export interface AppDataClient {
   startSync(): Promise<{ pid: number | null }>;
   setAutoSync(enabled: boolean): Promise<{ autoSync: boolean }>;
   setTextScale(percent: number): Promise<{ textScale: number }>;
+  setTheme(theme: ThemeId): Promise<{ theme: ThemeId }>;
   applyState(command: StateCommand): Promise<void>;
   undo(id: number): Promise<void>;
   tags: TagClient;

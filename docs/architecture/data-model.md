@@ -259,6 +259,12 @@ of `TEXT_SCALE_VALUES` (90, 95, … 150) are accepted; anything else — an old 
 a hand edit, `"107"` — is not something the slider writes, so `getTextScalePercent`
 falls back to 100 % instead of stretching the page to the stored number.
 
+`theme` is the saved palette id (`"light"`, `"dark-paper"`, `"graphite"`,
+`"midnight"`, `"twilight"`, `"cocoa"`, `"sea-mist"`) written by `setTheme` and
+read by `buildSidebar` for `RootLayout`, the static UI and the desktop window
+background. An id outside `THEME_IDS` — an old row or a hand edit — is ignored by
+`setTheme` and falls back to `light` when read, like an off-grid text size.
+
 
 ## Invariants
 

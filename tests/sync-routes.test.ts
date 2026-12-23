@@ -8,7 +8,7 @@ import { POST as postSettings } from "../app/api/settings/route";
 import { POST as postCancel } from "../app/api/sync/cancel/route";
 import { GET as getSyncStatus } from "../app/api/sync/status/route";
 import { closeDatabase, getDatabase } from "../lib/db";
-import { getTextScalePercent, isAutoSyncEnabled } from "../lib/settings";
+import { getSetting, getTextScalePercent, isAutoSyncEnabled } from "../lib/settings";
 import { startSyncResponse } from "../lib/sync-control";
 import { getCurrentSyncRun, startSyncRun } from "../lib/sync-runs";
 
@@ -156,9 +156,30 @@ describe("POST /api/settings", () => {
       { textScale: 110, autoSync: true },
       { textScale: 110, extra: 1 },
       { textScale: undefined },
+      { theme: "cocoa", autoSync: true },
     ]) {
       expect((await postSettingsBody(body)).status).toBe(400);
     }
     expect(getTextScalePercent(db)).toBe(100);
+  });
+
+  it("saves the chosen theme", async () => {
+    const response = await postSettingsBody({ theme: "cocoa" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, theme: "cocoa" });
+    expect(getSetting(db, "theme")).toBe("cocoa");
+
+    const light = await postSettingsBody({ theme: "light" });
+    expect(light.status).toBe(200);
+    expect(getSetting(db, "theme")).toBe("light");
+  });
+
+  it("rejects an unknown or non-string theme and keeps the saved one", async () => {
+    await postSettingsBody({ theme: "graphite" });
+    for (const theme of ["neon", "LIGHT", "", null, 42, true, ["cocoa"]]) {
+      const response = await postSettingsBody({ theme });
+      expect(response.status).toBe(400);
+    }
+    expect(getSetting(db, "theme")).toBe("graphite");
   });
 });

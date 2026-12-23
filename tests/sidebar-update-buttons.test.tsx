@@ -34,6 +34,7 @@ function render(): string {
         lastCompleted: null,
       }}
       textScalePercent={100}
+      theme="light"
       serverNow="2026-12-10T12:00:00.000Z"
       tags={[]}
     />,

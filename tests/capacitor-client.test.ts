@@ -208,6 +208,13 @@ describe("capacitor in-process data client", () => {
     expect((await client.sidebar()).model.textScalePercent).toBe(120);
     await expect(client.setTextScale(113)).rejects.toMatchObject({ status: 400 });
 
+    expect(await client.setTheme("cocoa")).toEqual({ theme: "cocoa" });
+    expect((await client.sidebar()).model.theme).toBe("cocoa");
+    await expect(
+      client.setTheme("neon" as Parameters<AppDataClient["setTheme"]>[0]),
+    ).rejects.toMatchObject({ status: 400 });
+    expect((await client.sidebar()).model.theme).toBe("cocoa");
+
     expect(await client.setAutoSync(false)).toEqual({ autoSync: false });
     const sidebar = await client.sidebar();
     expect(sidebar.model.sync.autoSyncEnabled).toBe(false);

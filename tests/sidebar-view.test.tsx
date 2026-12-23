@@ -34,6 +34,7 @@ function render(overrides: Partial<Props> = {}): string {
           lastCompleted: null,
         }}
         textScalePercent={100}
+        theme="light"
         serverNow={NOW.toISOString()}
         tags={[]}
         {...overrides}
@@ -204,6 +205,19 @@ describe("Sidebar", () => {
     expect(html).toContain("Размер текста");
     expect(html).toMatch(/value="130"/);
     expect(html).toContain("130 %");
+  });
+
+  it("draws the theme choices above the text size in the settings view", () => {
+    const html = render({ theme: "cocoa" });
+    const settings = html.slice(html.indexOf('id="sidebar-settings-view"'));
+    expect(settings).toContain("Оформление");
+    expect(settings).toContain('role="radiogroup"');
+    const cocoaAt = settings.indexOf(">Какао<");
+    const sizeAt = settings.indexOf("Размер текста");
+    expect(cocoaAt).toBeGreaterThan(-1);
+    expect(sizeAt).toBeGreaterThan(cocoaAt);
+    const cocoaButton = settings.match(/<button[^>]*data-theme-option="cocoa"[^>]*>/)?.[0] ?? "";
+    expect(cocoaButton).toContain('aria-checked="true"');
   });
 
   it("shows the program version without any link", () => {

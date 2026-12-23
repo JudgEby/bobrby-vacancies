@@ -29,3 +29,28 @@ export function parseTextScale(value: string | null): number | null {
   const percent = Number(value);
   return TEXT_SCALE_VALUES.includes(percent) ? percent : null;
 }
+
+/**
+ * The colour theme the owner picked. The value is a palette id that the
+ * stylesheet names (`[data-theme="..."]`), the desktop window reads for its
+ * background and the settings list shows as its swatch; an id no palette
+ * answers to reads as the light theme.
+ */
+export const THEME_KEY = "theme";
+export const THEME_IDS = [
+  "light",
+  "dark-paper",
+  "graphite",
+  "midnight",
+  "twilight",
+  "cocoa",
+  "sea-mist",
+] as const;
+export type ThemeId = (typeof THEME_IDS)[number];
+export const THEME_DEFAULT: ThemeId = "light";
+
+/** A stored theme id, or null when it is not one of the palettes. */
+export function parseTheme(value: string | null): ThemeId | null {
+  if (value === null) return null;
+  return (THEME_IDS as readonly string[]).includes(value) ? (value as ThemeId) : null;
+}

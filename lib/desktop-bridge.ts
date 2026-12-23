@@ -15,6 +15,7 @@ export type DesktopMethod =
   | "startSync"
   | "setAutoSync"
   | "setTextScale"
+  | "setTheme"
   | "applyState"
   | "undo"
   | "tags.list"

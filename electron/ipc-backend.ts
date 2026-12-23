@@ -120,6 +120,10 @@ export function createDesktopIpcHandler(
           if (typeof payload !== "number") return invalidPayload();
           return ok(await client.setTextScale(payload));
 
+        case "setTheme":
+          if (typeof payload !== "string") return invalidPayload();
+          return ok(await client.setTheme(payload as Parameters<AppDataClient["setTheme"]>[0]));
+
         case "applyState":
           if (record(payload) === null) return invalidPayload();
           await client.applyState(payload as StateCommand);

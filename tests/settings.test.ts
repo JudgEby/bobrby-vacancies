@@ -8,12 +8,16 @@ import { openDatabase } from "../lib/db";
 import {
   getSetting,
   getTextScalePercent,
+  getTheme,
   isAutoSyncEnabled,
   parseTextScale,
   setAutoSyncEnabled,
   setSetting,
   setTextScalePercent,
+  setTheme,
+  THEME_KEY,
 } from "../lib/settings";
+import type { ThemeId } from "../core/domain/settings";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
 let test: TestDatabase;
@@ -104,5 +108,32 @@ describe("text scale", () => {
   it("refuses a percent outside the grid instead of stretching the page", () => {
     setTextScalePercent(test.db, 70);
     expect(getTextScalePercent(test.db)).toBe(100);
+  });
+});
+
+describe("theme", () => {
+  it("starts on the light theme when nothing was saved", () => {
+    expect(getTheme(test.db)).toBe("light");
+    expect(getSetting(test.db, THEME_KEY)).toBeNull();
+  });
+
+  it("keeps the chosen theme across restarts", () => {
+    setTheme(test.db, "cocoa", new Date("2026-12-10T09:00:00.000Z"));
+    expect(getTheme(test.db)).toBe("cocoa");
+    expect(getSetting(test.db, THEME_KEY)).toBe("cocoa");
+
+    setTheme(test.db, "sea-mist");
+    expect(getTheme(test.db)).toBe("sea-mist");
+  });
+
+  it("falls back to light when the stored value is not one of the themes", () => {
+    setSetting(test.db, THEME_KEY, "neon");
+    expect(getTheme(test.db)).toBe("light");
+  });
+
+  it("ignores a theme outside the list instead of storing it", () => {
+    setTheme(test.db, "neon" as ThemeId);
+    expect(getSetting(test.db, THEME_KEY)).toBeNull();
+    expect(getTheme(test.db)).toBe("light");
   });
 });

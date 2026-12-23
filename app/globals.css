@@ -1,18 +1,170 @@
 :root {
   color-scheme: light;
   --ink: #1c1a17;
+  --ink-soft: #3a352e;
   --muted: #6b6357;
   --line: #ddd6c9;
   --paper: #fbf8f2;
   --card: #fffdf8;
   --accent: #2f6f4f;
+  --accent-hover: #275c41;
   --accent-soft: #e4efe6;
   --vip: #a8631b;
   --vip-soft: #f7efe2;
   --warn: #9b2c2c;
   --warn-soft: #f7e7e4;
+  --on-accent: #fff;
+  --on-vip: #fff;
+  --on-warn: #fff;
+  --on-muted: #fff;
+  --shadow-rgb: 28 26 23;
+  --scrim: rgb(28 26 23 / 35%);
   --radius: 10px;
   --display: Georgia, "Times New Roman", serif;
+}
+
+/*
+ * The owner's themes. `:root` above is the light one; every other palette is
+ * the same set of tokens, tuned so each text and coloured control stays above
+ * 4.5:1 against the surface it sits on (checked in `tests/theme.test.ts`).
+ * Dark themes invert the accent buttons: a light accent with dark ink on it.
+ */
+[data-theme="dark-paper"] {
+  color-scheme: dark;
+  --ink: #eee4d3;
+  --ink-soft: #eee4d3;
+  --muted: #a99b86;
+  --line: #3b3328;
+  --paper: #1a1612;
+  --card: #252019;
+  --accent: #7ec89e;
+  --accent-hover: #6fbb8f;
+  --accent-soft: #2a3c31;
+  --vip: #e3a65c;
+  --vip-soft: #3a2c1a;
+  --warn: #f08d80;
+  --warn-soft: #3d2220;
+  --on-accent: #0d1c15;
+  --on-vip: #1e1409;
+  --on-warn: #230f0d;
+  --on-muted: #1a1612;
+  --shadow-rgb: 0 0 0;
+  --scrim: rgb(0 0 0 / 60%);
+}
+
+[data-theme="graphite"] {
+  color-scheme: dark;
+  --ink: #e9eaec;
+  --ink-soft: #e9eaec;
+  --muted: #9ba0a7;
+  --line: #34373c;
+  --paper: #17181a;
+  --card: #212326;
+  --accent: #7cc8a2;
+  --accent-hover: #6dbb93;
+  --accent-soft: #293a33;
+  --vip: #e2a860;
+  --vip-soft: #372c1c;
+  --warn: #ef8a7f;
+  --warn-soft: #3a2221;
+  --on-accent: #0d1c16;
+  --on-vip: #1f1509;
+  --on-warn: #240f0d;
+  --on-muted: #17181a;
+  --shadow-rgb: 0 0 0;
+  --scrim: rgb(0 0 0 / 60%);
+}
+
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --ink: #e6edf5;
+  --ink-soft: #e6edf5;
+  --muted: #93a2b4;
+  --line: #293747;
+  --paper: #101823;
+  --card: #182230;
+  --accent: #79c7ac;
+  --accent-hover: #6ab99e;
+  --accent-soft: #1b3338;
+  --vip: #e4a860;
+  --vip-soft: #352a1c;
+  --warn: #ef8f88;
+  --warn-soft: #3a2328;
+  --on-accent: #0c1b18;
+  --on-vip: #1e1409;
+  --on-warn: #24100e;
+  --on-muted: #101823;
+  --shadow-rgb: 0 0 0;
+  --scrim: rgb(0 0 0 / 60%);
+}
+
+[data-theme="twilight"] {
+  color-scheme: dark;
+  --ink: #f2f3f5;
+  --ink-soft: #f2f3f5;
+  --muted: #b9bfc7;
+  --line: #545b64;
+  --paper: #33373d;
+  --card: #40454c;
+  --accent: #86d1aa;
+  --accent-hover: #76c49c;
+  --accent-soft: #3f5449;
+  --vip: #ecb46b;
+  --vip-soft: #52402a;
+  --warn: #f49b90;
+  --warn-soft: #553233;
+  --on-accent: #10231a;
+  --on-vip: #21170a;
+  --on-warn: #2a1310;
+  --on-muted: #33373d;
+  --shadow-rgb: 0 0 0;
+  --scrim: rgb(0 0 0 / 55%);
+}
+
+[data-theme="cocoa"] {
+  color-scheme: dark;
+  --ink: #f5efe3;
+  --ink-soft: #f5efe3;
+  --muted: #c9beaa;
+  --line: #5a5246;
+  --paper: #37322b;
+  --card: #443e35;
+  --accent: #8ed2a8;
+  --accent-hover: #7ec599;
+  --accent-soft: #415247;
+  --vip: #efb56c;
+  --vip-soft: #54412a;
+  --warn: #f69c8e;
+  --warn-soft: #573431;
+  --on-accent: #11241a;
+  --on-vip: #221709;
+  --on-warn: #2b1512;
+  --on-muted: #37322b;
+  --shadow-rgb: 0 0 0;
+  --scrim: rgb(0 0 0 / 55%);
+}
+
+[data-theme="sea-mist"] {
+  color-scheme: dark;
+  --ink: #eff3f7;
+  --ink-soft: #eff3f7;
+  --muted: #b4c1cd;
+  --line: #4c5966;
+  --paper: #2d353e;
+  --card: #39434e;
+  --accent: #7fd0b4;
+  --accent-hover: #6fc1a5;
+  --accent-soft: #3a5151;
+  --vip: #edb56d;
+  --vip-soft: #4f412b;
+  --warn: #f59b92;
+  --warn-soft: #523337;
+  --on-accent: #0e221c;
+  --on-vip: #21170a;
+  --on-warn: #2a1412;
+  --on-muted: #2d353e;
+  --shadow-rgb: 0 0 0;
+  --scrim: rgb(0 0 0 / 55%);
 }
 
 * {
@@ -231,7 +383,7 @@ a.sidebar-title:hover {
   border: 1px solid var(--accent);
   border-radius: 999px;
   background: var(--accent);
-  color: var(--card);
+  color: var(--on-accent);
   font: inherit;
   font-size: 0.9rem;
   font-weight: 600;
@@ -268,7 +420,7 @@ a.sidebar-title:hover {
 
 .sidebar-check-update:hover {
   background: var(--accent);
-  color: var(--card);
+  color: var(--on-accent);
 }
 
 .sidebar-back {
@@ -332,6 +484,75 @@ h1 {
   font-weight: 600;
   letter-spacing: -0.01em;
   margin: 0;
+}
+
+/* Theme picker: a radio group of swatched rows, above the text size in the sidebar. */
+.theme-control {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.theme-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-option:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.theme-option[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* A ring in the page's muted colour keeps the light swatch visible on light
+   paper and the near-black one visible on dark paper; the dot carries the accent. */
+.theme-swatch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  background: var(--swatch-paper);
+}
+
+.theme-swatch-dot {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: var(--swatch-accent);
+}
+
+.theme-error {
+  margin: 0.15rem 0 0;
+  color: var(--warn);
 }
 
 /* Text size: a small and a large «а» around the track, the saved percent after it. */
@@ -398,12 +619,12 @@ h1 {
   border: 1px solid var(--accent);
   border-radius: 999px;
   background: var(--accent);
-  color: var(--card);
+  color: var(--on-accent);
   cursor: pointer;
 }
 
 .sync-button:hover:not(:disabled) {
-  background: #275c41;
+  background: var(--accent-hover);
 }
 
 .sync-button:disabled {
@@ -620,7 +841,7 @@ h1 {
 .tab.is-active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .tab-count {
@@ -665,7 +886,7 @@ h1 {
 .tag-bar-chip.is-active {
   background: var(--tag-strong, var(--accent));
   border-color: var(--tag-strong, var(--accent));
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .tag-bar-count {
@@ -682,7 +903,7 @@ h1 {
 }
 
 .tag-bar-chip.is-active .tag-dot {
-  background: #fff;
+  background: var(--on-accent);
 }
 
 .tag-bar-untagged {
@@ -774,6 +995,207 @@ h1 {
   --tag-soft: #efeee9;
 }
 
+/* The same eight tag tones on the dark and mid palettes: a lighter strong
+   colour for text and dots, a deeper soft one for the chip. */
+[data-theme="dark-paper"] [data-color="green"] {
+  --tag-strong: #86cfa7;
+  --tag-soft: #274234;
+}
+[data-theme="dark-paper"] [data-color="ochre"] {
+  --tag-strong: #e5ad65;
+  --tag-soft: #3d2f1c;
+}
+[data-theme="dark-paper"] [data-color="blue"] {
+  --tag-strong: #8db9e8;
+  --tag-soft: #1f2f42;
+}
+[data-theme="dark-paper"] [data-color="violet"] {
+  --tag-strong: #b9a0e3;
+  --tag-soft: #2f2844;
+}
+[data-theme="dark-paper"] [data-color="teal"] {
+  --tag-strong: #72cdc7;
+  --tag-soft: #1d3938;
+}
+[data-theme="dark-paper"] [data-color="rose"] {
+  --tag-strong: #ec8fab;
+  --tag-soft: #3e2530;
+}
+[data-theme="dark-paper"] [data-color="brown"] {
+  --tag-strong: #caa37e;
+  --tag-soft: #372c21;
+}
+[data-theme="dark-paper"] [data-color="grey"] {
+  --tag-strong: #bcb5a8;
+  --tag-soft: #32302b;
+}
+
+[data-theme="graphite"] [data-color="green"] {
+  --tag-strong: #85cda9;
+  --tag-soft: #263b32;
+}
+[data-theme="graphite"] [data-color="ochre"] {
+  --tag-strong: #e4ad67;
+  --tag-soft: #3a2f1e;
+}
+[data-theme="graphite"] [data-color="blue"] {
+  --tag-strong: #8bb7e8;
+  --tag-soft: #1e2d3f;
+}
+[data-theme="graphite"] [data-color="violet"] {
+  --tag-strong: #b7a1e2;
+  --tag-soft: #2c2840;
+}
+[data-theme="graphite"] [data-color="teal"] {
+  --tag-strong: #6fccc8;
+  --tag-soft: #1c3637;
+}
+[data-theme="graphite"] [data-color="rose"] {
+  --tag-strong: #e98fa7;
+  --tag-soft: #3a242e;
+}
+[data-theme="graphite"] [data-color="brown"] {
+  --tag-strong: #c9a37f;
+  --tag-soft: #342b22;
+}
+[data-theme="graphite"] [data-color="grey"] {
+  --tag-strong: #b9b6b0;
+  --tag-soft: #2f2f2e;
+}
+
+[data-theme="midnight"] [data-color="green"] {
+  --tag-strong: #82cdae;
+  --tag-soft: #1f3733;
+}
+[data-theme="midnight"] [data-color="ochre"] {
+  --tag-strong: #e5ae6a;
+  --tag-soft: #392e1f;
+}
+[data-theme="midnight"] [data-color="blue"] {
+  --tag-strong: #8cbbee;
+  --tag-soft: #1e3049;
+}
+[data-theme="midnight"] [data-color="violet"] {
+  --tag-strong: #b6a5e6;
+  --tag-soft: #2c2c49;
+}
+[data-theme="midnight"] [data-color="teal"] {
+  --tag-strong: #6ecdd0;
+  --tag-soft: #1b3640;
+}
+[data-theme="midnight"] [data-color="rose"] {
+  --tag-strong: #eb92ae;
+  --tag-soft: #392433;
+}
+[data-theme="midnight"] [data-color="brown"] {
+  --tag-strong: #c8a684;
+  --tag-soft: #332b25;
+}
+[data-theme="midnight"] [data-color="grey"] {
+  --tag-strong: #b6b7b3;
+  --tag-soft: #2c3139;
+}
+
+[data-theme="twilight"] [data-color="green"] {
+  --tag-strong: #a5e0c1;
+  --tag-soft: #35493f;
+}
+[data-theme="twilight"] [data-color="ochre"] {
+  --tag-strong: #f0c58e;
+  --tag-soft: #4a3c2b;
+}
+[data-theme="twilight"] [data-color="blue"] {
+  --tag-strong: #a8cdf2;
+  --tag-soft: #33465c;
+}
+[data-theme="twilight"] [data-color="violet"] {
+  --tag-strong: #cab8ee;
+  --tag-soft: #403b58;
+}
+[data-theme="twilight"] [data-color="teal"] {
+  --tag-strong: #93ddd8;
+  --tag-soft: #2f4c52;
+}
+[data-theme="twilight"] [data-color="rose"] {
+  --tag-strong: #f4adc1;
+  --tag-soft: #4c3440;
+}
+[data-theme="twilight"] [data-color="brown"] {
+  --tag-strong: #dcbda0;
+  --tag-soft: #443b32;
+}
+[data-theme="twilight"] [data-color="grey"] {
+  --tag-strong: #cfccc6;
+  --tag-soft: #424344;
+}
+
+[data-theme="cocoa"] [data-color="green"] {
+  --tag-strong: #a9e2c2;
+  --tag-soft: #374a3e;
+}
+[data-theme="cocoa"] [data-color="ochre"] {
+  --tag-strong: #f1c68f;
+  --tag-soft: #4b3d2b;
+}
+[data-theme="cocoa"] [data-color="blue"] {
+  --tag-strong: #abcdf0;
+  --tag-soft: #36475a;
+}
+[data-theme="cocoa"] [data-color="violet"] {
+  --tag-strong: #ccb9ee;
+  --tag-soft: #423c57;
+}
+[data-theme="cocoa"] [data-color="teal"] {
+  --tag-strong: #96ded8;
+  --tag-soft: #314c50;
+}
+[data-theme="cocoa"] [data-color="rose"] {
+  --tag-strong: #f5afc2;
+  --tag-soft: #4d3540;
+}
+[data-theme="cocoa"] [data-color="brown"] {
+  --tag-strong: #debda0;
+  --tag-soft: #463c32;
+}
+[data-theme="cocoa"] [data-color="grey"] {
+  --tag-strong: #d2ccc3;
+  --tag-soft: #454341;
+}
+
+[data-theme="sea-mist"] [data-color="green"] {
+  --tag-strong: #9fe0c3;
+  --tag-soft: #32483f;
+}
+[data-theme="sea-mist"] [data-color="ochre"] {
+  --tag-strong: #efc58f;
+  --tag-soft: #493c2c;
+}
+[data-theme="sea-mist"] [data-color="blue"] {
+  --tag-strong: #a4ccf1;
+  --tag-soft: #32465b;
+}
+[data-theme="sea-mist"] [data-color="violet"] {
+  --tag-strong: #c7b7ed;
+  --tag-soft: #3f3b57;
+}
+[data-theme="sea-mist"] [data-color="teal"] {
+  --tag-strong: #90ddd7;
+  --tag-soft: #2d4b51;
+}
+[data-theme="sea-mist"] [data-color="rose"] {
+  --tag-strong: #f3acc0;
+  --tag-soft: #4b3440;
+}
+[data-theme="sea-mist"] [data-color="brown"] {
+  --tag-strong: #dcbda0;
+  --tag-soft: #423a32;
+}
+[data-theme="sea-mist"] [data-color="grey"] {
+  --tag-strong: #cdcbc6;
+  --tag-soft: #414447;
+}
+
+
 /* The undo strip: what was just marked, one chip per object, newest first. */
 .undo-strip {
   display: flex;
@@ -844,11 +1266,11 @@ h1 {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   color: var(--ink);
-  box-shadow: 0 18px 48px rgb(28 26 23 / 22%);
+  box-shadow: 0 18px 48px rgb(var(--shadow-rgb) / 22%);
 }
 
 .undo-dialog::backdrop {
-  background: rgb(28 26 23 / 35%);
+  background: var(--scrim);
 }
 
 .undo-dialog-title {
@@ -884,7 +1306,7 @@ h1 {
 .undo-dialog-actions button:first-child {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .undo-dialog-actions button:disabled {
@@ -957,7 +1379,7 @@ h1 {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: 0 12px 32px rgb(28 26 23 / 18%);
+  box-shadow: 0 12px 32px rgb(var(--shadow-rgb) / 18%);
   transform: translateX(-50%);
 }
 
@@ -1019,7 +1441,7 @@ h1 {
    frame stays red. */
 .card.is-selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), 0 2px 10px rgb(28 26 23 / 8%);
+  box-shadow: 0 0 0 1px var(--accent), 0 2px 10px rgb(var(--shadow-rgb) / 8%);
   background: color-mix(in srgb, var(--accent) 6%, var(--card));
 }
 
@@ -1086,20 +1508,23 @@ h1 {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .badge-vip {
   background: var(--vip);
+  color: var(--on-vip);
 }
 
 .badge-new {
   background: var(--accent);
+  color: var(--on-accent);
 }
 
 /* A mark is the owner's own note on the card, not the site's label: no uppercase. */
 .badge-mark {
   background: var(--muted);
+  color: var(--on-muted);
   text-transform: none;
   letter-spacing: 0.02em;
 }
@@ -1107,6 +1532,7 @@ h1 {
 /* The archive mark carries a date and a phrase: caps would make it unreadable. */
 .badge-archived {
   background: var(--warn);
+  color: var(--on-warn);
   text-transform: none;
   letter-spacing: 0.02em;
 }
@@ -1203,11 +1629,11 @@ h1 {
 .note-button.is-primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: var(--paper);
+  color: var(--on-accent);
 }
 
 .note-button.is-primary:hover:not(:disabled) {
-  color: var(--paper);
+  color: var(--on-accent);
   filter: brightness(1.08);
 }
 
@@ -1461,7 +1887,7 @@ h1 {
 
 .card-text {
   margin: 0;
-  color: #3a352e;
+  color: var(--ink-soft);
   font-size: 0.92rem;
 }
 
@@ -1820,7 +2246,7 @@ h1 {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--card);
-  box-shadow: 0 10px 24px rgba(28, 26, 23, 0.14);
+  box-shadow: 0 10px 24px rgb(var(--shadow-rgb) / 14%);
 }
 
 /* Near the bottom of the window the menu opens above the tag block instead;
@@ -1950,7 +2376,7 @@ h1 {
 
 .tag-form-submit {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .tag-form-cancel {
@@ -2260,7 +2686,7 @@ h1 {
     height: 100%;
     padding: 0;
     border: 0;
-    background: rgb(28 26 23 / 35%);
+    background: var(--scrim);
     cursor: pointer;
     touch-action: none;
   }
@@ -2280,7 +2706,7 @@ h1 {
     padding: 0.9rem 1rem 1.5rem;
     border-right: 1px solid var(--line);
     background: var(--paper);
-    box-shadow: 0 0 32px rgb(28 26 23 / 24%);
+    box-shadow: 0 0 32px rgb(var(--shadow-rgb) / 24%);
   }
 
   .sidebar[data-drawer-open="true"] .sidebar-drawer-close {
@@ -2597,7 +3023,7 @@ h1 {
 .device-sync-button-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .device-sync-button-primary:hover:not(:disabled) {
@@ -2617,7 +3043,7 @@ h1 {
 .device-sync-button-danger {
   background: var(--warn);
   border-color: var(--warn);
-  color: #fff;
+  color: var(--on-warn);
 }
 
 .device-sync-button-danger-quiet {
@@ -2891,7 +3317,7 @@ h1 {
   border-radius: 999px;
   padding: 0.12rem 0.5rem;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.35;

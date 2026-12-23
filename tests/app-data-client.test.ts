@@ -93,7 +93,7 @@ describe("createHttpAppDataClient", () => {
   it("posts the commands with JSON bodies", async () => {
     const { fetchImpl, calls } = fakeFetch(({ url }) => {
       if (url === "/api/sync") return json({ ok: true, pid: 4242 });
-      if (url === "/api/settings") return json({ ok: true, autoSync: false, textScale: 120 });
+      if (url === "/api/settings") return json({ ok: true, autoSync: false, textScale: 120, theme: "cocoa" });
       if (url === "/api/state" || url === "/api/undo") return json({ ok: true });
       return json({ error: "unexpected" }, 500);
     });
@@ -104,13 +104,15 @@ describe("createHttpAppDataClient", () => {
     expect(JSON.parse(String(calls[1].init?.body))).toEqual({ autoSync: false });
     expect(await client.setTextScale(120)).toEqual({ textScale: 120 });
     expect(JSON.parse(String(calls[2].init?.body))).toEqual({ textScale: 120 });
+    expect(await client.setTheme("cocoa")).toEqual({ theme: "cocoa" });
+    expect(JSON.parse(String(calls[3].init?.body))).toEqual({ theme: "cocoa" });
     const command = { action: "status" as const, id: 1, status: "favorite" as const };
     await client.applyState(command);
-    expect(calls[3].url).toBe("/api/state");
-    expect(JSON.parse(String(calls[3].init?.body))).toEqual(command);
+    expect(calls[4].url).toBe("/api/state");
+    expect(JSON.parse(String(calls[4].init?.body))).toEqual(command);
     await client.undo(3);
-    expect(calls[4].url).toBe("/api/undo");
-    expect(JSON.parse(String(calls[4].init?.body))).toEqual({ id: 3 });
+    expect(calls[5].url).toBe("/api/undo");
+    expect(JSON.parse(String(calls[5].init?.body))).toEqual({ id: 3 });
   });
 
   it("keeps the status of a refused command", async () => {

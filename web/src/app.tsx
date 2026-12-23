@@ -6,6 +6,7 @@ import type { AppDataClient } from "@/app/_data/app-data";
 import { useRuntime } from "@/app/_ui/runtime";
 import type { AndroidActions } from "@/lib/android-actions";
 import { scaleFactor, TEXT_SCALE_PROPERTY } from "@/lib/text-scale";
+import { applyTheme, rememberTheme } from "@/lib/theme";
 
 import { AboutRoute } from "./routes/about-route";
 import { DetailRoute } from "./routes/detail-route";
@@ -84,6 +85,8 @@ function Frame({ children }: { children: ReactNode }) {
       TEXT_SCALE_PROPERTY,
       scaleFactor(data.model.textScalePercent),
     );
+    applyTheme(data.model.theme, document.documentElement);
+    rememberTheme(data.model.theme);
   }, [data]);
 
   if (view.kind === "error") {
@@ -97,6 +100,7 @@ function Frame({ children }: { children: ReactNode }) {
         total={view.data.model.total}
         sync={view.data.model.sync}
         textScalePercent={view.data.model.textScalePercent}
+        theme={view.data.model.theme}
         serverNow={view.data.now.toISOString()}
         tags={view.data.model.tags}
       />

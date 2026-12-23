@@ -16,6 +16,8 @@ import { pathToFileURL } from "node:url";
 
 import { closeDatabase, getDatabase } from "../lib/db";
 import { getRepositories } from "../lib/repositories";
+import { getSetting, parseTheme, THEME_DEFAULT, THEME_KEY } from "../lib/settings";
+import { themePaper } from "../lib/theme";
 import { createDesktopBackend, type DesktopBackend } from "./app-backend";
 import { APP_INDEX_URL, APP_SCHEME, isAppUrl, resolveAppAsset } from "./app-protocol";
 import { resolveAppDataDir } from "./data-dir";
@@ -51,6 +53,8 @@ protocol.registerSchemesAsPrivileged([
 
 let window: BrowserWindow | null = null;
 let currentUrl = "";
+/** The background the window paints before its page loads; the saved theme updates it at start. */
+let windowBackground = themePaper(THEME_DEFAULT);
 let quitting = false;
 /** Where the window's last place and size are remembered; set once in `start`. */
 let windowStateFile: string | null = null;
@@ -124,7 +128,7 @@ function saveWindowPlace(window_: BrowserWindow): void {
   });
 }
 
-function createWindow(initialUrl: string): void {
+function createWindow(initialUrl: string, backgroundColor: string = windowBackground): void {
   // A saved place from a monitor that is gone (or a damaged file) falls back to
   // a centred default window instead of one lost behind the screen edge.
   const saved = windowStateFile === null ? null : loadWindowState(windowStateFile);
@@ -148,7 +152,7 @@ function createWindow(initialUrl: string): void {
     minHeight: MIN_HEIGHT,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: "#fbf8f2",
+    backgroundColor,
     title: "Вакансии Бобруйска",
     webPreferences,
   });
@@ -224,9 +228,11 @@ async function start(): Promise<void> {
   // crawl bundle ships next to its own dependency tree in resources/sync.
   process.env.BOBRBY_DATA_DIR = dataDir;
   process.env.BOBRBY_SYNC_ENTRY = join(process.resourcesPath, "sync", "sync.cjs");
+  let savedTheme = THEME_DEFAULT;
   try {
     const db = getDatabase();
     const repos = getRepositories();
+    savedTheme = parseTheme(getSetting(db, THEME_KEY)) ?? THEME_DEFAULT;
     deviceSyncController = createDeviceSyncController({ repositories: repos });
     backend = createDesktopBackend({ db, repos, deviceSync: deviceSyncController });
   } catch (error) {
@@ -249,7 +255,8 @@ async function start(): Promise<void> {
     },
   });
 
-  createWindow(APP_INDEX_URL);
+  windowBackground = themePaper(savedTheme);
+  createWindow(APP_INDEX_URL, windowBackground);
   // Startup check is silent: offline or GitHub down looks like any other launch.
   void updater?.check({ silent: true });
 }

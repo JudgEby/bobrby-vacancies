@@ -5,7 +5,7 @@ import { createDesktopRepositories } from "../adapters/desktop/repositories";
 import type { Repositories } from "../core/ports/repositories";
 import { buildSidebar } from "../core/use-cases/sidebar";
 import { setVacancyState, upsertVacancy } from "../lib/repository";
-import { setTextScalePercent } from "../lib/settings";
+import { setSetting, setTextScalePercent } from "../lib/settings";
 import { finishSyncRun, startSyncRun } from "../lib/sync-runs";
 import { makeCard } from "./helpers/card";
 import { createTestDatabase, type TestDatabase } from "./helpers/database";
@@ -30,6 +30,7 @@ describe("buildSidebar", () => {
 
     expect(state.total).toBe(0);
     expect(state.textScalePercent).toBe(100);
+    expect(state.theme).toBe("light");
     expect(state.sync.autoSyncEnabled).toBe(true);
     expect(state.sync.current).toBeNull();
     expect(state.sync.last).toBeNull();
@@ -53,6 +54,14 @@ describe("buildSidebar", () => {
   it("carries the saved text size", async () => {
     setTextScalePercent(db, 130);
     expect((await buildSidebar(repos, NOW)).textScalePercent).toBe(130);
+  });
+
+  it("carries the saved theme and falls back to light for an unknown one", async () => {
+    setSetting(db, "theme", "graphite");
+    expect((await buildSidebar(repos, NOW)).theme).toBe("graphite");
+
+    setSetting(db, "theme", "neon");
+    expect((await buildSidebar(repos, NOW)).theme).toBe("light");
   });
 
   it("carries the last finished crawl", async () => {

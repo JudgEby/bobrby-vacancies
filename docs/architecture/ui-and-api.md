@@ -18,7 +18,8 @@ its dialog), `lib/state.ts` (re-exports the state command parser and messages),
 (the plain-text vacancy sent through Android's share sheet),
 `lib/android-actions.ts` (the optional `AppRuntime.actions` surface:
 `dial` and `share`; `app/_components/android-actions.tsx` draws the call and
-share buttons that need it), `lib/tag-filter.ts`
+share buttons that need it), `lib/theme.ts` (the palette ids, swatches and the
+keeping of the `data-theme` attribute the stylesheet answers to), `lib/tag-filter.ts`
 (which tags narrow the list and how), `lib/tag-client.ts` (the browser's way to
 the dictionary), `lib/tag-menu-placement.ts` (which way the tag menu opens and
 how tall it may be), `lib/first-run.ts` (whether an empty app opens the
@@ -71,7 +72,8 @@ the same name (`.sr-only`) so its outline still opens with a heading.
 what the column shows once per request:
 `total` is `repos.vacancies.count("all")` (archived and hidden excluded, the
 number the old header printed), `sync` is `buildSyncStatus`,
-`textScalePercent` is the saved slider value, `tags` is the dictionary with the
+`textScalePercent` is the saved slider value, `theme` is the saved palette id
+(`light` by default), `tags` is the dictionary with the
 number of vacancies each tag carries. The frame has no width cap: the column sits at the
 window's left edge and the page takes every pixel left of it, so a wide monitor
 fills with cards instead of empty paper. The column is `position: sticky` and
@@ -127,7 +129,7 @@ ignored. The dialog never renders release notes as HTML; the Android updater
 details are in `android.md` (§In-app updater).
 
 «Настройки» swaps the column's main view for the settings view — «← Назад», a
-heading, `TextSizeControl`, the version line and, in the desktop app,
+heading, `ThemeControl`, `TextSizeControl`, the version line and, in the desktop app,
 `UpdateCheckButton` — without touching the address. Both views stay mounted and
 the inactive one carries `hidden`, so the sync panel keeps polling and refreshes
 the list while the settings are open. Focus moves to «Назад» on opening and
@@ -201,6 +203,27 @@ its turn instead of racing, and the stored size is named after the percent the
 request carried, never after whatever the thumb did meanwhile. A control mounted
 after a client-side navigation takes the size the page is actually drawn at
 (`percentOfScale`) rather than the possibly older server value.
+
+`ThemeControl` (`app/_components/theme-control.tsx`), above the slider, is the
+«Оформление» radio group: «Светлая», the dark palettes «Тёмная бумага»,
+«Графит» and «Полночь», and the mid palettes «Сумерки», «Какао» and «Морская
+дымка», each with a swatch of its paper and accent. A press sets the root
+`data-theme` attribute — `globals.css` holds the light tokens in `:root` and one
+`[data-theme="…"]` block per dark or mid palette, with all eight tag tones
+redeclared under it — then posts `{"theme": id}`. `createThemeSession` in
+`lib/theme.ts` owns the save queue: one request at a time, the newest pick waits
+behind it, a confirmed save paints the shown theme again (a sidebar reload that
+crossed the request must not leave the old palette up), and a refused save
+returns the page to the saved palette with a Russian message unless a newer pick
+is queued. Arrow keys, Home and End move the choice and only the chosen option
+is a tab stop (`themeIndexForKey`). `RootLayout` writes `data-theme` on `<html>`,
+so the first byte is already the right palette; the mount value comes from the
+sidebar and is not overwritten by the `localStorage` head start. The dark
+palettes invert the accent: a light accent with the dark `--on-accent` ink on
+it, replacing the old hard-coded `#fff` text, and shadows and the scrim come
+from theme tokens too. `tests/theme.test.ts` reads the stylesheet and checks
+every text and coloured-control pair of the six new palettes against WCAG AA
+(4.5:1), plus the swatch hexes in `lib/theme.ts`.
 
 `Sidebar` owns one `useSyncWatch` (`app/_ui/sync-watch.tsx`) for the whole
 frame. It polls `/api/sync/status` once a second while a run exists, calls
@@ -687,7 +710,9 @@ older data exists. `ListRoute` reads its list parameters from the live hash
 (`hashSearch` in `web/src/runtime.tsx`), because the feed writes `?shown=` with
 native `replaceState`, which the hash router does not hear; a refresh after a
 mark therefore re-reads the same depth. `Frame` in `web/src/app.tsx` loads the
-sidebar and applies the saved text scale to `<html>` (`--text-scale`);
+sidebar and applies the saved text scale (`--text-scale`) and theme
+(`data-theme`) to `<html>`, remembering the theme in `localStorage`, which
+`web/index.html` reads before the bundle boots to avoid a light flash;
 `AboutRoute` sets the document title. `ScrollToTop` in the same file scrolls to
 the top on a forward navigation (`shouldResetScroll` in `web/src/scroll.ts`),
 remembers each screen's place by its address without `shown` (`scrollAddress`)
@@ -735,7 +760,7 @@ SQLite directly any more.
 | `/api/state` | POST | set a status, save a note, hide or restore an employer | Implemented (Phase 6) |
 | `/api/sync` | POST | start a sync (spawns the detached process) | Implemented (Phase 8) |
 | `/api/sync/status` | GET | current run, last runs and the auto-refresh switch | Implemented (Phase 8) |
-| `/api/settings` | POST | turn the automatic refresh on or off | Implemented (Phase 8) |
+| `/api/settings` | POST | turn the automatic refresh on or off, pick the text size or the theme | Implemented (Phase 8) |
 | `/api/list` | GET | one page of the list for the endless scroll | Implemented (Phase 10) |
 | `/api/tags` | GET | the tag dictionary with its vacancy counts | Implemented |
 | `/api/tags` | POST | create a tag (optionally on one card), rename, recolour, delete | Implemented |
@@ -767,16 +792,18 @@ lock, and `500 {"error"}` when the process could not start. The lock check here
 is only a courtesy: the database lock inside the child is the real guard.
 `GET /api/sync/status` is `force-dynamic` with `cache-control: no-store` and
 answers `{autoSyncEnabled, autoSyncDue, current, last, lastCompleted}`.
-`POST /api/settings` takes exactly one of two bodies and answers `200` with the
+`POST /api/settings` takes exactly one of three bodies and answers `200` with the
 value it stored or `400 {"error"}`:
 
 | Body | Answer | What it changes |
 |---|---|---|
 | `{"autoSync": boolean}` | `{"ok":true,"autoSync"}` | the automatic refresh |
 | `{"textScale": percent}` | `{"ok":true,"textScale": percent}` | the text size, a whole percent from `parseTextScale`'s grid (90–150 step 5) |
+| `{"theme": id}` | `{"ok":true,"theme": id}` | the palette id from `parseTheme` (`light`, `dark-paper`, `graphite`, `midnight`, `twilight`, `cocoa`, `sea-mist`) |
 
-A body with both keys, a spare key, or a percent off the grid is a 400: a broken
-caller must not be able to stretch the page.
+A body with both keys, a spare key, a percent off the grid or an unknown theme
+is a 400: a broken caller must not be able to stretch the page or repaint it
+with a palette that does not exist.
 
 `POST /api/state` takes exactly one command and answers
 `200 {"ok":true}`, `400 {"error":"…"}` for a rejected body, `404` for an id the
