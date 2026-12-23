@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import {
   copyFileSync,
@@ -17,9 +17,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   helperArguments,
   helperScript,
+  launcherArguments,
   launcherScript,
   startUpdateHelper,
   writeHelperScript,
+  writeLauncherScript,
   type HelperSpec,
 } from "../electron/update-helper";
 
@@ -29,10 +31,23 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "bobrby-helper-"));
 });
 
-afterEach(() => {
-  // The restored app is relaunched at the end of the rollback test; Windows
-  // may hold its exe for a moment while that short-lived process exits.
-  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+afterEach(async () => {
+  // A relaunched app may still hold the folder that is its working directory,
+  // and the helper may still delete its backup; Windows frees both when those
+  // processes exit.
+  for (let attempt = 0; attempt < 40; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EBUSY" && code !== "EPERM" && code !== "ENOTEMPTY" && code !== "EACCES") {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
 });
 
 async function waitFor(predicate: () => boolean, timeoutMs = 4_000): Promise<void> {
@@ -147,6 +162,41 @@ describe("helperScript", () => {
   });
 });
 
+describe("startUpdateHelper working directory", () => {
+  it("starts the launcher with the attempt folder as its working directory", async () => {
+    const attemptDir = join(dir, "attempt Folder");
+    const fakeChild = Object.assign(new EventEmitter(), {
+      stderr: new EventEmitter(),
+      kill: () => {},
+    });
+    let cwd: string | undefined;
+    const args = [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-WindowStyle",
+      "Hidden",
+      "-File",
+      join(attemptDir, "apply.ps1"),
+      "-Mode",
+      "portable",
+      "-LogPath",
+      join(attemptDir, "apply.log"),
+    ];
+    await expect(
+      startUpdateHelper(args, join(attemptDir, "apply.log"), {
+        spawnProcess: ((_: string, __: readonly string[], options: SpawnOptions) => {
+          cwd = options.cwd as string | undefined;
+          queueMicrotask(() => fakeChild.emit("close", 0));
+          return fakeChild;
+        }) as unknown as typeof spawn,
+      }),
+    ).resolves.toBeUndefined();
+    expect(cwd).toBe(attemptDir);
+  });
+});
+
 describe.skipIf(process.platform !== "win32")("update helper launcher (real PowerShell)", () => {
   it("starts the helper with spaces in paths and keeps it running after the launcher exits", async () => {
     const spaceDir = join(dir, "App Folder");
@@ -233,6 +283,99 @@ describe.skipIf(process.platform !== "win32")("update helper launcher (real Powe
 });
 
 describe.skipIf(process.platform !== "win32")("portable helper (real PowerShell)", () => {
+  it("swaps the portable folder when the launcher inherits the app folder as its working directory", async () => {
+    const oldApp = join(dir, "Bobrby Vacancies");
+    mkdirSync(join(oldApp, "data"), { recursive: true });
+    writeFileSync(join(oldApp, "data", "app.db"), "precious data");
+    // The old exe just exits; the successful swap never starts it.
+    writeFileSync(join(oldApp, "portable-probe.cmd"), "@echo off\r\nexit /b 0\r\n");
+
+    const staging = join(dir, "bobrby-vacancies-update-test");
+    mkdirSync(join(staging, "resources", "app"), { recursive: true });
+    writeFileSync(join(staging, "portable.marker"), "");
+    writeFileSync(
+      join(staging, "resources", "app", "package.json"),
+      JSON.stringify({ version: "9.9.9" }),
+    );
+    writeFileSync(
+      join(staging, "portable-probe.cmd"),
+      '@echo off\r\necho %CD%>"%~dp0launched-cwd.txt"\r\nping -n 3 127.0.0.1 >nul\r\nexit /b 0\r\n',
+    );
+
+    // Explorer starts a double-clicked exe with its own folder as the working
+    // directory, and the app's children inherit it.
+    const oldAppProcess = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], {
+      cwd: oldApp,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    const oldExited = new Promise<void>((resolve) => {
+      oldAppProcess.once("exit", () => resolve());
+    });
+    const oldPid = oldAppProcess.pid as number;
+
+    const attemptDir = join(dir, "temp-attempt");
+    const scriptPath = writeHelperScript(attemptDir);
+    const logPath = join(attemptDir, "apply.log");
+    const launcherPath = writeLauncherScript(attemptDir);
+    const args = helperArguments(scriptPath, {
+      mode: "portable",
+      oldPid,
+      exePath: join(oldApp, "portable-probe.cmd"),
+      appDir: oldApp,
+      stagingDir: staging,
+      logPath,
+      watchSeconds: 1,
+    });
+    const launcher = spawn("powershell.exe", launcherArguments(launcherPath, 10), {
+      cwd: oldApp,
+      env: {
+        ...process.env,
+        BOBRBY_HELPER_ARGS: JSON.stringify(args),
+        BOBRBY_HELPER_LOG: logPath,
+      },
+      stdio: "ignore",
+      windowsHide: true,
+    });
+
+    try {
+      const code = await new Promise<number | null>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          launcher.kill();
+          reject(new Error("the launcher did not exit in time"));
+        }, 20_000);
+        launcher.once("error", (error) => {
+          clearTimeout(timer);
+          reject(error);
+        });
+        launcher.once("close", (exitCode) => {
+          clearTimeout(timer);
+          resolve(exitCode);
+        });
+      });
+      expect(code).toBe(0);
+
+      oldAppProcess.kill();
+      await oldExited;
+
+      const logText = () => (existsSync(logPath) ? readFileSync(logPath, "utf8") : "");
+      const marker = join(oldApp, "launched-cwd.txt");
+      await waitFor(() => existsSync(marker) || logText().includes("could not rename"), 20_000);
+      expect(logText()).not.toContain("could not rename");
+      // The relaunched app gets its own folder back as the working directory.
+      expect(readFileSync(marker, "utf8").trim()).toBe(oldApp);
+      expect(readFileSync(join(oldApp, "resources", "app", "package.json"), "utf8")).toContain(
+        "9.9.9",
+      );
+      expect(readFileSync(join(oldApp, "data", "app.db"), "utf8")).toBe("precious data");
+      expect(existsSync(staging)).toBe(false);
+    } finally {
+      if (oldAppProcess.exitCode === null && oldAppProcess.signalCode === null) {
+        oldAppProcess.kill();
+      }
+    }
+  }, 40_000);
+
   it("restores the old folder with its data when the new copy fails to stay running", async () => {
     const whereExe = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "where.exe");
     const oldApp = join(dir, "Bobrby Vacancies");
@@ -287,7 +430,7 @@ describe.skipIf(process.platform !== "win32")("portable helper (real PowerShell)
     writeFileSync(join(oldApp, "data", "app.db"), "old schema data");
     writeFileSync(
       join(oldApp, "fake.cmd"),
-      '@echo off\r\necho old> "%~dp0old-launched.txt"\r\nexit /b 0\r\n',
+      '@echo off\r\necho %CD%>"%~dp0old-launched.txt"\r\nexit /b 0\r\n',
     );
 
     const staging = join(dir, "bobrby-vacancies-update-migrated");
@@ -331,8 +474,10 @@ describe.skipIf(process.platform !== "win32")("portable helper (real PowerShell)
     const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
     expect(log).toContain("keeping it");
 
-    // The old copy runs again with the pre-migration database from the backup.
+    // The old copy runs again with the pre-migration database from the backup
+    // and gets its own folder back as the working directory.
     await waitFor(() => existsSync(join(oldApp, "old-launched.txt")));
+    expect(readFileSync(join(oldApp, "old-launched.txt"), "utf8").trim()).toBe(oldApp);
     expect(readdirSync(oldApp).sort()).toEqual(["data", "fake.cmd", "old-launched.txt"]);
     expect(readFileSync(join(oldApp, "data", "app.db"), "utf8").trim()).toBe("backup-db");
     // The new copy and its migrated data stay beside it for recovery.

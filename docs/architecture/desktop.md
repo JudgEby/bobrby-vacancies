@@ -332,12 +332,18 @@ neither button is rendered.
   The zip is deleted once the tree is validated.
 - **Helper.** `writeHelperScript` writes `apply.ps1` (`electron/update-helper.ts`)
   into the attempt folder; `startUpdateHelper` starts `launch.ps1` as a normal
-  (not detached) PowerShell process. The launcher runs `apply.ps1` via
-  `Start-Process -WindowStyle Hidden` so the helper gets its own process and
-  survives the app's quit, then waits up to 10 s for the first line in
-  `apply.log` as proof the helper started. Spawning PowerShell itself with
-  `detached: true` is not used: on Windows that sets `DETACHED_PROCESS` and
-  Windows PowerShell 5.1 exits with code 0 without running the script. Only
+  (not detached) PowerShell process in the attempt folder. The launcher runs
+  `apply.ps1` via `Start-Process -WindowStyle Hidden` so the helper gets its
+  own process and survives the app's quit, and passes the attempt folder as
+  its working directory, then waits up to 10 s for the first line in `apply.log` as proof
+  the helper started. The working directory matters: Explorer starts the app
+  with its folder as the working directory, and Windows refuses to rename a
+  folder that is any process's working directory, so neither the launcher nor
+  the helper may inherit the app folder; the helper starts the new (or
+  restored old) exe with its app folder as `-WorkingDirectory` instead.
+  Spawning PowerShell itself with `detached: true` is not used: on Windows
+  that sets `DETACHED_PROCESS` and Windows PowerShell 5.1 exits with code 0
+  without running the script. Only
   after the launcher confirms the start does the updater call `quitForUpdate`
   (sets `quitting`, closes the database handle, calls `app.quit()` without the
   crawl question); if the launcher reports a failure, the updater stays in a

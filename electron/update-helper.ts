@@ -25,6 +25,12 @@ import { dirname, join } from "node:path";
  *
  * Every wait is bounded; each step writes to `apply.log` in the attempt's
  * temp folder.
+ *
+ * Working directory matters on Windows: a folder cannot be renamed while any
+ * process uses it as its working directory, and Explorer starts the app with
+ * its own folder as the working directory. So the launcher runs in the
+ * attempt folder, starts the helper with that folder explicitly, and the
+ * helper starts the relaunched app with its app folder back.
  */
 export type HelperSpec =
   | {
@@ -115,7 +121,14 @@ function Wait-OldExit([int]$ProcessId, [int]$Seconds) {
 
 function Start-App([string]$path) {
   try {
-    Start-Process -FilePath $path | Out-Null
+    $folder = Split-Path -Parent $path
+    if ([string]::IsNullOrEmpty($folder)) {
+      Start-Process -FilePath $path | Out-Null
+    } else {
+      # Give the app its own folder as the working directory, as a
+      # double-click does; it must not inherit the helper's temp folder.
+      Start-Process -FilePath $path -WorkingDirectory $folder | Out-Null
+    }
     return $true
   } catch {
     Log ('could not start ' + $path + ': ' + $_.Exception.Message)
@@ -315,7 +328,9 @@ function Apply-Portable {
   Log ('starting ' + $newExe)
   $child = $null
   try {
-    $child = Start-Process -FilePath $newExe -PassThru
+    # The new app gets its own folder as the working directory; it must not
+    # inherit the helper's temp folder.
+    $child = Start-Process -FilePath $newExe -WorkingDirectory $AppDir -PassThru
   } catch {
     Log ('could not start the updated app: ' + $_.Exception.Message)
     Undo-Portable $AppDir $backup $ExePath $dataMoved
@@ -424,7 +439,7 @@ try {
   foreach ($item in $parsed) { $helperArgs += [string]$item }
   if ($helperArgs.Count -eq 0) { throw 'the helper argument list is empty' }
   $argLine = ($helperArgs | ForEach-Object { Quote-Arg ([string]$_) }) -join ' '
-  $launcher = Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine -WindowStyle Hidden -PassThru
+  $launcher = Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru
   $deadline = (Get-Date).AddSeconds([Math]::Max(1, $StartTimeoutSeconds))
   $started = $false
   while ((Get-Date) -lt $deadline) {
@@ -533,6 +548,7 @@ export function startUpdateHelper(
         BOBRBY_HELPER_ARGS: JSON.stringify(args),
         BOBRBY_HELPER_LOG: logPath,
       },
+      cwd: dirname(helperScriptPath),
       stdio: ["ignore", "ignore", "pipe"],
       windowsHide: true,
     },
