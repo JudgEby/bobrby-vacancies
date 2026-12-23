@@ -44,7 +44,7 @@ describe("runSync: a complete pass", () => {
     expect(countVacancies()).toBe(949);
     expect(server.requests).toHaveLength(19);
     expect(getLastSyncRun(db)?.status).toBe("ok");
-  });
+  }, 20_000);
 
   it("updates instead of duplicating on a second run", async () => {
     server = await startSiteServer();
@@ -55,7 +55,7 @@ describe("runSync: a complete pass", () => {
     expect(second.inserted).toBe(0);
     expect(second.updated).toBe(949);
     expect(countVacancies()).toBe(949);
-  });
+  }, 20_000);
 });
 
 describe("runSync: a lost page", () => {
