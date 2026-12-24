@@ -42,7 +42,15 @@ row-for-row with the desktop adapter and round-trips a contact image BLOB).
 `adapters/capacitor/repositories.ts` ports the same SQL to the async
 `SqlDriver` of the SQLite plugin; Android has no `AsyncLocalStorage`, so the
 outer-repositories-inside-transaction guard is a flag around the synchronous
-call of the work callback.
+call of the work callback. Its `upsertMany` writes a crawl in a few bridge
+calls instead of several per vacancy: unchanged vacancies refresh only
+`last_seen_at` (and clear `removed_at`), new vacancies, contacts and contact
+images go in chunked multi-row inserts (chunks stay under SQLite's bound
+parameter limit), and a vacancy's contacts are rewritten only when its card's
+contact set, order or operators changed; when they are rewritten, recognised
+OCR text is carried over by `(kind, image_hash)` as in `upsert`. The desktop
+`upsertMany` simply loops `writePreparedVacancy`, so row contents match and
+only contact row ids of untouched vacancies can differ.
 
 ## Android database
 
@@ -345,8 +353,10 @@ background. An id outside `THEME_IDS` — an old row or a hand edit — is ignor
 - **Recognised contact text survives a re-crawl.** `upsertVacancy` rewrites the
   contact rows of a card but carries `value`, `value_raw` and `valid` over from
   the matching `(kind, image_hash)`, so a sync — with or without `--no-ocr` —
-  never throws away what the engine already read. The OCR pass finds those rows
-  through `idx_contact_hash`.
+  never throws away what the engine already read. The phone's batch write
+  leaves a vacancy's contact rows untouched when the card's contact set, order
+  and operators are unchanged, and carries the same fields over when it does
+  rewrite them. The OCR pass finds those rows through `idx_contact_hash`.
 - **`published_at` keeps the raw string beside it.** The site prints no year, so
   the inference rule (see `overview.md` §3) can be audited against
   `published_raw`.

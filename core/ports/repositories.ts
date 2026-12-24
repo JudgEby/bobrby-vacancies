@@ -9,6 +9,7 @@ import type {
   TagRef,
   TagSnapshot,
   TagSummary,
+  UpsertManyResult,
   UpsertResult,
   VacancyDetail,
   VacancyFacts,
@@ -19,6 +20,12 @@ import type {
 
 export interface VacancyRepository {
   upsert(prepared: PreparedVacancy, now: Date): Promise<UpsertResult>;
+  /**
+   * Writes a crawl's cards in one pass, with the same rules as `upsert`.
+   * A repeated `externalId` in one batch ends as its last card and its earlier
+   * occurrences count as updates, the same as sequential `upsert` calls.
+   */
+  upsertMany(prepared: PreparedVacancy[], now: Date): Promise<UpsertManyResult>;
   /** Marks as removed every vacancy not seen since `runStartedAt`. */
   archiveMissing(runStartedAt: Date, now: Date): Promise<number>;
   list(tab: VacancyTab, now: Date, window?: ListWindow): Promise<VacancySummary[]>;

@@ -10,12 +10,21 @@ import { makeCard } from "./card";
 
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const PNG_2_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 const phoneImage = {
   kind: "phone" as const,
   operator: "velcom",
   src: `data: image/png;base64,${PNG_BASE64}`,
   base64: PNG_BASE64,
+};
+
+const secondPhoneImage = {
+  kind: "phone" as const,
+  operator: "mts",
+  src: `data: image/png;base64,${PNG_2_BASE64}`,
+  base64: PNG_2_BASE64,
 };
 
 const emailLink = {
@@ -96,6 +105,99 @@ export function runRepositoryContractTests(label: string, make: ContractFactory)
       const third = await repos.vacancies.upsert(changed, now);
       expect(third).toEqual({ id, inserted: false, contentUpdated: true });
       expect((await repos.vacancies.get(id, now))?.title).toBe("Новый заголовок");
+    });
+
+    it("upserts many vacancies in one call and counts inserted and updated", async () => {
+      const first = await repos.vacancies.upsertMany(
+        [
+          await prepare({ externalId: "15_1", contacts: [phoneImage, emailLink] }),
+          await prepare({ externalId: "15_2", title: "Грузчик" }),
+        ],
+        now,
+      );
+      expect(first).toEqual({ inserted: 2, updated: 0 });
+      expect(await repos.vacancies.count("all", now)).toBe(2);
+
+      const later = new Date("2026-12-10T12:05:00.000Z");
+      const second = await repos.vacancies.upsertMany(
+        [
+          await prepare({ externalId: "15_1", contacts: [phoneImage, emailLink] }),
+          await prepare({ externalId: "15_2", title: "Грузчик со склада" }),
+          await prepare({ externalId: "15_3", title: "Курьер" }),
+        ],
+        later,
+      );
+      expect(second).toEqual({ inserted: 1, updated: 2 });
+      expect(await repos.vacancies.count("all", later)).toBe(3);
+      const listed = await repos.vacancies.list("all", later);
+      const byExternal = new Map(listed.map((row) => [row.title, row]));
+      expect(byExternal.has("Грузчик со склада")).toBe(true);
+      expect(byExternal.has("Курьер")).toBe(true);
+    });
+
+    it("treats duplicate cards in a batch like sequential upserts", async () => {
+      const first = await prepare({ externalId: "15_1", title: "Первая" });
+      const second = await prepare({ externalId: "15_1", title: "Последняя" });
+      const result = await repos.vacancies.upsertMany([first, second], now);
+      expect(result).toEqual({ inserted: 1, updated: 1 });
+      const listed = await repos.vacancies.list("all", now);
+      expect(listed).toHaveLength(1);
+      expect(listed[0].title).toBe("Последняя");
+    });
+
+    it("keeps state, OCR text and stored images when a batch re-saves vacancies", async () => {
+      const card = makeCard({ contacts: [phoneImage, emailLink] });
+      const prepared = await prepare(card);
+      const inserted = await repos.vacancies.upsertMany([prepared], now);
+      expect(inserted).toEqual({ inserted: 1, updated: 0 });
+      const listed = await repos.vacancies.list("all", now);
+      const id = listed[0].id;
+
+      await repos.state.setVacancyState(id, { status: "favorite", note: "перезвонить" }, now);
+      const phoneHash = prepared.contacts[0].imageHash;
+      await repos.ocr.applyContactText(phoneHash, "+375291234567", "+375 29 123-45-67", true);
+
+      const later = new Date("2026-12-10T12:05:00.000Z");
+      const same = await repos.vacancies.upsertMany([prepared], later);
+      expect(same).toEqual({ inserted: 0, updated: 1 });
+      const unchanged = await repos.vacancies.get(id, later);
+      expect(unchanged?.status).toBe("favorite");
+      expect(unchanged?.note).toBe("перезвонить");
+      expect(unchanged?.contacts[0].value).toBe("+375291234567");
+      expect(unchanged?.contacts[0].valueRaw).toBe("+375 29 123-45-67");
+      expect(unchanged?.contacts[0].valid).toBe(true);
+
+      const withSecondPhone = { ...card, contacts: [phoneImage, emailLink, secondPhoneImage] };
+      const grown = await repos.vacancies.upsertMany([await prepare(withSecondPhone)], later);
+      expect(grown).toEqual({ inserted: 0, updated: 1 });
+      const detail = await repos.vacancies.get(id, later);
+      expect(detail?.contacts.length).toBe(3);
+      const phoneRow = detail?.contacts.find((row) => row.imageHash === phoneHash);
+      expect(phoneRow?.value).toBe("+375291234567");
+      const newRow = detail?.contacts.find((row) => row.operator === "mts");
+      expect(newRow?.value).toBeNull();
+      expect(newRow?.valid).toBe(false);
+      const images = await repos.vacancies.readContactImages([
+        phoneHash,
+        newRow?.imageHash ?? "missing",
+      ]);
+      expect(images.get(phoneHash)).toBe(PNG_BASE64);
+      expect(images.get(newRow?.imageHash ?? "missing")).toBe(PNG_2_BASE64);
+    });
+
+    it("revives a vacancy archived earlier when a batch sees it again", async () => {
+      const prepared = await prepare({ externalId: "15_1" });
+      await repos.vacancies.upsertMany([prepared], now);
+      const [stored] = await repos.vacancies.list("all", now);
+      const runStartedAt = new Date("2026-12-10T12:05:00.000Z");
+      const later = new Date("2026-12-10T12:10:00.000Z");
+      expect(await repos.vacancies.archiveMissing(runStartedAt, later)).toBe(1);
+      expect((await repos.vacancies.get(stored.id, later))?.removedAt).not.toBeNull();
+
+      const seenAgain = new Date("2026-12-10T12:15:00.000Z");
+      const result = await repos.vacancies.upsertMany([prepared], seenAgain);
+      expect(result).toEqual({ inserted: 0, updated: 1 });
+      expect((await repos.vacancies.get(stored.id, seenAgain))?.removedAt).toBeNull();
     });
 
     it("reports whether the base holds any vacancy in any state", async () => {

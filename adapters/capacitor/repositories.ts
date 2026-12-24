@@ -20,6 +20,7 @@ import type {
   TagRef,
   TagSnapshot,
   TagSummary,
+  UpsertManyResult,
   UpsertResult,
   VacancyContactRow,
   VacancyDetail,
@@ -202,6 +203,384 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
     }
 
     return { id, inserted, contentUpdated };
+  }
+
+  // Bound variables per statement stay well under SQLite's 999-parameter
+  // limit of older Android builds: 17 columns per vacancy, 8 per contact.
+  const VACANCY_INSERT_ROWS = 40;
+  const CONTACT_INSERT_ROWS = 100;
+  const IMAGE_INSERT_ROWS = 100;
+  const IMAGE_BATCH_BYTES = 512 * 1024;
+  const ID_BATCH_ROWS = 500;
+
+  function chunkRows<T>(rows: T[], size: number): T[][] {
+    const chunks: T[][] = [];
+    for (let start = 0; start < rows.length; start += size) {
+      chunks.push(rows.slice(start, start + size));
+    }
+    return chunks;
+  }
+
+  function rowPlaceholders(rowCount: number, columns: number): string {
+    const row = `(${Array.from({ length: columns }, () => "?").join(", ")})`;
+    return Array.from({ length: rowCount }, () => row).join(", ");
+  }
+
+  interface ExistingVacancyRow {
+    id: number;
+    contentHash: string;
+    url: string;
+    publishedAt: string;
+  }
+
+  interface ExistingContactRow {
+    vacancyId: number;
+    kind: string;
+    position: number;
+    operator: string | null;
+    imageHash: string;
+    value: string | null;
+    valueRaw: string | null;
+    valid: number;
+  }
+
+  interface ContactInsert {
+    vacancyId: number;
+    kind: string;
+    position: number;
+    operator: string | null;
+    imageHash: string;
+    value: string | null;
+    valueRaw: string | null;
+    valid: number;
+  }
+
+  function sameContacts(
+    existing: ExistingContactRow[],
+    wanted: PreparedVacancy["contacts"],
+  ): boolean {
+    if (existing.length !== wanted.length) return false;
+    for (let index = 0; index < wanted.length; index += 1) {
+      const row = existing[index];
+      const contact = wanted[index];
+      if (
+        row.kind !== contact.kind ||
+        row.position !== contact.position ||
+        row.operator !== contact.operator ||
+        row.imageHash !== contact.imageHash
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * The phone's crawl write. The same rows as doing `upsert` once per card,
+   * but the whole crawl crosses the JavaScript bridge in a few batch calls
+   * instead of several calls per vacancy: unchanged vacancies only refresh
+   * `last_seen_at`, new vacancies and their contacts/images go in multi-row
+   * inserts, and contacts are rewritten only when their card set changed.
+   */
+  async function writePreparedVacancies(
+    items: PreparedVacancy[],
+    now: Date,
+  ): Promise<UpsertManyResult> {
+    if (items.length === 0) return { inserted: 0, updated: 0 };
+    const nowIso = now.toISOString();
+
+    // Sequential upserts let a repeated card overwrite the earlier one and
+    // count as an update; keep that result with one row per vacancy.
+    const order: string[] = [];
+    const latestByExternal = new Map<string, PreparedVacancy>();
+    for (const item of items) {
+      if (!latestByExternal.has(item.externalId)) order.push(item.externalId);
+      latestByExternal.set(item.externalId, item);
+    }
+    const cards = order.map((externalId) => latestByExternal.get(externalId) as PreparedVacancy);
+    const duplicateCount = items.length - cards.length;
+
+    const vacancyRows = await all(
+      "SELECT id, external_id, content_hash, url, published_at FROM vacancies",
+    );
+    const existingByExternal = new Map<string, ExistingVacancyRow>();
+    for (const row of vacancyRows) {
+      existingByExternal.set(String(row.external_id), {
+        id: Number(row.id),
+        contentHash: String(row.content_hash),
+        url: String(row.url),
+        publishedAt: String(row.published_at),
+      });
+    }
+
+    const existingIds = new Set<number>();
+    for (const item of cards) {
+      const existing = existingByExternal.get(item.externalId);
+      if (existing !== undefined) existingIds.add(existing.id);
+    }
+
+    const contactsByVacancy = new Map<number, ExistingContactRow[]>();
+    if (existingIds.size > 0) {
+      const contactRows = await all(
+        `SELECT vacancy_id, kind, position, operator, image_hash, value, value_raw, valid
+         FROM vacancy_contacts ORDER BY vacancy_id, position, id`,
+      );
+      for (const row of contactRows) {
+        const vacancyId = Number(row.vacancy_id);
+        if (!existingIds.has(vacancyId)) continue;
+        const list = contactsByVacancy.get(vacancyId) ?? [];
+        list.push({
+          vacancyId,
+          kind: String(row.kind),
+          position: Number(row.position),
+          operator: (row.operator as string | null) ?? null,
+          imageHash: String(row.image_hash),
+          value: (row.value as string | null) ?? null,
+          valueRaw: (row.value_raw as string | null) ?? null,
+          valid: Number(row.valid),
+        });
+        contactsByVacancy.set(vacancyId, list);
+      }
+    }
+
+    const newItems: PreparedVacancy[] = [];
+    const unchangedIds: number[] = [];
+    const changedExisting: Array<{ id: number; item: PreparedVacancy }> = [];
+    const rewrittenContacts: Array<{
+      id: number;
+      item: PreparedVacancy;
+      remembered: Map<string, ExistingContactRow>;
+    }> = [];
+
+    for (const item of cards) {
+      const existing = existingByExternal.get(item.externalId);
+      if (existing === undefined) {
+        newItems.push(item);
+        continue;
+      }
+      const rowChanged =
+        existing.contentHash !== item.contentHash ||
+        existing.url !== item.url ||
+        existing.publishedAt !== item.publishedAt;
+      if (rowChanged) changedExisting.push({ id: existing.id, item });
+      else unchangedIds.push(existing.id);
+
+      const current = contactsByVacancy.get(existing.id) ?? [];
+      if (!sameContacts(current, item.contacts)) {
+        const remembered = new Map<string, ExistingContactRow>();
+        for (const row of current) {
+          remembered.set(`${row.kind}\u0000${row.imageHash}`, row);
+        }
+        rewrittenContacts.push({ id: existing.id, item, remembered });
+      }
+    }
+
+    const rewrittenVacancyIds = rewrittenContacts.map((entry) => entry.id);
+    const rewrittenIdSet = new Set(rewrittenVacancyIds);
+    const images = new Map<string, Uint8Array>();
+    // An interrupted image transfer (device sync stores contacts and images in
+    // separate transactions) can leave a contact row without its picture. The
+    // old per-card upsert re-ran INSERT OR IGNORE on every crawl, so repair
+    // such gaps here without sending images that are already stored.
+    const repairContacts: PreparedVacancy["contacts"] = [];
+    for (const item of cards) {
+      const existing = existingByExternal.get(item.externalId);
+      if (existing === undefined || rewrittenIdSet.has(existing.id)) continue;
+      for (const contact of item.contacts) {
+        if (contact.hasImage) repairContacts.push(contact);
+      }
+    }
+    if (repairContacts.length > 0) {
+      const installedRows = await all("SELECT image_hash FROM contact_images");
+      const installed = new Set(installedRows.map((row) => String(row.image_hash)));
+      for (const contact of repairContacts) {
+        if (!installed.has(contact.imageHash)) {
+          images.set(contact.imageHash, contact.bytes);
+        }
+      }
+    }
+
+    // Existing rows whose content did not change only need to look seen now.
+    for (const chunk of chunkRows(unchangedIds, ID_BATCH_ROWS)) {
+      await driver.run(
+        `UPDATE vacancies SET last_seen_at = ?, removed_at = NULL
+         WHERE id IN (${Array.from({ length: chunk.length }, () => "?").join(", ")})`,
+        [nowIso, ...chunk],
+      );
+    }
+
+    for (const { id, item } of changedExisting) {
+      await driver.run(
+        `UPDATE vacancies SET
+           url = ?, title = ?, description_html = ?, description_text = ?,
+           salary_raw = ?, contact_name = ?, company = ?, company_url = ?,
+           unp = ?, city = ?, published_raw = ?, published_at = ?, is_vip = ?,
+           last_seen_at = ?, removed_at = NULL, content_hash = ?
+         WHERE id = ?`,
+        [
+          item.url,
+          item.title,
+          item.descriptionHtml,
+          item.descriptionText,
+          item.salaryRaw,
+          item.contactName,
+          item.company,
+          item.companyUrl,
+          item.unp,
+          item.city,
+          item.publishedRaw,
+          item.publishedAt,
+          item.isVip ? 1 : 0,
+          nowIso,
+          item.contentHash,
+          id,
+        ],
+      );
+    }
+
+    const newIdsByExternal = new Map<string, number>();
+    if (newItems.length > 0) {
+      for (const chunk of chunkRows(newItems, VACANCY_INSERT_ROWS)) {
+        const params: SqlValue[] = [];
+        for (const item of chunk) {
+          params.push(
+            item.externalId,
+            item.url,
+            item.title,
+            item.descriptionHtml,
+            item.descriptionText,
+            item.salaryRaw,
+            item.contactName,
+            item.company,
+            item.companyUrl,
+            item.unp,
+            item.city,
+            item.publishedRaw,
+            item.publishedAt,
+            item.isVip ? 1 : 0,
+            nowIso,
+            nowIso,
+            item.contentHash,
+          );
+        }
+        const vacancyRow = `(${Array.from({ length: 16 }, () => "?").join(", ")}, NULL, ?)`;
+        await driver.run(
+          `INSERT INTO vacancies (
+             external_id, url, title, description_html, description_text,
+             salary_raw, contact_name, company, company_url, unp, city,
+             published_raw, published_at, is_vip,
+             first_seen_at, last_seen_at, removed_at, content_hash
+           ) VALUES ${Array.from({ length: chunk.length }, () => vacancyRow).join(", ")}`,
+          params,
+        );
+      }
+      const wantedExternal = new Set(newItems.map((item) => item.externalId));
+      const insertedRows = await all("SELECT id, external_id FROM vacancies");
+      for (const row of insertedRows) {
+        const externalId = String(row.external_id);
+        if (wantedExternal.has(externalId)) {
+          newIdsByExternal.set(externalId, Number(row.id));
+        }
+      }
+    }
+
+    const contactInserts: ContactInsert[] = [];
+
+    for (const item of newItems) {
+      const id = newIdsByExternal.get(item.externalId);
+      if (id === undefined) throw new Error(`vacancy ${item.externalId} was not inserted`);
+      for (const contact of item.contacts) {
+        contactInserts.push({
+          vacancyId: id,
+          kind: contact.kind,
+          position: contact.position,
+          operator: contact.operator,
+          imageHash: contact.imageHash,
+          value: null,
+          valueRaw: null,
+          valid: 0,
+        });
+        if (contact.hasImage) images.set(contact.imageHash, contact.bytes);
+      }
+    }
+
+    for (const chunk of chunkRows(rewrittenVacancyIds, ID_BATCH_ROWS)) {
+      await driver.run(
+        `DELETE FROM vacancy_contacts
+         WHERE vacancy_id IN (${Array.from({ length: chunk.length }, () => "?").join(", ")})`,
+        chunk,
+      );
+    }
+    for (const { id, item, remembered } of rewrittenContacts) {
+      for (const contact of item.contacts) {
+        const previous = remembered.get(`${contact.kind}\u0000${contact.imageHash}`);
+        contactInserts.push({
+          vacancyId: id,
+          kind: contact.kind,
+          position: contact.position,
+          operator: contact.operator,
+          imageHash: contact.imageHash,
+          value: previous?.value ?? null,
+          valueRaw: previous?.valueRaw ?? null,
+          valid: Number(previous?.valid ?? 0),
+        });
+        if (contact.hasImage) images.set(contact.imageHash, contact.bytes);
+      }
+    }
+
+    for (const chunk of chunkRows(contactInserts, CONTACT_INSERT_ROWS)) {
+      const params: SqlValue[] = [];
+      for (const contact of chunk) {
+        params.push(
+          contact.vacancyId,
+          contact.kind,
+          contact.position,
+          contact.operator,
+          contact.imageHash,
+          contact.value,
+          contact.valueRaw,
+          contact.valid,
+        );
+      }
+      await driver.run(
+        `INSERT INTO vacancy_contacts
+           (vacancy_id, kind, position, operator, image_hash, value, value_raw, valid)
+         VALUES ${rowPlaceholders(chunk.length, 8)}`,
+        params,
+      );
+    }
+
+    const imageRows = Array.from(images.entries(), ([hash, bytes]) => ({ hash, bytes }));
+    let imageBatch: typeof imageRows = [];
+    let imageBytes = 0;
+    const flushImages = async (): Promise<void> => {
+      if (imageBatch.length === 0) return;
+      const params: SqlValue[] = [];
+      for (const row of imageBatch) params.push(row.hash, row.bytes, nowIso);
+      await driver.run(
+        `INSERT OR IGNORE INTO contact_images (image_hash, bytes, created_at)
+         VALUES ${rowPlaceholders(imageBatch.length, 3)}`,
+        params,
+      );
+      imageBatch = [];
+      imageBytes = 0;
+    };
+    for (const row of imageRows) {
+      if (
+        imageBatch.length >= IMAGE_INSERT_ROWS ||
+        (imageBatch.length > 0 && imageBytes + row.bytes.byteLength > IMAGE_BATCH_BYTES)
+      ) {
+        await flushImages();
+      }
+      imageBatch.push(row);
+      imageBytes += row.bytes.byteLength;
+    }
+    await flushImages();
+
+    return {
+      inserted: newItems.length,
+      updated: cards.length - newItems.length + duplicateCount,
+    };
   }
 
   async function archiveMissing(runStartedAt: Date, now: Date): Promise<number> {
@@ -1220,6 +1599,7 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
     const repositories: Repositories = {
       vacancies: {
         upsert: (prepared, now) => run(() => writePreparedVacancy(prepared, now)),
+        upsertMany: (prepared, now) => run(() => writePreparedVacancies(prepared, now)),
         archiveMissing: (runStartedAt, now) => run(() => archiveMissing(runStartedAt, now)),
         list: (tab, now, window) => run(() => listVacancies(tab, now, window)),
         count: (tab, now, search = null, filter) =>

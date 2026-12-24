@@ -255,11 +255,9 @@ export async function runSync(
       for (const contact of vacancy.contacts) images.set(contact.imageHash, contact.bytes);
     }
     await repos.transaction(async (tx) => {
-      for (const vacancy of prepared) {
-        const result = await tx.vacancies.upsert(vacancy, now());
-        if (result.inserted) inserted += 1;
-        else updated += 1;
-      }
+      const written = await tx.vacancies.upsertMany(prepared, now());
+      inserted = written.inserted;
+      updated = written.updated;
       // Only a complete pass may archive: a partial one saw a subset of the
       // section, so an absent vacancy proves nothing.
       if (status === "ok") archived = await tx.vacancies.archiveMissing(startedAt, now());

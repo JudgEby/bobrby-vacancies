@@ -60,9 +60,13 @@ core returns a `SyncResult` whose `status` is `ok`, `partial`, `failed` or
    10% tolerance exists because the section changes while it is being crawled.
 6. **Write, once.** Prepare every card (`prepareVacancy` computes the content
    hash and contact image hashes through the injected hash port), then one
-   `Repositories.transaction`: upsert each prepared card by `external_id`;
-   `archiveMissing(startedAt)` only on `ok`, setting `removed_at` on every row
-   not seen in this run. A `partial` run archives nothing.
+   `Repositories.transaction`: `upsertMany` writes the prepared cards by
+   `external_id`; `archiveMissing(startedAt)` only on `ok`, setting `removed_at`
+   on every row not seen in this run. A `partial` run archives nothing. The
+   desktop adapter loops its per-card write; the Android adapter sends the whole
+   crawl as batch SQL statements, because one bridge call per row and contact
+   turned the phone's write into about a hundred seconds (see
+   `data-model.md` §Repository ports).
 7. **Close the run.** Write the counters — `pages_total`, `pages_done`, `found`,
    `inserted`, `updated`, `archived`, `error` — and `finished_at`.
 

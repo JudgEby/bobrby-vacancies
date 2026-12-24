@@ -21,6 +21,12 @@ export interface UpsertResult {
   contentUpdated: boolean;
 }
 
+/** Counts of one batch write: new listings and listings already in the base. */
+export interface UpsertManyResult {
+  inserted: number;
+  updated: number;
+}
+
 /** One mark per vacancy; `none` is the absence of a mark. */
 export type VacancyStatus = "none" | "favorite" | "responded" | "hidden";
 

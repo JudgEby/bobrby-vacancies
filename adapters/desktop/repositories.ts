@@ -94,6 +94,17 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
     const repositories: Repositories = {
       vacancies: {
         upsert: (prepared, now) => run(() => writePreparedVacancy(db, prepared, now)),
+        upsertMany: (prepared, now) =>
+          run(() => {
+            let inserted = 0;
+            let updated = 0;
+            for (const card of prepared) {
+              const result = writePreparedVacancy(db, card, now);
+              if (result.inserted) inserted += 1;
+              else updated += 1;
+            }
+            return { inserted, updated };
+          }),
         archiveMissing: (runStartedAt, now) => run(() => archiveMissing(db, runStartedAt, now)),
         list: (tab, now, window) => run(() => listVacancies(db, tab, now, window)),
         count: (tab, now, search = null, filter) =>

@@ -196,6 +196,16 @@ function createFakeRepos(options: { failUpsertAfter?: number } = {}): {
       }
       return { id, inserted: true, contentUpdated: false };
     },
+    async upsertMany(prepared: PreparedVacancy[], now: Date) {
+      let inserted = 0;
+      let updated = 0;
+      for (const item of prepared) {
+        const result = await vacancies.upsert(item, now);
+        if (result.inserted) inserted += 1;
+        else updated += 1;
+      }
+      return { inserted, updated };
+    },
     async archiveMissing(runStartedAt: Date, now: Date) {
       let archived = 0;
       const cutoff = runStartedAt.toISOString();

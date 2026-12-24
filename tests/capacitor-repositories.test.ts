@@ -246,6 +246,70 @@ describe("capacitor adapter parity with desktop", () => {
     expect(images.size).toBe(1);
   });
 
+  it("writes a crawl of a hundred vacancies through a handful of bridge calls", async () => {
+    const { repos, driver } = await openCapacitor();
+    let calls = 0;
+    const methods: Array<"query" | "run" | "exec" | "begin" | "commit" | "rollback"> = [
+      "query",
+      "run",
+      "exec",
+      "begin",
+      "commit",
+      "rollback",
+    ];
+    for (const name of methods) {
+      const original = driver[name].bind(driver);
+      (driver[name] as unknown) = async (...args: unknown[]) => {
+        calls += 1;
+        return (original as (...input: unknown[]) => Promise<unknown>)(...args);
+      };
+    }
+    const now = new Date("2026-12-19T12:00:00.000Z");
+    const cards = Array.from({ length: 95 }, (_, index) =>
+      makeCard({
+        externalId: `15_${index + 1}`,
+        title: `Вакансия ${index + 1}`,
+        contacts: [phoneImage, emailLink],
+      }),
+    );
+    const prepared = await Promise.all(
+      cards.map((card) => prepareVacancy(card, sha256Hex)),
+    );
+
+    const first = await repos.transaction((tx) => tx.vacancies.upsertMany(prepared, now));
+    expect(first).toEqual({ inserted: 95, updated: 0 });
+    expect(calls).toBeLessThanOrEqual(20);
+    expect(driver.raw.prepare("SELECT COUNT(*) AS n FROM vacancies").get()).toEqual({ n: 95 });
+    expect(driver.raw.prepare("SELECT COUNT(*) AS n FROM vacancy_contacts").get()).toEqual({
+      n: 190,
+    });
+    expect(driver.raw.prepare("SELECT COUNT(*) AS n FROM contact_images").get()).toEqual({ n: 1 });
+
+    calls = 0;
+    const second = await repos.transaction((tx) => tx.vacancies.upsertMany(prepared, now));
+    expect(second).toEqual({ inserted: 0, updated: 95 });
+    expect(calls).toBeLessThanOrEqual(6);
+  });
+
+  it("repairs a missing contact image when unchanged contacts are seen again", async () => {
+    const { repos, driver } = await openCapacitor();
+    const now = new Date("2026-12-19T12:00:00.000Z");
+    const prepared = await prepareVacancy(
+      makeCard({ contacts: [phoneImage, emailLink] }),
+      sha256Hex,
+    );
+    await repos.vacancies.upsertMany([prepared], now);
+    driver.raw.prepare("DELETE FROM contact_images").run();
+
+    const again = await repos.vacancies.upsertMany(
+      [prepared],
+      new Date("2026-12-19T12:05:00.000Z"),
+    );
+    expect(again).toEqual({ inserted: 0, updated: 1 });
+    const images = await repos.vacancies.readContactImages([prepared.contacts[0].imageHash]);
+    expect(images.get(prepared.contacts[0].imageHash)).toBe(PNG_BASE64);
+  });
+
   it("reports a duplicate tag name as TagNameTakenError without a SQLite code", async () => {
     const { repos } = await openCapacitor();
     const now = new Date("2026-12-19T12:00:00.000Z");
