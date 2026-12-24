@@ -39,6 +39,8 @@ export interface VacancyRepository {
   hasAny(): Promise<boolean>;
   get(id: number, now: Date): Promise<VacancyDetail | null>;
   getFacts(id: number): Promise<VacancyFacts | null>;
+  /** Facts for every id the base holds; unknown ids are absent from the map. */
+  getFactsMany(ids: number[]): Promise<Map<number, VacancyFacts>>;
   readContactImages(imageHashes: string[]): Promise<Map<string, string>>;
   countTagsInTab(tab: VacancyTab, now: Date): Promise<TagSummary[]>;
   countUntaggedInTab(tab: VacancyTab, now: Date): Promise<number>;
@@ -54,6 +56,11 @@ export interface StateRepository {
     patch: { status?: VacancyStatus; note?: string | null },
     now: Date,
   ): Promise<void>;
+  /**
+   * Sets the status of every listed vacancy and keeps each existing note;
+   * vacancy ids the base does not hold are left alone.
+   */
+  setVacancyStatusMany(ids: number[], status: VacancyStatus, now: Date): Promise<void>;
   hideEmployer(unp: string, company: string | null, now: Date): Promise<void>;
   unhideEmployer(unp: string, now?: Date): Promise<number>;
   getHiddenEmployer(unp: string): Promise<{ company: string | null } | null>;
@@ -117,16 +124,27 @@ export interface OcrCacheWrite {
   createdAt: string;
 }
 
+export interface ContactTextUpdate {
+  imageHash: string;
+  value: string | null;
+  valueRaw: string;
+  valid: boolean;
+}
+
 export interface OcrRepository {
   readCache(engineVersion: string): Promise<CachedOcrRow[]>;
   findCandidates(engineVersion: string, maxAttempts: number): Promise<OcrCandidate[]>;
   upsertCache(entry: OcrCacheWrite): Promise<void>;
+  /** Writes many cache rows at once; the same rules as `upsertCache`. */
+  upsertCaches(entries: OcrCacheWrite[]): Promise<void>;
   applyContactText(
     imageHash: string,
     value: string | null,
     valueRaw: string,
     valid: boolean,
   ): Promise<void>;
+  /** Applies many recognised texts in one pass; later entries win for one image. */
+  applyContactTexts(updates: ContactTextUpdate[]): Promise<void>;
 }
 
 export interface Repositories {

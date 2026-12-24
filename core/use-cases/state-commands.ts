@@ -210,16 +210,19 @@ export async function applyStateCommand(
       case "status-many": {
         // Every card is read before anything is written, so an id that is not
         // in the database leaves the whole batch unwritten.
+        const facts = await tx.vacancies.getFactsMany(command.ids);
         const entries: { vacancyId: number; prev: VacancyStatus }[] = [];
         for (const id of command.ids) {
-          const vacancy = await tx.vacancies.getFacts(id);
-          if (vacancy === null) throw new UnknownVacancyError(id);
+          const vacancy = facts.get(id);
+          if (vacancy === undefined) throw new UnknownVacancyError(id);
           if (vacancy.status !== command.status) entries.push({ vacancyId: id, prev: vacancy.status });
         }
-        for (const entry of entries) {
-          await tx.state.setVacancyState(entry.vacancyId, { status: command.status }, now);
-        }
         if (entries.length > 0) {
+          await tx.state.setVacancyStatusMany(
+            entries.map((entry) => entry.vacancyId),
+            command.status,
+            now,
+          );
           await tx.actions.record({ action: "status-batch", status: command.status, entries }, now);
         }
         return;

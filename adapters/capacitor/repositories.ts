@@ -41,6 +41,7 @@ import {
 import { normaliseTagName, sortTags, tagNameKey } from "../../core/domain/tags";
 import type {
   CachedOcrRow,
+  ContactTextUpdate,
   OcrCandidate,
   Repositories,
 } from "../../core/ports/repositories";
@@ -765,17 +766,33 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
       throw error;
     }
     await clearTombstone("tag", key);
-    for (const vacancyId of snapshot.vacancyIds) {
-      const exists = await first("SELECT 1 FROM vacancies WHERE id = ?", [vacancyId]);
-      if (exists === undefined) continue;
-      await driver.run(
-        "INSERT OR IGNORE INTO vacancy_tags (vacancy_id, tag_id, created_at) VALUES (?, ?, ?)",
-        [vacancyId, snapshot.id, stamp],
+    const existing: Array<{ id: number; externalId: string }> = [];
+    for (const chunk of chunkRows([...new Set(snapshot.vacancyIds)], 500)) {
+      const marks = chunk.map(() => "?").join(", ");
+      const rows = await all(
+        `SELECT id, external_id FROM vacancies WHERE id IN (${marks})`,
+        chunk,
       );
-      const vacancy = await first("SELECT external_id FROM vacancies WHERE id = ?", [vacancyId]);
-      if (vacancy !== undefined) {
-        await clearTombstone("vacancy-tag", `${String(vacancy.external_id)}:${key}`);
+      for (const row of rows) {
+        existing.push({ id: Number(row.id), externalId: String(row.external_id) });
       }
+    }
+    for (const chunk of chunkRows(existing, 100)) {
+      const params: SqlValue[] = [];
+      for (const row of chunk) params.push(row.id, snapshot.id, stamp);
+      await driver.run(
+        `INSERT OR IGNORE INTO vacancy_tags (vacancy_id, tag_id, created_at)
+         VALUES ${rowPlaceholders(chunk.length, 3)}`,
+        params,
+      );
+    }
+    for (const chunk of chunkRows(existing, 500)) {
+      const keys = chunk.map((row) => `${row.externalId}:${key}`);
+      const marks = keys.map(() => "?").join(", ");
+      await driver.run(
+        `DELETE FROM sync_tombstones WHERE entity = 'vacancy-tag' AND key IN (${marks})`,
+        keys,
+      );
     }
     return { id: snapshot.id, name: snapshot.name, color: snapshot.color };
   }
@@ -1252,6 +1269,48 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
     };
   }
 
+  async function getFactsMany(ids: number[]): Promise<Map<number, VacancyFacts>> {
+    const map = new Map<number, VacancyFacts>();
+    for (const chunk of chunkRows(ids, 500)) {
+      const marks = chunk.map(() => "?").join(", ");
+      const rows = await all(
+        `SELECT v.id, v.title, v.company, v.unp, COALESCE(s.status, 'none') AS status
+         FROM vacancies v
+         LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+         WHERE v.id IN (${marks})`,
+        chunk,
+      );
+      for (const row of rows) {
+        map.set(Number(row.id), {
+          title: String(row.title),
+          company: (row.company as string | null) ?? null,
+          unp: (row.unp as string | null) ?? null,
+          status: row.status as VacancyStatus,
+        });
+      }
+    }
+    return map;
+  }
+
+  async function setVacancyStatusMany(
+    ids: number[],
+    status: VacancyStatus,
+    now: Date,
+  ): Promise<void> {
+    const stamp = now.toISOString();
+    for (const chunk of chunkRows(ids, 500)) {
+      const marks = chunk.map(() => "?").join(", ");
+      await driver.run(
+        `INSERT INTO vacancy_state (vacancy_id, status, note, updated_at)
+         SELECT v.id, ?, NULL, ? FROM vacancies v WHERE v.id IN (${marks})
+         ON CONFLICT(vacancy_id) DO UPDATE SET
+           status = excluded.status,
+           updated_at = excluded.updated_at`,
+        [status, stamp, ...chunk],
+      );
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Settings
   // ---------------------------------------------------------------------------
@@ -1566,6 +1625,44 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
     );
   }
 
+  async function upsertOcrCaches(
+    entries: Array<{
+      imageHash: string;
+      engine: string;
+      kind: CachedOcrRow["kind"];
+      text: string;
+      valid: boolean;
+      createdAt: string;
+    }>,
+  ): Promise<void> {
+    if (entries.length === 0) return;
+    for (const chunk of chunkRows(entries, 100)) {
+      const params: SqlValue[] = [];
+      for (const entry of chunk) {
+        params.push(
+          entry.imageHash,
+          entry.engine,
+          entry.kind,
+          entry.text,
+          entry.valid ? 1 : 0,
+          entry.createdAt,
+        );
+      }
+      const ocrRow = "(?, ?, ?, ?, ?, 1, ?)";
+      await driver.run(
+        `INSERT INTO ocr_cache (image_hash, engine, kind, text, valid, attempts, created_at)
+         VALUES ${Array.from({ length: chunk.length }, () => ocrRow).join(", ")}
+         ON CONFLICT(image_hash, engine) DO UPDATE SET
+           kind = excluded.kind,
+           text = excluded.text,
+           valid = excluded.valid,
+           attempts = attempts + 1,
+           created_at = excluded.created_at`,
+        params,
+      );
+    }
+  }
+
   async function applyContactText(
     imageHash: string,
     value: string | null,
@@ -1579,6 +1676,35 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
          AND (value IS NOT ? OR value_raw IS NOT ? OR valid IS NOT ?)`,
       [value, valueRaw, validFlag, imageHash, value, valueRaw, validFlag],
     );
+  }
+
+  async function applyContactTexts(updates: ContactTextUpdate[]): Promise<void> {
+    if (updates.length === 0) return;
+    const latest = new Map<string, ContactTextUpdate>();
+    for (const update of updates) latest.set(update.imageHash, update);
+    for (const chunk of chunkRows(Array.from(latest.values()), 200)) {
+      const valueRows = chunk.map(() => "(?, ?, ?, ?)").join(", ");
+      const params: SqlValue[] = [];
+      for (const row of chunk) {
+        params.push(row.imageHash, row.value, row.valueRaw, row.valid ? 1 : 0);
+      }
+      await driver.run(
+        `WITH wanted(image_hash, value, value_raw, valid) AS (VALUES ${valueRows})
+         UPDATE vacancy_contacts SET
+           value = (SELECT w.value FROM wanted w WHERE w.image_hash = vacancy_contacts.image_hash),
+           value_raw = (SELECT w.value_raw FROM wanted w WHERE w.image_hash = vacancy_contacts.image_hash),
+           valid = (SELECT w.valid FROM wanted w WHERE w.image_hash = vacancy_contacts.image_hash)
+         WHERE image_hash IN (SELECT image_hash FROM wanted)
+           AND EXISTS (
+             SELECT 1 FROM wanted w
+             WHERE w.image_hash = vacancy_contacts.image_hash
+               AND (vacancy_contacts.value IS NOT w.value
+                 OR vacancy_contacts.value_raw IS NOT w.value_raw
+                 OR vacancy_contacts.valid IS NOT w.valid)
+           )`,
+        params,
+      );
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1607,6 +1733,7 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
         hasAny: () => run(() => hasAnyVacancy()),
         get: (id, now) => run(() => getVacancy(id, now)),
         getFacts: (id) => run(() => getFacts(id)),
+        getFactsMany: (ids) => run(() => getFactsMany(ids)),
         readContactImages: (imageHashes) => run(() => readContactImages(imageHashes)),
         countTagsInTab: (tab, now) => run(() => countTagsInTab(tab, now)),
         countUntaggedInTab: (tab, now) => run(() => countUntaggedInTab(tab, now)),
@@ -1615,6 +1742,8 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
       state: {
         setVacancyState: (vacancyId, patch, now) =>
           run(() => setVacancyState(vacancyId, patch, now)),
+        setVacancyStatusMany: (ids, status, now) =>
+          run(() => setVacancyStatusMany(ids, status, now)),
         hideEmployer: (unp, company, now) => run(() => hideEmployer(unp, company, now)),
         unhideEmployer: (unp, now) => run(() => unhideEmployer(unp, now)),
         getHiddenEmployer: (unp) => run(() => getHiddenEmployer(unp)),
@@ -1654,8 +1783,10 @@ export function createCapacitorRepositories(driver: SqlDriver): Repositories {
         findCandidates: (engineVersion, maxAttempts) =>
           run(() => findOcrCandidates(engineVersion, maxAttempts)),
         upsertCache: (entry) => run(() => upsertOcrCache(entry)),
+        upsertCaches: (entries) => run(() => upsertOcrCaches(entries)),
         applyContactText: (imageHash, value, valueRaw, valid) =>
           run(() => applyContactText(imageHash, value, valueRaw, valid)),
+        applyContactTexts: (updates) => run(() => applyContactTexts(updates)),
       },
       deviceSync: {
         readInventory: () => run(() => deviceSyncRepo.readInventory()),

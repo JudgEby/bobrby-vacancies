@@ -52,6 +52,17 @@ OCR text is carried over by `(kind, image_hash)` as in `upsert`. The desktop
 `upsertMany` simply loops `writePreparedVacancy`, so row contents match and
 only contact row ids of untouched vacancies can differ.
 
+Bulk paths keep the same trick on the phone while the desktop loops its
+synchronous helpers: `vacancies.getFactsMany` reads many facts in one query per
+chunk, `state.setVacancyStatusMany` writes a status to many vacancies with one
+upsert per chunk while keeping their notes (used by bulk marks and their undo),
+`ocr.applyContactTexts` updates many contact texts with one `CASE` update per
+chunk, `ocr.upsertCaches` writes many OCR cache rows in one upsert per chunk,
+and the capacitor `restoreTag` inserts all links and clears all tombstones in
+batched statements. Each of these methods has the same contract on both
+adapters and is covered by `tests/helpers/repository-contract.ts`; the phone
+adapter's bridge-call counts are pinned by capacitor-specific tests.
+
 ## Android database
 
 The Android app keeps its own independent database, `bobrbySQLite.db`, in the

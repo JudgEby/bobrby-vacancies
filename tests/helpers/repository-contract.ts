@@ -303,6 +303,45 @@ export function runRepositoryContractTests(label: string, make: ContractFactory)
       ).rejects.toBeInstanceOf(UnknownVacancyError);
     });
 
+    it("reads facts and sets statuses for many vacancies in one pass", async () => {
+      const first = await repos.vacancies.upsert(
+        await prepare({ externalId: "15_1", title: "Продавец" }),
+        now,
+      );
+      const second = await repos.vacancies.upsert(
+        await prepare({ externalId: "15_2", title: "Грузчик", unp: "200000000" }),
+        now,
+      );
+      await repos.state.setVacancyState(
+        first.id,
+        { status: "favorite", note: "перезвонить" },
+        now,
+      );
+
+      const facts = await repos.vacancies.getFactsMany([first.id, second.id, 99999]);
+      expect(facts.size).toBe(2);
+      expect(facts.get(first.id)).toEqual({
+        title: "Продавец",
+        company: "ООО Тест",
+        unp: "100000000",
+        status: "favorite",
+      });
+      expect(facts.get(second.id)?.status).toBe("none");
+      expect((await repos.vacancies.getFactsMany([])).size).toBe(0);
+
+      const later = new Date("2026-12-10T12:05:00.000Z");
+      await repos.state.setVacancyStatusMany([first.id, second.id, 99999], "responded", later);
+      expect(await repos.vacancies.get(first.id, later)).toMatchObject({
+        status: "responded",
+        note: "перезвонить",
+      });
+      expect(await repos.vacancies.get(second.id, later)).toMatchObject({
+        status: "responded",
+        note: null,
+      });
+      await repos.state.setVacancyStatusMany([], "hidden", later);
+    });
+
     it("hides and unhides an employer", async () => {
       expect(await repos.state.getHiddenEmployer("123")).toBeNull();
       await repos.state.hideEmployer("123", "ООО Ромашка", now);
@@ -569,6 +608,104 @@ export function runRepositoryContractTests(label: string, make: ContractFactory)
       expect(await repos.ocr.findCandidates("engine-2", 3)).toEqual([
         { imageHash, kind: "phone" },
       ]);
+    });
+
+    it("writes many OCR cache rows in one batch", async () => {
+      const stamp = now.toISOString();
+      await repos.ocr.upsertCaches([
+        {
+          imageHash: "hash-a",
+          engine: "engine-1",
+          kind: "phone",
+          text: "+375291234567",
+          valid: true,
+          createdAt: stamp,
+        },
+        {
+          imageHash: "hash-b",
+          engine: "engine-1",
+          kind: "email",
+          text: "a@b.by",
+          valid: true,
+          createdAt: stamp,
+        },
+      ]);
+      const cached = (await repos.ocr.readCache("engine-1")).sort((a, b) =>
+        a.imageHash.localeCompare(b.imageHash),
+      );
+      expect(cached).toEqual([
+        { imageHash: "hash-a", kind: "phone", text: "+375291234567" },
+        { imageHash: "hash-b", kind: "email", text: "a@b.by" },
+      ]);
+
+      await repos.ocr.upsertCaches([
+        {
+          imageHash: "hash-a",
+          engine: "engine-1",
+          kind: "phone",
+          text: "bad",
+          valid: false,
+          createdAt: stamp,
+        },
+      ]);
+      const updated = await repos.ocr.readCache("engine-1");
+      expect(updated.find((row) => row.imageHash === "hash-a")).toEqual({
+        imageHash: "hash-a",
+        kind: "phone",
+        text: "bad",
+      });
+
+      await repos.ocr.upsertCaches([]);
+    });
+
+    it("applies many recognised contact texts in one batch", async () => {
+      const cardA = makeCard({
+        externalId: "15_1",
+        contacts: [phoneImage, secondPhoneImage],
+      });
+      const cardB = makeCard({ externalId: "15_2", contacts: [phoneImage, emailLink] });
+      const preparedA = await prepare(cardA);
+      const preparedB = await prepare(cardB);
+      await repos.vacancies.upsertMany([preparedA, preparedB], now);
+      const phoneHash = preparedA.contacts[0].imageHash;
+      const secondHash = preparedA.contacts[1].imageHash;
+
+      await repos.ocr.applyContactTexts([
+        {
+          imageHash: phoneHash,
+          value: "+375291234567",
+          valueRaw: "+375 29 123-45-67",
+          valid: true,
+        },
+        {
+          imageHash: secondHash,
+          value: "+375333456789",
+          valueRaw: "+375 33 345-67-89",
+          valid: true,
+        },
+        {
+          imageHash: secondHash,
+          value: null,
+          valueRaw: "garbage",
+          valid: false,
+        },
+      ]);
+
+      const listed = await repos.vacancies.list("all", now);
+      for (const summary of listed) {
+        const detail = await repos.vacancies.get(summary.id, now);
+        const phone = detail?.contacts.find((row) => row.imageHash === phoneHash);
+        expect(phone).toMatchObject({
+          value: "+375291234567",
+          valueRaw: "+375 29 123-45-67",
+          valid: true,
+        });
+        const second = detail?.contacts.find((row) => row.imageHash === secondHash);
+        if (second !== undefined) {
+          expect(second).toMatchObject({ value: null, valueRaw: "garbage", valid: false });
+        }
+      }
+      expect(await repos.ocr.applyContactTexts([])).toBeUndefined();
     });
 
     it("keeps an image a candidate while any of its contacts lacks a valid value", async () => {

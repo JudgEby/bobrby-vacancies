@@ -5,6 +5,7 @@ import { parseBatch, parseTagSnapshot } from "../../core/domain/action-log";
 import type { ContactKind } from "../../core/domain/ocr-validate";
 import type {
   CachedOcrRow,
+  ContactTextUpdate,
   OcrCandidate,
   Repositories,
 } from "../../core/ports/repositories";
@@ -39,7 +40,7 @@ import {
   startSyncRun,
   updateSyncRun,
 } from "../../lib/sync-runs";
-import type { TagRef } from "../../core/domain/models";
+import type { TagRef, VacancyFacts } from "../../core/domain/models";
 
 interface ActionLogDbRow {
   id: number;
@@ -131,6 +132,37 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
               | undefined;
             return row ?? null;
           }),
+        getFactsMany: (ids) =>
+          run(() => {
+            const map = new Map<number, VacancyFacts>();
+            for (let start = 0; start < ids.length; start += 500) {
+              const chunk = ids.slice(start, start + 500);
+              const marks = chunk.map(() => "?").join(", ");
+              const rows = db
+                .prepare(
+                  `SELECT v.id, v.title, v.company, v.unp, COALESCE(s.status, 'none') AS status
+                   FROM vacancies v
+                   LEFT JOIN vacancy_state s ON s.vacancy_id = v.id
+                   WHERE v.id IN (${marks})`,
+                )
+                .all(...chunk) as Array<{
+                id: number;
+                title: string;
+                company: string | null;
+                unp: string | null;
+                status: VacancyFacts["status"];
+              }>;
+              for (const row of rows) {
+                map.set(Number(row.id), {
+                  title: row.title,
+                  company: row.company,
+                  unp: row.unp,
+                  status: row.status,
+                });
+              }
+            }
+            return map;
+          }),
         readContactImages: (imageHashes) => run(() => readContactImages(db, imageHashes)),
         countTagsInTab: (tab, now) => run(() => countTagsInTab(db, tab, now)),
         countUntaggedInTab: (tab, now) => run(() => countUntaggedInTab(db, tab, now)),
@@ -141,6 +173,21 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
         setVacancyState: (vacancyId, patch, now) =>
           run(() => {
             setVacancyState(db, vacancyId, patch, now);
+          }),
+        setVacancyStatusMany: (ids, status, now) =>
+          run(() => {
+            const stamp = now.toISOString();
+            for (let start = 0; start < ids.length; start += 500) {
+              const chunk = ids.slice(start, start + 500);
+              const marks = chunk.map(() => "?").join(", ");
+              db.prepare(
+                `INSERT INTO vacancy_state (vacancy_id, status, note, updated_at)
+                 SELECT v.id, ?, NULL, ? FROM vacancies v WHERE v.id IN (${marks})
+                 ON CONFLICT(vacancy_id) DO UPDATE SET
+                   status = excluded.status,
+                   updated_at = excluded.updated_at`,
+              ).run(status, stamp, ...chunk);
+            }
           }),
         hideEmployer: (unp, company, now) =>
           run(() => {
@@ -309,6 +356,29 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
               entry.createdAt,
             );
           }),
+        upsertCaches: (entries) =>
+          run(() => {
+            const statement = db.prepare(
+              `INSERT INTO ocr_cache (image_hash, engine, kind, text, valid, attempts, created_at)
+               VALUES (?, ?, ?, ?, ?, 1, ?)
+               ON CONFLICT(image_hash, engine) DO UPDATE SET
+                 kind = excluded.kind,
+                 text = excluded.text,
+                 valid = excluded.valid,
+                 attempts = attempts + 1,
+                 created_at = excluded.created_at`,
+            );
+            for (const entry of entries) {
+              statement.run(
+                entry.imageHash,
+                entry.engine,
+                entry.kind,
+                entry.text,
+                entry.valid ? 1 : 0,
+                entry.createdAt,
+              );
+            }
+          }),
         applyContactText: (imageHash, value, valueRaw, valid) =>
           run(() => {
             db.prepare(
@@ -324,6 +394,26 @@ export function createDesktopRepositories(db: Database.Database): Repositories {
               valueRaw,
               valid ? 1 : 0,
             );
+          }),
+        applyContactTexts: (updates) =>
+          run(() => {
+            const statement = db.prepare(
+              `UPDATE vacancy_contacts SET value = ?, value_raw = ?, valid = ?
+               WHERE image_hash = ?
+                 AND (value IS NOT ? OR value_raw IS NOT ? OR valid IS NOT ?)`,
+            );
+            for (const update of updates) {
+              const flag = update.valid ? 1 : 0;
+              statement.run(
+                update.value,
+                update.valueRaw,
+                flag,
+                update.imageHash,
+                update.value,
+                update.valueRaw,
+                flag,
+              );
+            }
           }),
       },
       deviceSync: {

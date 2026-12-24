@@ -104,6 +104,9 @@ function makeFakeRepositories(state: FakeState): Repositories {
         existing.createdAt = entry.createdAt;
       }
     },
+    async upsertCaches(entries) {
+      for (const entry of entries) await ocr.upsertCache(entry);
+    },
     async applyContactText(imageHash, value, valueRaw, valid) {
       for (const contact of state.contacts) {
         if (contact.imageHash !== imageHash) continue;
@@ -117,6 +120,16 @@ function makeFakeRepositories(state: FakeState): Repositories {
         contact.value = value;
         contact.valueRaw = valueRaw;
         contact.valid = valid;
+      }
+    },
+    async applyContactTexts(updates) {
+      for (const update of updates) {
+        await ocr.applyContactText(
+          update.imageHash,
+          update.value,
+          update.valueRaw,
+          update.valid,
+        );
       }
     },
   };
@@ -242,6 +255,30 @@ describe("core OCR pass", () => {
     expect(engine.calls).toBe(3);
     expect(state.cache[0]).toMatchObject({ text: "not a phone", valid: false, attempts: 3 });
     expect(state.contacts[0]).toMatchObject({ value: null, valueRaw: "not a phone", valid: false });
+  });
+
+  it("counts a failed OCR write as an image failure without throwing", async () => {
+    const state: FakeState = { contacts: [contact("h1")], cache: [] };
+    const repos = makeFakeRepositories(state);
+    let failures = 1;
+    const original = repos.ocr.upsertCaches;
+    repos.ocr.upsertCaches = async (entries) => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error("disk I/O error");
+      }
+      await original(entries);
+    };
+
+    const result = await runOcrPass(repos, {
+      images: imagesMap(["h1"]),
+      engine: engineReturning("+375 29 123-45-67"),
+      engineVersion: "engine-1",
+    });
+
+    expect(result).toEqual({ done: 0, total: 1, failed: 1, error: "disk I/O error" });
+    expect(state.cache[0]).toMatchObject({ text: "", valid: false, attempts: 1 });
+    expect(state.contacts[0]).toMatchObject({ value: null, valid: false });
   });
 
   it("records a throwing engine as a failed attempt without rejecting", async () => {

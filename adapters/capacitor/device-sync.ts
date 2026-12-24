@@ -137,6 +137,27 @@ function vacancyParams(row: VacancyRow): SqlValue[] {
   ];
 }
 
+function chunkRows<T>(rows: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let start = 0; start < rows.length; start += size) {
+    chunks.push(rows.slice(start, start + size));
+  }
+  return chunks;
+}
+
+function rowPlaceholders(rowCount: number, columns: number): string {
+  const row = `(${Array.from({ length: columns }, () => "?").join(", ")})`;
+  return Array.from({ length: rowCount }, () => row).join(", ");
+}
+
+const VACANCY_UPSERT_SET = `url = excluded.url, title = excluded.title,
+  description_html = excluded.description_html, description_text = excluded.description_text,
+  salary_raw = excluded.salary_raw, contact_name = excluded.contact_name,
+  company = excluded.company, company_url = excluded.company_url, unp = excluded.unp,
+  city = excluded.city, published_raw = excluded.published_raw, published_at = excluded.published_at,
+  is_vip = excluded.is_vip, first_seen_at = excluded.first_seen_at, last_seen_at = excluded.last_seen_at,
+  removed_at = excluded.removed_at, content_hash = excluded.content_hash`;
+
 /**
  * The Android face of device sync: the same SQL and the same merge rules as
  * `adapters/desktop/device-sync.ts`, written against the async `SqlDriver`.
@@ -508,189 +529,237 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
           `);
         }
 
-        // The catalogue goes first, then the owner layer that points at it.
+        // Every table is read once, merged in memory with the shared rules,
+        // and the changed rows go back in a few multi-row statements.
+        const existingVacancyRows = await all(`SELECT ${VACANCY_COLUMNS} FROM vacancies`);
+        const vacancyByExternal = new Map<string, VacancyRow>();
+        for (const row of existingVacancyRows) {
+          const vacancy = toVacancy(row);
+          vacancyByExternal.set(vacancy.externalId, vacancy);
+        }
+        const vacancyWrites = new Map<string, VacancyRow>();
         for (const remote of pkg.vacancies) {
-          const existing = await first(
-            `SELECT ${VACANCY_COLUMNS} FROM vacancies WHERE external_id = ?`,
-            [remote.externalId],
-          );
-          const localRow = existing === undefined ? null : toVacancy(existing);
-          const picked = pickVacancy(localRow, remote);
-          if (localRow === null) {
-            await driver.run(
-              `INSERT INTO vacancies (${VACANCY_COLUMNS})
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              vacancyParams(picked),
-            );
+          const local = vacancyByExternal.get(remote.externalId) ?? null;
+          const picked = pickVacancy(local, remote);
+          if (local === null) {
+            vacancyWrites.set(remote.externalId, picked);
+            vacancyByExternal.set(remote.externalId, picked);
             summary.vacancies += 1;
-          } else if (picked !== localRow) {
-            const params = vacancyParams(picked);
-            await driver.run(
-              `UPDATE vacancies SET
-                 url = ?, title = ?, description_html = ?, description_text = ?, salary_raw = ?,
-                 contact_name = ?, company = ?, company_url = ?, unp = ?, city = ?, published_raw = ?,
-                 published_at = ?, is_vip = ?, first_seen_at = ?, last_seen_at = ?, removed_at = ?,
-                 content_hash = ?
-               WHERE external_id = ?`,
-              [...params.slice(1), params[0]],
-            );
+          } else if (picked !== local) {
+            vacancyWrites.set(remote.externalId, picked);
+            vacancyByExternal.set(remote.externalId, picked);
             summary.vacancies += 1;
           }
         }
-
-        const vacancyCache = new Map<string, { id: number; isStub: boolean } | null>();
-        const findVacancy = async (
-          externalId: string,
-        ): Promise<{ id: number; isStub: boolean } | null> => {
-          if (vacancyCache.has(externalId)) return vacancyCache.get(externalId) ?? null;
-          const row = await first(
-            "SELECT id, content_hash FROM vacancies WHERE external_id = ?",
-            [externalId],
+        for (const chunk of chunkRows(Array.from(vacancyWrites.values()), 40)) {
+          const params: SqlValue[] = [];
+          for (const row of chunk) params.push(...vacancyParams(row));
+          await driver.run(
+            `INSERT INTO vacancies (${VACANCY_COLUMNS})
+             VALUES ${rowPlaceholders(chunk.length, 18)}
+             ON CONFLICT(external_id) DO UPDATE SET ${VACANCY_UPSERT_SET}`,
+            params,
           );
-          const found =
-            row === undefined
-              ? null
-              : { id: Number(row.id), isStub: text(row.content_hash) === STUB_HASH };
-          vacancyCache.set(externalId, found);
-          return found;
-        };
-
-        const insertStub = async (stub: StubVacancy): Promise<void> => {
-          const info = await driver.run(
-            `INSERT INTO vacancies (
-               external_id, url, title, description_html, description_text, salary_raw,
-               contact_name, company, company_url, unp, city, published_raw, published_at,
-               is_vip, first_seen_at, last_seen_at, removed_at, content_hash
-             ) VALUES (?, ?, ?, '', '', ?, NULL, ?, NULL, ?, ?, ?, ?, 0, ?, ?, NULL, ?)`,
-            [
-              stub.externalId,
-              stub.url,
-              stub.title,
-              stub.salaryRaw,
-              stub.company,
-              stub.unp,
-              stub.city,
-              stub.publishedRaw,
-              stub.publishedAt,
-              stub.firstSeenAt,
-              stub.lastSeenAt,
-              STUB_HASH,
-            ],
-          );
-          vacancyCache.set(stub.externalId, { id: info.lastId, isStub: true });
-          summary.stubs += 1;
-        };
-
-        for (const stub of pkg.stubs) {
-          if ((await findVacancy(stub.externalId)) === null) await insertStub(stub);
         }
 
-        for (const remote of pkg.contacts) {
-          const vacancy = await findVacancy(remote.externalId);
-          if (vacancy === null) continue;
-          const row = await first(
-            `SELECT id, position, operator, value, value_raw, valid FROM vacancy_contacts
-             WHERE vacancy_id = ? AND kind = ? AND image_hash = ?`,
-            [vacancy.id, remote.kind, remote.imageHash],
+        const readVacancyIds = async (): Promise<Map<string, { id: number; isStub: boolean }>> => {
+          const map = new Map<string, { id: number; isStub: boolean }>();
+          const rows = await all("SELECT id, external_id, content_hash FROM vacancies");
+          for (const row of rows) {
+            map.set(text(row.external_id), {
+              id: Number(row.id),
+              isStub: text(row.content_hash) === STUB_HASH,
+            });
+          }
+          return map;
+        };
+        let vacancyIds = await readVacancyIds();
+
+        const stubWrites: StubVacancy[] = [];
+        const stubSeen = new Set<string>();
+        for (const stub of pkg.stubs) {
+          if (vacancyIds.has(stub.externalId) || stubSeen.has(stub.externalId)) continue;
+          stubSeen.add(stub.externalId);
+          stubWrites.push(stub);
+        }
+        if (stubWrites.length > 0) {
+          let insertedStubs = 0;
+          for (const chunk of chunkRows(stubWrites, 40)) {
+            const params: SqlValue[] = [];
+            for (const stub of chunk) {
+              params.push(
+                stub.externalId,
+                stub.url,
+                stub.title,
+                "",
+                "",
+                stub.salaryRaw,
+                null,
+                stub.company,
+                null,
+                stub.unp,
+                stub.city,
+                stub.publishedRaw,
+                stub.publishedAt,
+                0,
+                stub.firstSeenAt,
+                stub.lastSeenAt,
+                null,
+                STUB_HASH,
+              );
+            }
+            const info = await driver.run(
+              `INSERT OR IGNORE INTO vacancies (${VACANCY_COLUMNS})
+               VALUES ${rowPlaceholders(chunk.length, 18)}`,
+              params,
+            );
+            insertedStubs += info.changes;
+          }
+          summary.stubs += insertedStubs;
+          if (insertedStubs > 0) vacancyIds = await readVacancyIds();
+        }
+
+        interface StoredContact {
+          position: number;
+          operator: string | null;
+          value: string | null;
+          valueRaw: string | null;
+          valid: boolean;
+        }
+        const contactRows = await all(
+          `SELECT vacancy_id, kind, image_hash, position, operator, value, value_raw, valid
+           FROM vacancy_contacts`,
+        );
+        const contactsByKey = new Map<string, StoredContact>();
+        for (const row of contactRows) {
+          contactsByKey.set(
+            `${Number(row.vacancy_id)}\u0000${text(row.kind)}\u0000${text(row.image_hash)}`,
+            {
+              position: Number(row.position),
+              operator: nullableText(row.operator),
+              value: nullableText(row.value),
+              valueRaw: nullableText(row.value_raw),
+              valid: Number(row.valid) === 1,
+            },
           );
+        }
+        const contactWrites = new Map<string, { vacancyId: number; row: ContactRow }>();
+        for (const remote of pkg.contacts) {
+          const vacancy = vacancyIds.get(remote.externalId);
+          if (vacancy === undefined) continue;
+          const key = `${vacancy.id}\u0000${remote.kind}\u0000${remote.imageHash}`;
+          const stored = contactsByKey.get(key) ?? null;
           const localRow: ContactRow | null =
-            row === undefined
+            stored === null
               ? null
               : {
                   externalId: remote.externalId,
                   kind: remote.kind,
-                  position: Number(row.position),
-                  operator: nullableText(row.operator),
+                  position: stored.position,
+                  operator: stored.operator,
                   imageHash: remote.imageHash,
-                  value: nullableText(row.value),
-                  valueRaw: nullableText(row.value_raw),
-                  valid: Number(row.valid) === 1,
+                  value: stored.value,
+                  valueRaw: stored.valueRaw,
+                  valid: stored.valid,
                 };
           const picked = pickContact(localRow, remote);
-          if (row === undefined) {
-            await driver.run(
-              `INSERT INTO vacancy_contacts
-                 (vacancy_id, kind, position, operator, image_hash, value, value_raw, valid)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                vacancy.id,
-                remote.kind,
-                picked.position,
-                picked.operator,
-                remote.imageHash,
-                picked.value,
-                picked.valueRaw,
-                picked.valid ? 1 : 0,
-              ],
-            );
+          if (localRow === null) {
+            contactWrites.set(key, { vacancyId: vacancy.id, row: picked });
+            contactsByKey.set(key, {
+              position: picked.position,
+              operator: picked.operator,
+              value: picked.value,
+              valueRaw: picked.valueRaw,
+              valid: picked.valid,
+            });
             summary.contacts += 1;
           } else if (picked !== localRow) {
-            await driver.run(
-              `UPDATE vacancy_contacts SET position = ?, operator = ?, value = ?, value_raw = ?, valid = ?
-               WHERE id = ?`,
-              [
-                picked.position,
-                picked.operator,
-                picked.value,
-                picked.valueRaw,
-                picked.valid ? 1 : 0,
-                Number(row.id),
-              ],
-            );
+            contactWrites.set(key, { vacancyId: vacancy.id, row: picked });
+            contactsByKey.set(key, {
+              position: picked.position,
+              operator: picked.operator,
+              value: picked.value,
+              valueRaw: picked.valueRaw,
+              valid: picked.valid,
+            });
             summary.contacts += 1;
           }
         }
-
-        for (const remote of pkg.ocrCache) {
-          const row = await first(
-            `SELECT kind, text, valid, attempts, created_at FROM ocr_cache
-             WHERE image_hash = ? AND engine = ?`,
-            [remote.imageHash, remote.engine],
-          );
-          const localRow: OcrCacheRow | null =
-            row === undefined
-              ? null
-              : {
-                  imageHash: remote.imageHash,
-                  engine: remote.engine,
-                  kind: text(row.kind) as ContactKind,
-                  text: text(row.text),
-                  valid: Number(row.valid) === 1,
-                  attempts: Number(row.attempts),
-                  createdAt: text(row.created_at),
-                };
-          const picked = pickOcrCache(localRow, remote);
-          if (row === undefined) {
-            await driver.run(
-              `INSERT INTO ocr_cache (image_hash, engine, kind, text, valid, attempts, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)`,
-              [
-                remote.imageHash,
-                remote.engine,
-                picked.kind,
-                picked.text,
-                picked.valid ? 1 : 0,
-                picked.attempts,
-                picked.createdAt,
-              ],
+        for (const chunk of chunkRows(Array.from(contactWrites.values()), 100)) {
+          const params: SqlValue[] = [];
+          for (const { vacancyId, row } of chunk) {
+            params.push(
+              vacancyId,
+              row.kind,
+              row.position,
+              row.operator,
+              row.imageHash,
+              row.value,
+              row.valueRaw,
+              row.valid ? 1 : 0,
             );
+          }
+          await driver.run(
+            `INSERT INTO vacancy_contacts
+               (vacancy_id, kind, position, operator, image_hash, value, value_raw, valid)
+             VALUES ${rowPlaceholders(chunk.length, 8)}
+             ON CONFLICT(vacancy_id, kind, image_hash) DO UPDATE SET
+               position = excluded.position,
+               operator = excluded.operator,
+               value = excluded.value,
+               value_raw = excluded.value_raw,
+               valid = excluded.valid`,
+            params,
+          );
+        }
+
+        const ocrRows = await all(
+          `SELECT image_hash, engine, kind, text, valid, attempts, created_at FROM ocr_cache`,
+        );
+        const ocrByKey = new Map<string, OcrCacheRow>();
+        for (const row of ocrRows) {
+          const entry = toOcr(row);
+          ocrByKey.set(`${entry.imageHash}\u0000${entry.engine}`, entry);
+        }
+        const ocrWrites = new Map<string, OcrCacheRow>();
+        for (const remote of pkg.ocrCache) {
+          const key = `${remote.imageHash}\u0000${remote.engine}`;
+          const localRow = ocrByKey.get(key) ?? null;
+          const picked = pickOcrCache(localRow, remote);
+          if (localRow === null) {
+            ocrWrites.set(key, picked);
+            ocrByKey.set(key, picked);
             summary.ocr += 1;
           } else if (picked !== localRow) {
-            await driver.run(
-              `UPDATE ocr_cache SET kind = ?, text = ?, valid = ?, attempts = ?, created_at = ?
-               WHERE image_hash = ? AND engine = ?`,
-              [
-                picked.kind,
-                picked.text,
-                picked.valid ? 1 : 0,
-                picked.attempts,
-                picked.createdAt,
-                remote.imageHash,
-                remote.engine,
-              ],
-            );
+            ocrWrites.set(key, picked);
+            ocrByKey.set(key, picked);
             summary.ocr += 1;
           }
+        }
+        for (const chunk of chunkRows(Array.from(ocrWrites.values()), 100)) {
+          const params: SqlValue[] = [];
+          for (const row of chunk) {
+            params.push(
+              row.imageHash,
+              row.engine,
+              row.kind,
+              row.text,
+              row.valid ? 1 : 0,
+              row.attempts,
+              row.createdAt,
+            );
+          }
+          await driver.run(
+            `INSERT INTO ocr_cache (image_hash, engine, kind, text, valid, attempts, created_at)
+             VALUES ${rowPlaceholders(chunk.length, 7)}
+             ON CONFLICT(image_hash, engine) DO UPDATE SET
+               kind = excluded.kind,
+               text = excluded.text,
+               valid = excluded.valid,
+               attempts = excluded.attempts,
+               created_at = excluded.created_at`,
+            params,
+          );
         }
 
         const isAlias = (entity: TombstoneRow["entity"]): boolean =>
@@ -702,157 +771,305 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
           if (!isAlias(tombstone.entity)) await applyTombstone(tombstone);
         }
 
+        const finalTombstoneRows = await all(
+          "SELECT entity, key, deleted_at FROM sync_tombstones",
+        );
+        const tombstoneByKey = new Map<string, TombstoneRow>();
+        const aliasRecords: TagAliasRecord[] = [];
+        const breakRecords: TagAliasRecord[] = [];
+        for (const row of finalTombstoneRows) {
+          const entry: TombstoneRow = {
+            entity: text(row.entity) as TombstoneEntity,
+            key: text(row.key),
+            deletedAt: text(row.deleted_at),
+          };
+          tombstoneByKey.set(`${entry.entity}\u0000${entry.key}`, entry);
+          if (isAlias(entry.entity)) {
+            const pair = decodeTagAlias(entry.key);
+            if (pair !== null) {
+              const record = { ...pair, at: entry.deletedAt };
+              if (entry.entity === "tag-alias") aliasRecords.push(record);
+              else breakRecords.push(record);
+            }
+          }
+        }
+        const activeAliases = activeTagAliases(aliasRecords, breakRecords);
+        const tombstoneOf = (entity: TombstoneEntity, key: string): TombstoneRow | null =>
+          tombstoneByKey.get(`${entity}\u0000${key}`) ?? null;
+        const tagTombstoneOf = (nameKey: string): TombstoneRow | null => {
+          let newest: TombstoneRow | null = null;
+          for (const name of tagAliasGroup(nameKey, activeAliases)) {
+            const tomb = tombstoneOf("tag", name);
+            if (tomb !== null && (newest === null || tomb.deletedAt > newest.deletedAt)) {
+              newest = tomb;
+            }
+          }
+          return newest;
+        };
+        const linkTombstoneOf = (externalId: string, nameKey: string): TombstoneRow | null => {
+          let newest: TombstoneRow | null = null;
+          for (const name of tagAliasGroup(nameKey, activeAliases)) {
+            const tomb = tombstoneOf("vacancy-tag", `${externalId}:${name}`);
+            if (tomb !== null && (newest === null || tomb.deletedAt > newest.deletedAt)) {
+              newest = tomb;
+            }
+          }
+          return newest;
+        };
+
+        const existingStateRows = await all(
+          `SELECT v.external_id, s.status, s.note, s.updated_at
+           FROM vacancy_state s JOIN vacancies v ON v.id = s.vacancy_id`,
+        );
+        const stateByExternal = new Map<string, StateRow>();
+        for (const row of existingStateRows) {
+          stateByExternal.set(text(row.external_id), {
+            externalId: text(row.external_id),
+            status: text(row.status) as VacancyStatus,
+            note: nullableText(row.note),
+            updatedAt: text(row.updated_at),
+          });
+        }
+        const stateWrites = new Map<number, StateRow>();
         for (const remote of pkg.state) {
-          const vacancy = await findVacancy(remote.externalId);
-          if (vacancy === null) {
+          const vacancy = vacancyIds.get(remote.externalId);
+          if (vacancy === undefined) {
             summary.dropped += 1;
             continue;
           }
-          const local = await first(
-            "SELECT status, note, updated_at FROM vacancy_state WHERE vacancy_id = ?",
-            [vacancy.id],
-          );
-          const localRow: StateRow | null =
-            local === undefined
-              ? null
-              : {
-                  externalId: remote.externalId,
-                  status: text(local.status) as VacancyStatus,
-                  note: nullableText(local.note),
-                  updatedAt: text(local.updated_at),
-                };
+          const localRow = stateByExternal.get(remote.externalId) ?? null;
           const picked = pickState(localRow, remote);
-          if (local === undefined) {
-            await driver.run(
-              "INSERT INTO vacancy_state (vacancy_id, status, note, updated_at) VALUES (?, ?, ?, ?)",
-              [vacancy.id, picked.status, picked.note, picked.updatedAt],
-            );
+          if (localRow === null) {
+            stateWrites.set(vacancy.id, picked);
+            stateByExternal.set(remote.externalId, picked);
             summary.state += 1;
-          } else if (picked.updatedAt !== text(local.updated_at)) {
-            await driver.run(
-              "UPDATE vacancy_state SET status = ?, note = ?, updated_at = ? WHERE vacancy_id = ?",
-              [picked.status, picked.note, picked.updatedAt, vacancy.id],
-            );
+          } else if (picked.updatedAt !== localRow.updatedAt) {
+            stateWrites.set(vacancy.id, picked);
+            stateByExternal.set(remote.externalId, picked);
             summary.state += 1;
           }
         }
+        for (const chunk of chunkRows(
+          Array.from(stateWrites.entries(), ([vacancyId, row]) => ({ vacancyId, row })),
+          100,
+        )) {
+          const params: SqlValue[] = [];
+          for (const { vacancyId, row } of chunk) {
+            params.push(vacancyId, row.status, row.note, row.updatedAt);
+          }
+          await driver.run(
+            `INSERT INTO vacancy_state (vacancy_id, status, note, updated_at)
+             VALUES ${rowPlaceholders(chunk.length, 4)}
+             ON CONFLICT(vacancy_id) DO UPDATE SET
+               status = excluded.status,
+               note = excluded.note,
+               updated_at = excluded.updated_at`,
+            params,
+          );
+        }
 
+        const existingHiddenRows = await all(
+          "SELECT unp, company, created_at FROM employer_hidden",
+        );
+        const hiddenByUnp = new Map<string, HiddenRow>();
+        for (const row of existingHiddenRows) {
+          hiddenByUnp.set(text(row.unp), {
+            unp: text(row.unp),
+            company: nullableText(row.company),
+            createdAt: text(row.created_at),
+          });
+        }
+        const hiddenOps = new Map<string, HiddenRow | null>();
         for (const remote of pkg.hidden) {
-          const local = await first(
-            "SELECT company, created_at FROM employer_hidden WHERE unp = ?",
-            [remote.unp],
-          );
-          const localRow: HiddenRow | null =
-            local === undefined
-              ? null
-              : {
-                  unp: remote.unp,
-                  company: nullableText(local.company),
-                  createdAt: text(local.created_at),
-                };
-          const picked = pickHidden(localRow, remote, await getTombstone("employer", remote.unp));
+          const local = hiddenByUnp.get(remote.unp) ?? null;
+          const picked = pickHidden(local, remote, tombstoneOf("employer", remote.unp));
           if (picked === null) {
-            if (local !== undefined) {
-              await driver.run("DELETE FROM employer_hidden WHERE unp = ?", [remote.unp]);
+            if (local !== null) {
+              hiddenOps.set(remote.unp, null);
+              hiddenByUnp.delete(remote.unp);
             }
             continue;
           }
-          if (local === undefined) {
-            await driver.run(
-              "INSERT INTO employer_hidden (unp, company, created_at) VALUES (?, ?, ?)",
-              [remote.unp, remote.company, remote.createdAt],
-            );
+          if (local === null) {
+            hiddenOps.set(remote.unp, picked);
+            hiddenByUnp.set(remote.unp, picked);
             summary.hidden += 1;
-          } else if (remote.createdAt > text(local.created_at)) {
-            await driver.run(
-              "UPDATE employer_hidden SET company = ?, created_at = ? WHERE unp = ?",
-              [remote.company, remote.createdAt, remote.unp],
-            );
+          } else if (remote.createdAt > local.createdAt) {
+            hiddenOps.set(remote.unp, picked);
+            hiddenByUnp.set(remote.unp, picked);
             summary.hidden += 1;
           }
         }
+        const hiddenDeletes = Array.from(hiddenOps.entries())
+          .filter((entry) => entry[1] === null)
+          .map((entry) => entry[0]);
+        for (const chunk of chunkRows(hiddenDeletes, 500)) {
+          await driver.run(
+            `DELETE FROM employer_hidden
+             WHERE unp IN (${Array.from({ length: chunk.length }, () => "?").join(", ")})`,
+            chunk,
+          );
+        }
+        for (const chunk of chunkRows(
+          Array.from(hiddenOps.values()).filter((row): row is HiddenRow => row !== null),
+          100,
+        )) {
+          const params: SqlValue[] = [];
+          for (const row of chunk) params.push(row.unp, row.company, row.createdAt);
+          await driver.run(
+            `INSERT INTO employer_hidden (unp, company, created_at)
+             VALUES ${rowPlaceholders(chunk.length, 3)}
+             ON CONFLICT(unp) DO UPDATE SET
+               company = excluded.company,
+               created_at = excluded.created_at`,
+            params,
+          );
+        }
 
+        const existingTagRows = await all(
+          "SELECT id, name, name_key, color, created_at, updated_at FROM tags",
+        );
+        const tagsByKey = new Map<string, TagRow>();
+        for (const row of existingTagRows) {
+          tagsByKey.set(text(row.name_key), {
+            name: text(row.name),
+            nameKey: text(row.name_key),
+            color: text(row.color),
+            createdAt: text(row.created_at),
+            updatedAt: text(row.updated_at),
+          });
+        }
+        const tagOps = new Map<string, TagRow | null>();
         for (const remote of pkg.tags) {
-          const local = await first(
-            "SELECT id, name, name_key, color, created_at, updated_at FROM tags WHERE name_key = ?",
-            [remote.nameKey],
-          );
-          const localRow: TagRow | null =
-            local === undefined
-              ? null
-              : {
-                  name: text(local.name),
-                  nameKey: text(local.name_key),
-                  color: text(local.color),
-                  createdAt: text(local.created_at),
-                  updatedAt: text(local.updated_at),
-                };
-          const picked = pickTag(localRow, remote, await getTagTombstone(remote.nameKey));
+          const local = tagsByKey.get(remote.nameKey) ?? null;
+          const picked = pickTag(local, remote, tagTombstoneOf(remote.nameKey));
           if (picked === null) {
-            if (local !== undefined) {
-              await driver.run("DELETE FROM tags WHERE id = ?", [Number(local.id)]);
+            if (local !== null) {
+              tagOps.set(remote.nameKey, null);
+              tagsByKey.delete(remote.nameKey);
             }
             continue;
           }
-          if (local === undefined) {
-            await driver.run(
-              "INSERT INTO tags (name, name_key, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-              [remote.name, remote.nameKey, remote.color, remote.createdAt, remote.updatedAt],
-            );
+          if (local === null) {
+            tagOps.set(remote.nameKey, picked);
+            tagsByKey.set(remote.nameKey, picked);
             summary.tags += 1;
-          } else if (remote.updatedAt > text(local.updated_at)) {
-            await driver.run(
-              "UPDATE tags SET name = ?, color = ?, updated_at = ? WHERE id = ?",
-              [remote.name, remote.color, remote.updatedAt, Number(local.id)],
-            );
+          } else if (remote.updatedAt > local.updatedAt) {
+            tagOps.set(remote.nameKey, picked);
+            tagsByKey.set(remote.nameKey, picked);
             summary.tags += 1;
           }
         }
-
-        for (const remote of pkg.links) {
-          const vacancy = await findVacancy(remote.externalId);
-          if (vacancy === null) continue;
-          const tag = await first("SELECT id FROM tags WHERE name_key = ?", [remote.tagNameKey]);
-          if (tag === undefined) continue;
-          const tagId = Number(tag.id);
-          const local = await first(
-            "SELECT created_at FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?",
-            [vacancy.id, tagId],
+        const tagDeletes = Array.from(tagOps.entries())
+          .filter((entry) => entry[1] === null)
+          .map((entry) => entry[0]);
+        for (const chunk of chunkRows(tagDeletes, 500)) {
+          await driver.run(
+            `DELETE FROM tags WHERE name_key IN (${Array.from({ length: chunk.length }, () => "?").join(", ")})`,
+            chunk,
           );
-          const localRow: LinkRow | null =
-            local === undefined
-              ? null
-              : {
-                  externalId: remote.externalId,
-                  tagNameKey: remote.tagNameKey,
-                  createdAt: text(local.created_at),
-                };
-          const picked = pickLink(
-            localRow,
-            remote,
-            await getLinkTombstone(remote.externalId, remote.tagNameKey),
-          );
-          if (picked === null) {
-            if (local !== undefined) {
-              await driver.run("DELETE FROM vacancy_tags WHERE vacancy_id = ? AND tag_id = ?", [
-                vacancy.id,
-                tagId,
-              ]);
-            }
-            continue;
+        }
+        for (const chunk of chunkRows(
+          Array.from(tagOps.values()).filter((row): row is TagRow => row !== null),
+          100,
+        )) {
+          const params: SqlValue[] = [];
+          for (const row of chunk) {
+            params.push(row.name, row.nameKey, row.color, row.createdAt, row.updatedAt);
           }
-          if (local === undefined) {
-            await driver.run(
-              "INSERT INTO vacancy_tags (vacancy_id, tag_id, created_at) VALUES (?, ?, ?)",
-              [vacancy.id, tagId, remote.createdAt],
+          await driver.run(
+            `INSERT INTO tags (name, name_key, color, created_at, updated_at)
+             VALUES ${rowPlaceholders(chunk.length, 5)}
+             ON CONFLICT(name_key) DO UPDATE SET
+               name = excluded.name,
+               color = excluded.color,
+               updated_at = excluded.updated_at`,
+            params,
+          );
+        }
+
+        if (pkg.links.length > 0) {
+          const tagIdByKey = new Map<string, number>();
+          const tagIdRows = await all("SELECT id, name_key FROM tags");
+          for (const row of tagIdRows) tagIdByKey.set(text(row.name_key), Number(row.id));
+
+          const existingLinkRows = await all(
+            "SELECT vacancy_id, tag_id, created_at FROM vacancy_tags",
+          );
+          const linksByKey = new Map<string, string>();
+          for (const row of existingLinkRows) {
+            linksByKey.set(
+              `${Number(row.vacancy_id)}\u0000${Number(row.tag_id)}`,
+              text(row.created_at),
             );
-            summary.links += 1;
-          } else if (remote.createdAt > text(local.created_at)) {
-            await driver.run(
-              "UPDATE vacancy_tags SET created_at = ? WHERE vacancy_id = ? AND tag_id = ?",
-              [remote.createdAt, vacancy.id, tagId],
+          }
+          const linkOps = new Map<
+            string,
+            { vacancyId: number; tagId: number; row: LinkRow | null }
+          >();
+          for (const remote of pkg.links) {
+            const vacancy = vacancyIds.get(remote.externalId);
+            if (vacancy === undefined) continue;
+            const tagId = tagIdByKey.get(remote.tagNameKey);
+            if (tagId === undefined) continue;
+            const key = `${vacancy.id}\u0000${tagId}`;
+            const stored = linksByKey.get(key) ?? null;
+            const localRow: LinkRow | null =
+              stored === null
+                ? null
+                : {
+                    externalId: remote.externalId,
+                    tagNameKey: remote.tagNameKey,
+                    createdAt: stored,
+                  };
+            const picked = pickLink(
+              localRow,
+              remote,
+              linkTombstoneOf(remote.externalId, remote.tagNameKey),
             );
-            summary.links += 1;
+            if (picked === null) {
+              if (localRow !== null) {
+                linkOps.set(key, { vacancyId: vacancy.id, tagId, row: null });
+                linksByKey.delete(key);
+              }
+              continue;
+            }
+            if (localRow === null) {
+              linkOps.set(key, { vacancyId: vacancy.id, tagId, row: picked });
+              linksByKey.set(key, picked.createdAt);
+              summary.links += 1;
+            } else if (remote.createdAt > localRow.createdAt) {
+              linkOps.set(key, { vacancyId: vacancy.id, tagId, row: picked });
+              linksByKey.set(key, picked.createdAt);
+              summary.links += 1;
+            }
+          }
+          const linkDeletes = Array.from(linkOps.values())
+            .filter((entry) => entry.row === null)
+            .map((entry) => [entry.vacancyId, entry.tagId]);
+          for (const chunk of chunkRows(linkDeletes, 100)) {
+            const clause = chunk.map(() => "(vacancy_id = ? AND tag_id = ?)").join(" OR ");
+            const params: SqlValue[] = [];
+            for (const [vacancyId, tagId] of chunk) params.push(vacancyId, tagId);
+            await driver.run(`DELETE FROM vacancy_tags WHERE ${clause}`, params);
+          }
+          for (const chunk of chunkRows(
+            Array.from(linkOps.values()).filter(
+              (entry): entry is { vacancyId: number; tagId: number; row: LinkRow } =>
+                entry.row !== null,
+            ),
+            100,
+          )) {
+            const params: SqlValue[] = [];
+            for (const { vacancyId, tagId, row } of chunk) {
+              params.push(vacancyId, tagId, row.createdAt);
+            }
+            await driver.run(
+              `INSERT INTO vacancy_tags (vacancy_id, tag_id, created_at)
+               VALUES ${rowPlaceholders(chunk.length, 3)}
+               ON CONFLICT(vacancy_id, tag_id) DO UPDATE SET created_at = excluded.created_at`,
+              params,
+            );
           }
         }
 
@@ -867,7 +1084,6 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
         throw error;
       }
     },
-
     async getImages(hashes: string[]): Promise<ContactImageRow[]> {
       const unique = [...new Set(hashes)].sort();
       const found: ContactImageRow[] = [];
@@ -894,13 +1110,33 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
       try {
         const createdAt = now.toISOString();
         let inserted = 0;
-        for (const image of images) {
+        let batch: Array<{ hash: string; bytes: Uint8Array }> = [];
+        let batchBytes = 0;
+        const flush = async (): Promise<void> => {
+          if (batch.length === 0) return;
+          const params: SqlValue[] = [];
+          for (const row of batch) params.push(row.hash, row.bytes, createdAt);
           const info = await driver.run(
-            "INSERT OR IGNORE INTO contact_images (image_hash, bytes, created_at) VALUES (?, ?, ?)",
-            [image.hash, base64ToBytes(image.bytesBase64), createdAt],
+            `INSERT OR IGNORE INTO contact_images (image_hash, bytes, created_at)
+             VALUES ${rowPlaceholders(batch.length, 3)}`,
+            params,
           );
           inserted += info.changes;
+          batch = [];
+          batchBytes = 0;
+        };
+        for (const image of images) {
+          const bytes = base64ToBytes(image.bytesBase64);
+          if (
+            batch.length >= 100 ||
+            (batch.length > 0 && batchBytes + bytes.byteLength > 512 * 1024)
+          ) {
+            await flush();
+          }
+          batch.push({ hash: image.hash, bytes });
+          batchBytes += bytes.byteLength;
         }
+        await flush();
         await driver.commit();
         return inserted;
       } catch (error) {
@@ -912,7 +1148,6 @@ export function createCapacitorDeviceSyncRepository(driver: SqlDriver): DeviceSy
         throw error;
       }
     },
-
     async listDevices(): Promise<PairedDevice[]> {
       const rows = await all(
         "SELECT id, name, platform, token_hash, created_at, last_sync_at FROM sync_devices ORDER BY created_at",

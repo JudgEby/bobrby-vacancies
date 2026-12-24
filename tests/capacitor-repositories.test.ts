@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { applyStateCommand } from "../core/use-cases/state-commands";
+import { undoAction } from "../core/use-cases/undo";
 import { migrateCapacitorDatabase } from "../adapters/capacitor/migrations";
 import { createCapacitorRepositories } from "../adapters/capacitor/repositories";
 import { createDesktopRepositories } from "../adapters/desktop/repositories";
@@ -308,6 +310,147 @@ describe("capacitor adapter parity with desktop", () => {
     expect(again).toEqual({ inserted: 0, updated: 1 });
     const images = await repos.vacancies.readContactImages([prepared.contacts[0].imageHash]);
     expect(images.get(prepared.contacts[0].imageHash)).toBe(PNG_BASE64);
+  });
+
+  it("marks and unmarks many vacancies in a few bridge calls", async () => {
+    const { repos, driver } = await openCapacitor();
+    const now = new Date("2026-12-19T12:00:00.000Z");
+    const cards = Array.from({ length: 95 }, (_, index) =>
+      makeCard({ externalId: `15_${index + 1}`, title: `Вакансия ${index + 1}` }),
+    );
+    const prepared = await Promise.all(cards.map((card) => prepareVacancy(card, sha256Hex)));
+    await repos.vacancies.upsertMany(prepared, now);
+    const ids = (await repos.vacancies.list("all", now)).map((row) => row.id);
+
+    let calls = 0;
+    const methods: Array<"query" | "run" | "exec" | "begin" | "commit" | "rollback"> = [
+      "query",
+      "run",
+      "exec",
+      "begin",
+      "commit",
+      "rollback",
+    ];
+    for (const name of methods) {
+      const original = driver[name].bind(driver);
+      (driver[name] as unknown) = async (...args: unknown[]) => {
+        calls += 1;
+        return (original as (...input: unknown[]) => Promise<unknown>)(...args);
+      };
+    }
+
+    await applyStateCommand(repos, { action: "status-many", ids, status: "responded" }, now);
+    expect(calls).toBeLessThanOrEqual(12);
+    const marked = await repos.vacancies.getFactsMany(ids);
+    expect(ids.every((id) => marked.get(id)?.status === "responded")).toBe(true);
+
+    const chip = (await repos.actions.readRecent())[0];
+    calls = 0;
+    await undoAction(repos, chip.id, new Date(now.getTime() + 1000));
+    expect(calls).toBeLessThanOrEqual(10);
+    const unmarked = await repos.vacancies.getFactsMany(ids);
+    expect(ids.every((id) => unmarked.get(id)?.status === "none")).toBe(true);
+  });
+
+  it("restores a deleted tag on many vacancies in a few bridge calls", async () => {
+    const { repos, driver } = await openCapacitor();
+    const now = new Date("2026-12-19T12:00:00.000Z");
+    const cards = Array.from({ length: 95 }, (_, index) =>
+      makeCard({ externalId: `15_${index + 1}` }),
+    );
+    const prepared = await Promise.all(cards.map((card) => prepareVacancy(card, sha256Hex)));
+    await repos.vacancies.upsertMany(prepared, now);
+    const ids = (await repos.vacancies.list("all", now)).map((row) => row.id);
+    const tag = await repos.tags.create("Тег", "blue", now);
+    for (const id of ids) await repos.tags.setVacancyTag(id, tag.id, true, now);
+    const deleted = await repos.tags.delete(tag.id, new Date(now.getTime() + 1000));
+
+    let calls = 0;
+    const methods: Array<"query" | "run" | "exec" | "begin" | "commit" | "rollback"> = [
+      "query",
+      "run",
+      "exec",
+      "begin",
+      "commit",
+      "rollback",
+    ];
+    for (const name of methods) {
+      const original = driver[name].bind(driver);
+      (driver[name] as unknown) = async (...args: unknown[]) => {
+        calls += 1;
+        return (original as (...input: unknown[]) => Promise<unknown>)(...args);
+      };
+    }
+
+    const later = new Date(now.getTime() + 2000);
+    const restored = await repos.tags.restore({ ...deleted, vacancyIds: [...ids, 99999] }, later);
+    expect(restored).toEqual(deleted);
+    expect(calls).toBeLessThanOrEqual(6);
+    expect(await repos.tags.list()).toEqual([{ ...restored, count: 95 }]);
+    expect((await repos.vacancies.get(ids[0], later))?.tags.map((row) => row.id)).toContain(tag.id);
+  });
+
+  it("applies many recognised texts and OCR cache rows in batches", async () => {
+    const { repos, driver } = await openCapacitor();
+    const now = new Date("2026-12-19T12:00:00.000Z");
+    const cards = Array.from({ length: 95 }, (_, index) => {
+      const base64 = Buffer.from(`image-${index + 1}`).toString("base64");
+      return makeCard({
+        externalId: `15_${index + 1}`,
+        contacts: [
+          {
+            kind: "phone" as const,
+            operator: "velcom",
+            src: `data: image/png;base64,${base64}`,
+            base64,
+          },
+        ],
+      });
+    });
+    const prepared = await Promise.all(cards.map((card) => prepareVacancy(card, sha256Hex)));
+    await repos.vacancies.upsertMany(prepared, now);
+
+    let calls = 0;
+    const methods: Array<"query" | "run" | "exec" | "begin" | "commit" | "rollback"> = [
+      "query",
+      "run",
+      "exec",
+      "begin",
+      "commit",
+      "rollback",
+    ];
+    for (const name of methods) {
+      const original = driver[name].bind(driver);
+      (driver[name] as unknown) = async (...args: unknown[]) => {
+        calls += 1;
+        return (original as (...input: unknown[]) => Promise<unknown>)(...args);
+      };
+    }
+
+    const updates = prepared.map((vacancy) => ({
+      imageHash: vacancy.contacts[0].imageHash,
+      value: "+375291234567",
+      valueRaw: "+375 29 123-45-67",
+      valid: true,
+    }));
+    await repos.transaction((tx) => tx.ocr.applyContactTexts(updates));
+    expect(calls).toBeLessThanOrEqual(4);
+    const listed = await repos.vacancies.list("all", now);
+    const first = await repos.vacancies.get(listed[0].id, now);
+    expect(first?.contacts[0].value).toBe("+375291234567");
+
+    calls = 0;
+    const entries = prepared.map((vacancy) => ({
+      imageHash: vacancy.contacts[0].imageHash,
+      engine: "engine-1",
+      kind: "phone" as const,
+      text: "+375291234567",
+      valid: true,
+      createdAt: now.toISOString(),
+    }));
+    await repos.transaction((tx) => tx.ocr.upsertCaches(entries));
+    expect(calls).toBeLessThanOrEqual(4);
+    expect((await repos.ocr.readCache("engine-1")).length).toBe(95);
   });
 
   it("reports a duplicate tag name as TagNameTakenError without a SQLite code", async () => {

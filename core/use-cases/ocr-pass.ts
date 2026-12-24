@@ -1,6 +1,10 @@
 import { validateContact, type ContactKind } from "../domain/ocr-validate";
 import type { OcrEngine } from "../ports/ocr";
-import type { Repositories } from "../ports/repositories";
+import type {
+  ContactTextUpdate,
+  OcrCacheWrite,
+  Repositories,
+} from "../ports/repositories";
 
 export interface OcrPassOptions {
   /** PNG bytes by `image_hash`: the crawl keeps them in memory for this pass. */
@@ -39,6 +43,21 @@ export const OCR_ABORT_AFTER_FAILURES = 3;
 
 /** A single recognition that takes longer than this counts as a failure. */
 export const OCR_RECOGNISE_TIMEOUT_MS = 60_000;
+
+/**
+ * How many recognition results are buffered before one database write. A
+ * crash loses at most this many results; the next sync reads them again.
+ */
+export const OCR_WRITE_BATCH = 25;
+
+interface PendingOcrResult {
+  imageHash: string;
+  kind: ContactKind;
+  text: string;
+  value: string | null;
+  valid: boolean;
+  failed: boolean;
+}
 
 /** Resolves with the promise, or rejects when the deadline passes first. */
 async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
@@ -79,56 +98,106 @@ export async function runOcrPass(
   const concurrency = Math.max(1, options.concurrency ?? 2);
   const createdAt = (options.now ?? ((): Date => new Date()))().toISOString();
 
-  /** A freshly recognised image: its cache entry is written and counted. */
-  async function writeResult(imageHash: string, kind: ContactKind, text: string): Promise<void> {
-    const { value, valid } = validateContact(kind, text);
-    await repos.transaction(async (tx) => {
-      await tx.ocr.upsertCache({
-        imageHash,
-        engine: engineVersion,
-        kind,
-        text,
-        valid,
-        createdAt,
-      });
-      await tx.ocr.applyContactText(imageHash, value, text, valid);
-    });
-  }
-
-  /**
-   * The engine threw on this image: it spends one attempt and keeps no text, so
-   * the three-attempt budget still ends and the contacts stay without a value.
-   */
-  async function recordFailure(imageHash: string, kind: ContactKind): Promise<void> {
-    await repos.transaction(async (tx) => {
-      await tx.ocr.upsertCache({
-        imageHash,
-        engine: engineVersion,
-        kind,
-        text: "",
-        valid: false,
-        createdAt,
-      });
-    });
-  }
-
+  const pending: PendingOcrResult[] = [];
+  let writeChain: Promise<void> = Promise.resolve();
   let done = 0;
   let failed = 0;
+  let consecutiveFailures = 0;
+  let aborted = false;
   let error: string | null = null;
+
+  async function writeBatch(batch: PendingOcrResult[]): Promise<void> {
+    const cacheEntries: OcrCacheWrite[] = [];
+    const textUpdates: ContactTextUpdate[] = [];
+    for (const item of batch) {
+      if (item.failed) {
+        cacheEntries.push({
+          imageHash: item.imageHash,
+          engine: engineVersion,
+          kind: item.kind,
+          text: "",
+          valid: false,
+          createdAt,
+        });
+        continue;
+      }
+      cacheEntries.push({
+        imageHash: item.imageHash,
+        engine: engineVersion,
+        kind: item.kind,
+        text: item.text,
+        valid: item.valid,
+        createdAt,
+      });
+      textUpdates.push({
+        imageHash: item.imageHash,
+        value: item.value,
+        valueRaw: item.text,
+        valid: item.valid,
+      });
+    }
+    await repos.transaction(async (tx) => {
+      await tx.ocr.upsertCaches(cacheEntries);
+      if (textUpdates.length > 0) await tx.ocr.applyContactTexts(textUpdates);
+    });
+  }
+
+  function queueBatch(batch: PendingOcrResult[]): Promise<void> {
+    writeChain = writeChain.then(async () => {
+      try {
+        await writeBatch(batch);
+      } catch (writeError) {
+        // A database write failure belongs to the images in this batch, the
+        // same way a failed per-image write was counted before batching. Try
+        // to store their failed attempts; if the database still refuses, the
+        // next sync reads those images again instead of failing the run.
+        error = writeError instanceof Error ? writeError.message : String(writeError);
+        const retries: PendingOcrResult[] = [];
+        for (const item of batch) {
+          if (item.failed) continue;
+          done = Math.max(0, done - 1);
+          failed += 1;
+          consecutiveFailures += 1;
+          retries.push({ ...item, text: "", value: null, valid: false, failed: true });
+        }
+        if (done === 0 && consecutiveFailures >= OCR_ABORT_AFTER_FAILURES) aborted = true;
+        if (retries.length > 0) {
+          try {
+            await writeBatch(retries);
+          } catch {
+            // The results stay uncached and are retried by the next sync.
+          }
+        }
+      }
+    });
+    return writeChain;
+  }
+
+  async function queueResult(item: PendingOcrResult): Promise<void> {
+    pending.push(item);
+    if (pending.length >= OCR_WRITE_BATCH) {
+      const batch = pending.splice(0, pending.length);
+      await queueBatch(batch);
+    }
+  }
 
   try {
     // Step 1: what this engine version already knows.
     const cached = await repos.ocr.readCache(engineVersion);
     if (cached.length > 0) {
-      await repos.transaction(async (tx) => {
-        for (const row of cached) {
-          // An empty text is the mark of an image the engine could not read at
-          // all: it has nothing to show and only spends attempts.
-          if (row.text === "") continue;
-          const { value, valid } = validateContact(row.kind, row.text);
-          await tx.ocr.applyContactText(row.imageHash, value, row.text, valid);
-        }
-      });
+      const updates: ContactTextUpdate[] = [];
+      for (const row of cached) {
+        // An empty text is the mark of an image the engine could not read at
+        // all: it has nothing to show and only spends attempts.
+        if (row.text === "") continue;
+        const { value, valid } = validateContact(row.kind, row.text);
+        updates.push({ imageHash: row.imageHash, value, valueRaw: row.text, valid });
+      }
+      if (updates.length > 0) {
+        await repos.transaction(async (tx) => {
+          await tx.ocr.applyContactTexts(updates);
+        });
+      }
     }
 
     // Step 2: what still needs reading. An invalid result is retried until its
@@ -137,8 +206,6 @@ export async function runOcrPass(
     const queue = candidates.filter((candidate) => options.images.has(candidate.imageHash));
     const total = queue.length;
     let next = 0;
-    let consecutiveFailures = 0;
-    let aborted = false;
 
     const worker = async (): Promise<void> => {
       for (;;) {
@@ -148,15 +215,22 @@ export async function runOcrPass(
         const candidate = queue[index];
         if (candidate === undefined) return;
 
+        let item: PendingOcrResult;
         try {
           const bytes = options.images.get(candidate.imageHash) as Uint8Array;
           const text = await withDeadline(
             engine.recognise(bytes, candidate.kind),
             options.recogniseTimeoutMs ?? OCR_RECOGNISE_TIMEOUT_MS,
           );
-          // A write failure is the repositories' problem, not the engine's:
-          // let it out and report it like any other image failure.
-          await writeResult(candidate.imageHash, candidate.kind, text);
+          const { value, valid } = validateContact(candidate.kind, text);
+          item = {
+            imageHash: candidate.imageHash,
+            kind: candidate.kind,
+            text,
+            value,
+            valid,
+            failed: false,
+          };
           consecutiveFailures = 0;
           done += 1;
         } catch (thrown) {
@@ -166,13 +240,21 @@ export async function runOcrPass(
           // An image that makes the engine throw must spend its attempts like
           // a bad reading does, or it stays a candidate forever and is retried
           // by every sync.
-          await recordFailure(candidate.imageHash, candidate.kind);
+          item = {
+            imageHash: candidate.imageHash,
+            kind: candidate.kind,
+            text: "",
+            value: null,
+            valid: false,
+            failed: true,
+          };
           // A model that cannot load fails everything: stop instead of grinding
           // through a thousand images. A few unreadable ones among good results
           // never abort, so the rest of the queue is still read.
           if (done === 0 && consecutiveFailures >= OCR_ABORT_AFTER_FAILURES) aborted = true;
         }
 
+        await queueResult(item);
         try {
           await options.onProgress?.(done, total);
         } catch {
@@ -182,6 +264,9 @@ export async function runOcrPass(
     };
 
     await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => worker()));
+    const rest = pending.splice(0, pending.length);
+    if (rest.length > 0) await queueBatch(rest);
+    await writeChain;
     return { done, total, failed, error };
   } finally {
     if (owned) await engine.close();

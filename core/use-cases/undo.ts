@@ -1,4 +1,5 @@
 import { UndoNotFoundError } from "../domain/errors";
+import type { VacancyStatus } from "../domain/models";
 import type { Repositories } from "../ports/repositories";
 
 /**
@@ -19,11 +20,18 @@ export async function undoAction(
     if (entry === null) throw new UndoNotFoundError(id);
 
     if (entry.action === "status-batch") {
+      const facts = await tx.vacancies.getFactsMany(entry.batch.map(([vacancyId]) => vacancyId));
+      const byPrev = new Map<VacancyStatus, number[]>();
       for (const [vacancyId, prev] of entry.batch) {
-        const facts = await tx.vacancies.getFacts(vacancyId);
-        if (facts === null) continue;
-        if (facts.status !== entry.nextStatus) continue;
-        await tx.state.setVacancyState(vacancyId, { status: prev }, now);
+        const current = facts.get(vacancyId);
+        if (current === undefined) continue;
+        if (current.status !== entry.nextStatus) continue;
+        const group = byPrev.get(prev) ?? [];
+        group.push(vacancyId);
+        byPrev.set(prev, group);
+      }
+      for (const [prev, ids] of byPrev) {
+        await tx.state.setVacancyStatusMany(ids, prev, now);
       }
     } else if (entry.action === "status") {
       if (entry.vacancyId === null) throw new UndoNotFoundError(id);

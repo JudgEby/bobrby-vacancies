@@ -157,4 +157,161 @@ describe("capacitor device-sync adapter parity with desktop", () => {
     );
     expect(dump(capacitor.driver.raw)).toEqual(dump(desktop.db));
   });
+
+  it("applies a crawl-sized package and its images through a handful of bridge calls", async () => {
+    const { driver } = await openCapacitor();
+    const sync = createCapacitorDeviceSyncRepository(driver);
+    let calls = 0;
+    const methods: Array<"query" | "run" | "exec" | "begin" | "commit" | "rollback"> = [
+      "query",
+      "run",
+      "exec",
+      "begin",
+      "commit",
+      "rollback",
+    ];
+    for (const name of methods) {
+      const original = driver[name].bind(driver);
+      (driver[name] as unknown) = async (...args: unknown[]) => {
+        calls += 1;
+        return (original as (...input: unknown[]) => Promise<unknown>)(...args);
+      };
+    }
+
+    const now = new Date("2026-12-21T12:00:00.000Z");
+    const stamp = "2026-12-20T10:00:00.000Z";
+    const count = 95;
+    const vacancies = Array.from({ length: count }, (_, index) => ({
+      externalId: `15_${index + 1}`,
+      url: `https://bobr.by/job/vacancy/${index + 1}.html`,
+      title: `Вакансия ${index + 1}`,
+      descriptionHtml: "<p>Описание</p>",
+      descriptionText: "Описание",
+      salaryRaw: "1000 BYN",
+      contactName: "Анна",
+      company: "ООО Тест",
+      companyUrl: "https://bobr.by/company/1",
+      unp: "100000000",
+      city: "Бобруйск",
+      publishedRaw: "9 декабря 15:26",
+      publishedAt: "2026-12-09T12:26:00.000Z",
+      isVip: false,
+      firstSeenAt: stamp,
+      lastSeenAt: stamp,
+      removedAt: null,
+      contentHash: `hash-${index + 1}`,
+    }));
+    const contacts = vacancies.flatMap((vacancy, index) => [
+      {
+        externalId: vacancy.externalId,
+        kind: "phone" as const,
+        position: 0,
+        operator: "velcom",
+        imageHash: `phone-${index + 1}`,
+        value: "+375291234567",
+        valueRaw: "+375 29 123-45-67",
+        valid: true,
+      },
+      {
+        externalId: vacancy.externalId,
+        kind: "email" as const,
+        position: 1,
+        operator: null,
+        imageHash: `email-${index + 1}`,
+        value: null,
+        valueRaw: null,
+        valid: false,
+      },
+    ]);
+    const ocrCache = vacancies.map((_, index) => ({
+      imageHash: `phone-${index + 1}`,
+      engine: "engine-a",
+      kind: "phone" as const,
+      text: "+375291234567",
+      valid: true,
+      attempts: 1,
+      createdAt: stamp,
+    }));
+    const state = vacancies.slice(0, 10).map((vacancy, index) => ({
+      externalId: vacancy.externalId,
+      status: "favorite" as const,
+      note: index === 0 ? "позвонить" : null,
+      updatedAt: stamp,
+    }));
+    const tags = Array.from({ length: 3 }, (_, index) => ({
+      name: `Тег ${index + 1}`,
+      nameKey: `тег ${index + 1}`,
+      color: "blue",
+      createdAt: stamp,
+      updatedAt: stamp,
+    }));
+    const links = vacancies.slice(0, 10).map((vacancy) => ({
+      externalId: vacancy.externalId,
+      tagNameKey: "тег 1",
+      createdAt: stamp,
+    }));
+    const pkg: OwnerPackage = {
+      protocol: DEVICE_SYNC_PROTOCOL,
+      device: { id: "pc-1", name: "PC", platform: "desktop" },
+      generatedAt: stamp,
+      stubs: [],
+      vacancies,
+      contacts,
+      ocrCache,
+      state,
+      hidden: [],
+      tags,
+      links,
+      tombstones: [],
+    };
+
+    calls = 0;
+    const summary = await sync.applyOwnerPackage(pkg, now, { replace: true });
+    expect(summary).toEqual({
+      stubs: 0,
+      vacancies: count,
+      contacts: contacts.length,
+      images: 0,
+      ocr: count,
+      state: 10,
+      hidden: 0,
+      tags: 3,
+      links: 10,
+      dropped: 0,
+    });
+    expect(calls).toBeLessThanOrEqual(30);
+    expect(driver.raw.prepare("SELECT COUNT(*) AS n FROM vacancies").get()).toEqual({ n: count });
+    expect(driver.raw.prepare("SELECT COUNT(*) AS n FROM vacancy_contacts").get()).toEqual({
+      n: contacts.length,
+    });
+    expect(driver.raw.prepare("SELECT COUNT(*) AS n FROM ocr_cache").get()).toEqual({ n: count });
+
+    calls = 0;
+    const again = await sync.applyOwnerPackage(pkg, now);
+    expect(again).toEqual({
+      stubs: 0,
+      vacancies: 0,
+      contacts: 0,
+      images: 0,
+      ocr: 0,
+      state: 0,
+      hidden: 0,
+      tags: 0,
+      links: 0,
+      dropped: 0,
+    });
+    expect(calls).toBeLessThanOrEqual(20);
+
+    const images = vacancies.map((_, index) => ({
+      hash: `phone-${index + 1}`,
+      bytesBase64:
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    }));
+    calls = 0;
+    expect(await sync.applyImages(images, now)).toBe(count);
+    expect(calls).toBeLessThanOrEqual(6);
+    expect(driver.raw.prepare("SELECT COUNT(*) AS n FROM contact_images").get()).toEqual({
+      n: count,
+    });
+  });
 });

@@ -331,6 +331,18 @@ function createFakeRepos(options: { failUpsertAfter?: number } = {}): {
         existing.createdAt = entry.createdAt;
       }
     },
+    async upsertCaches(
+      entries: Array<{
+        imageHash: string;
+        engine: string;
+        kind: ContactKind;
+        text: string;
+        valid: boolean;
+        createdAt: string;
+      }>,
+    ) {
+      for (const entry of entries) await ocr.upsertCache(entry);
+    },
     async applyContactText(
       imageHash: string,
       value: string | null,
@@ -342,6 +354,23 @@ function createFakeRepos(options: { failUpsertAfter?: number } = {}): {
         contact.value = value;
         contact.valueRaw = valueRaw;
         contact.valid = valid;
+      }
+    },
+    async applyContactTexts(
+      updates: Array<{
+        imageHash: string;
+        value: string | null;
+        valueRaw: string;
+        valid: boolean;
+      }>,
+    ) {
+      for (const update of updates) {
+        await ocr.applyContactText(
+          update.imageHash,
+          update.value,
+          update.valueRaw,
+          update.valid,
+        );
       }
     },
   };

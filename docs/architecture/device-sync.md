@@ -264,6 +264,16 @@ ISO 8601 UTC strings compared as text. The pure rules live in
 - The catalogue is applied before the owner layer in the same transaction.
 - `summary` counts rows written: `{stubs, vacancies, contacts, images, ocr,
   state, hidden, tags, links, dropped}`. A repeated package reports zeros.
+- **The phone applies a package in batches.** `adapters/capacitor/device-sync.ts`
+  reads the affected tables once, applies the same `pick*` rules in memory, and
+  writes new and changed vacancies, contacts, OCR rows, owner states, hidden
+  employers, tags and links with chunked multi-row upserts; stubs use one
+  multi-row insert, and `applyImages` inserts pictures in multi-row
+  `INSERT OR IGNORE` batches bounded by rows and bytes (100 rows or 512 KiB).
+  Only the rarely used tombstone aliases still run row by row. A catalogue-sized
+  package therefore crosses the SQLite bridge in a few dozen calls instead of
+  thousands; row contents and counts match the desktop adapter, which keeps
+  its synchronous per-row loops, and the parity test compares every table.
 
 ## First sync: merge or replace
 

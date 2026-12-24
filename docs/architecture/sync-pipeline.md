@@ -238,6 +238,17 @@ grinding through a thousand images. `npm run sync -- --no-ocr` skips the pass
 entirely; the recognised text already stored is kept, because `upsertVacancy`
 carries it over when the same image comes back.
 
+The OCR pass writes in batches: cached readings are applied to the contact rows
+with one `applyContactTexts` call inside one transaction, and fresh recognition
+results (successes and failures) are collected and flushed every
+`OCR_WRITE_BATCH` (25) images through one transaction with `upsertCaches` and
+`applyContactTexts`, with any remainder flushed before the pass resolves. A
+crash can therefore lose at most the last partial batch, which the next sync
+recognises again; progress still advances per image and the run row is updated
+every 25 images after that batch has been stored. On the phone this turns the
+former per-image transactions and contact updates into a few multi-row
+statements.
+
 ## Failure modes
 
 | Situation | Result |
