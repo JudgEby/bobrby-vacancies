@@ -218,10 +218,19 @@ receiver on Android 9+. Protocol details are in `device-sync.md`.
   the desktop sharp recogniser on live cards and the prototype's canvas order.
 - `ocr-engine.ts`: `prepareImage` draws the PNG onto a canvas filled white first
   (contact PNGs are transparent behind glyphs), runs the pixel pipeline and
-  encodes a PNG Blob; `createWasmEngine` runs `tesseract.js` in a Web Worker with
-  `workerPath`/`corePath`/`langPath` pointing at the bundled assets,
-  `gzip: false`, `cacheMethod: "none"`, one worker per contact kind with the
-  desktop character whitelist and `PSM.SINGLE_LINE`, calls on one kind chained.
+  encodes the result with `canvas.toDataURL("image/png")`; `dataUrlToBytes`
+  decodes the data URL into the PNG file bytes, which tesseract.js takes as they
+  are. `toBlob` is deliberately not used: in a real sync on the phone the WebView
+  held `toBlob` for about four seconds per image (25–47 s runs in a fresh page
+  stayed at 5–20 ms) while `toDataURL` stayed at ~20 ms in the same state, so the
+  OCR phase ran at ~2.1 s per image instead of ~0.15 s. `createWasmEngine` runs
+  `tesseract.js` in a shared pool of two Web Workers (`OCR_WORKERS`; the
+  `workers` option overrides the size for tests) with `workerPath`/`corePath`/
+  `langPath` pointing at the bundled assets, `gzip: false`, `cacheMethod:
+  "none"` and `PSM.SINGLE_LINE` set when the worker starts. Each job prepares
+  its image, takes a free worker, switches the worker's character whitelist to
+  the contact kind when the kind changed since its last image, and gives the
+  worker back; `close()` terminates the pool.
 - `ocr-key.ts`: `OCR_ENGINE_WASM` = `tesseract.js@7.0.0+4.0.0_best_int+wasm-x4-grey-normalise-median3-psm7`
   — the `wasm` mark keeps phone cache rows apart from the desktop `sharp` key,
   and the suffix names the pipeline in its real order so a different order

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { OCR_ENGINE } from "../adapters/desktop/ocr-engine";
 import {
   createWasmEngine,
+  dataUrlToBytes,
   type OcrWorkerLike,
   type WorkerFactory,
 } from "../adapters/capacitor/ocr-engine";
@@ -83,52 +84,56 @@ describe("capacitor pixel preprocessing", () => {
   });
 });
 
-interface FakeWorker extends OcrWorkerLike {
+interface WorkerPoolState {
+  active: number;
+  maxActive: number;
+  created: number;
   log: string[];
-  params: Record<string, unknown>[];
-  terminated: boolean;
+  params: Record<string, unknown>[][];
+  terminated: boolean[];
 }
 
-function makeFakeWorker(log: string[], delays: number[] = []): FakeWorker {
-  let calls = 0;
-  const worker: FakeWorker = {
-    log,
-    params: [],
-    terminated: false,
+function newState(): WorkerPoolState {
+  return { active: 0, maxActive: 0, created: 0, log: [], params: [], terminated: [] };
+}
+
+function poolWorker(state: WorkerPoolState, delayMs = 0): OcrWorkerLike {
+  const index = state.created;
+  state.created += 1;
+  state.params.push([]);
+  state.terminated.push(false);
+  return {
     async setParameters(parameters) {
-      worker.params.push(parameters);
+      state.params[index].push(parameters);
       return {};
     },
     async recognize(image) {
-      const index = calls;
-      calls += 1;
-      const delay = delays[index] ?? 0;
-      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      state.active += 1;
+      state.maxActive = Math.max(state.maxActive, state.active);
       const label = (image as { label?: string }).label ?? "image";
-      log.push(label);
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      state.active -= 1;
+      state.log.push(label);
       return { data: { text: `  ${label}   text  ` } };
     },
     async terminate() {
-      worker.terminated = true;
+      state.terminated[index] = true;
     },
   };
-  return worker;
 }
 
 describe("capacitor WASM OCR engine", () => {
-  it("loads worker, core and raw model locally and sets the whitelist per kind", async () => {
-    const log: string[] = [];
-    const created: { lang: string; oem: number; options: Record<string, unknown>; worker: FakeWorker }[] =
-      [];
+  it("loads worker, core and raw model locally and switches the whitelist per kind", async () => {
+    const state = newState();
+    const created: { lang: string; oem: number; options: Record<string, unknown> }[] = [];
     const factory: WorkerFactory = async (lang, oem, options) => {
-      const worker = makeFakeWorker(log);
-      created.push({ lang, oem, options, worker });
-      return worker;
+      created.push({ lang, oem, options });
+      return poolWorker(state);
     };
     const engine = createWasmEngine({
       assetsBaseUrl: "https://localhost/",
       workerFactory: factory,
-      prepareImage: async (input) => new Blob([input as BlobPart]),
+      prepareImage: async () => new Uint8Array([1, 2, 3]),
     });
 
     const text = await engine.recognise(bytes, "phone");
@@ -144,45 +149,215 @@ describe("capacitor WASM OCR engine", () => {
       cacheMethod: "none",
       logger: expect.any(Function),
     });
-    expect(created[0].worker.params[0]).toEqual({
-      tessedit_char_whitelist: "0123456789+()- ",
-      tessedit_pageseg_mode: "7",
-      preserve_interword_spaces: "1",
-    });
+    expect(state.params[0]).toEqual([
+      { tessedit_pageseg_mode: "7", preserve_interword_spaces: "1" },
+      { tessedit_char_whitelist: "0123456789+()- " },
+    ]);
 
     await engine.recognise(bytes, "email");
-    expect(created[1].worker.params[0]).toEqual({
+    expect(state.created).toBe(1);
+    expect(state.params[0][2]).toEqual({
       tessedit_char_whitelist:
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@._-",
-      tessedit_pageseg_mode: "7",
-      preserve_interword_spaces: "1",
     });
 
     await engine.close();
-    expect(created[0].worker.terminated).toBe(true);
-    expect(created[1].worker.terminated).toBe(true);
+    expect(state.terminated).toEqual([true]);
   });
 
-  it("chains calls on one kind so the worker reads one image at a time", async () => {
-    const log: string[] = [];
-    let count = 0;
-    const factory: WorkerFactory = async () => makeFakeWorker(log, [30, 0]);
+  it("runs same-kind images in parallel on the default pool of two workers", async () => {
+    const state = newState();
     const engine = createWasmEngine({
       assetsBaseUrl: "https://localhost/",
-      workerFactory: factory,
-      prepareImage: async () => {
-        count += 1;
-        return { label: `img-${count}` } as unknown as Blob;
-      },
+      workerFactory: async () => poolWorker(state, 120),
+      prepareImage: async () => new Uint8Array([1, 2, 3]),
     });
 
+    const results = await Promise.all([
+      engine.recognise(bytes, "phone"),
+      engine.recognise(bytes, "phone"),
+    ]);
+
+    expect(state.created).toBe(2);
+    expect(state.maxActive).toBe(2);
+    expect(results).toEqual(["image text", "image text"]);
+    await engine.close();
+    expect(state.terminated).toEqual([true, true]);
+  });
+
+  it("never creates more workers than the pool size", async () => {
+    const state = newState();
+    const engine = createWasmEngine({
+      assetsBaseUrl: "https://localhost/",
+      workerFactory: async () => poolWorker(state, 10),
+      prepareImage: async () => new Uint8Array([1, 2, 3]),
+    });
+    await Promise.all(Array.from({ length: 5 }, () => engine.recognise(bytes, "phone")));
+    expect(state.created).toBe(2);
+    expect(state.maxActive).toBe(2);
+    await engine.close();
+  });
+
+  it("releases the worker when a recognition fails", async () => {
+    let created = 0;
+    let calls = 0;
+    const engine = createWasmEngine({
+      assetsBaseUrl: "https://localhost/",
+      workerFactory: async () => {
+        created += 1;
+        return {
+          async setParameters() {
+            return {};
+          },
+          async recognize() {
+            calls += 1;
+            if (calls === 1) throw new Error("engine glitch");
+            return { data: { text: " second " } };
+          },
+          async terminate() {
+            return {};
+          },
+        };
+      },
+      prepareImage: async () => new Uint8Array([1]),
+    });
+    await expect(engine.recognise(bytes, "phone")).rejects.toThrow("engine glitch");
+    expect(await engine.recognise(bytes, "phone")).toBe("second");
+    expect(created).toBe(1);
+    await engine.close();
+  });
+
+  it("keeps the worker's kind unchanged when switching the whitelist fails", async () => {
+    const seen: Record<string, unknown>[] = [];
+    let failEmail = true;
+    let created = 0;
+    const engine = createWasmEngine({
+      assetsBaseUrl: "https://localhost/",
+      workerFactory: async () => {
+        created += 1;
+        return {
+          async setParameters(parameters) {
+            seen.push(parameters);
+            if (failEmail && parameters.tessedit_char_whitelist?.includes("@")) {
+              throw new Error("whitelist rejected");
+            }
+            return {};
+          },
+          async recognize() {
+            return { data: { text: " ok " } };
+          },
+          async terminate() {
+            return {};
+          },
+        };
+      },
+      prepareImage: async () => new Uint8Array([1]),
+    });
+    await engine.recognise(bytes, "phone");
+    await expect(engine.recognise(bytes, "email")).rejects.toThrow("whitelist rejected");
+    failEmail = false;
+    expect(await engine.recognise(bytes, "email")).toBe("ok");
+    expect(created).toBe(1);
+    const whitelists = seen
+      .map((parameters) => parameters.tessedit_char_whitelist)
+      .filter((value) => typeof value === "string");
+    expect(whitelists).toEqual([
+      "0123456789+()- ",
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@._-",
+      "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@._-",
+    ]);
+    await engine.close();
+  });
+
+  it("does not poison the pool when a worker fails to start", async () => {
+    const state = newState();
+    let created = 0;
+    const engine = createWasmEngine({
+      assetsBaseUrl: "https://localhost/",
+      workerFactory: async () => {
+        created += 1;
+        if (created === 1) throw new Error("worker did not start");
+        return poolWorker(state);
+      },
+      prepareImage: async () => new Uint8Array([1]),
+    });
+    await expect(engine.recognise(bytes, "phone")).rejects.toThrow("worker did not start");
+    expect(await engine.recognise(bytes, "phone")).toBe("image text");
+    expect(created).toBe(2);
+    await engine.close();
+  });
+
+  it("hands a waiting job a fresh worker when the started one fails", async () => {
+    const state = newState();
+    let created = 0;
+    const engine = createWasmEngine({
+      assetsBaseUrl: "https://localhost/",
+      workers: 1,
+      workerFactory: async () => {
+        created += 1;
+        if (created === 1) throw new Error("worker did not start");
+        return poolWorker(state);
+      },
+      prepareImage: async () => new Uint8Array([1]),
+    });
     const first = engine.recognise(bytes, "phone");
     const second = engine.recognise(bytes, "phone");
-    await Promise.all([first, second]);
-
-    expect(log).toEqual(["img-1", "img-2"]);
-    expect(await first).toBe("img-1 text");
-    expect(await second).toBe("img-2 text");
+    await expect(first).rejects.toThrow("worker did not start");
+    expect(await second).toBe("image text");
+    expect(created).toBe(2);
     await engine.close();
+  });
+
+  it("rejects waiting and new jobs when the engine closes", async () => {
+    const state = newState();
+    const engine = createWasmEngine({
+      assetsBaseUrl: "https://localhost/",
+      workers: 1,
+      workerFactory: async () => poolWorker(state, 120),
+      prepareImage: async () => new Uint8Array([1]),
+    });
+    const first = engine.recognise(bytes, "phone");
+    const second = engine.recognise(bytes, "phone");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const closing = engine.close();
+    await expect(second).rejects.toThrow(/closed/i);
+    await expect(first).resolves.toBe("image text");
+    await closing;
+    await expect(engine.recognise(bytes, "phone")).rejects.toThrow(/closed/i);
+  });
+
+  it("passes the PNG bytes returned by prepareImage to the worker", async () => {
+    const seen: unknown[] = [];
+    const prepared = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const engine = createWasmEngine({
+      assetsBaseUrl: "https://localhost/",
+      workerFactory: async () => ({
+        async setParameters() {
+          return {};
+        },
+        async recognize(image) {
+          seen.push(image);
+          return { data: { text: " ok " } };
+        },
+        async terminate() {
+          return {};
+        },
+      }),
+      prepareImage: async () => prepared,
+    });
+    await engine.recognise(bytes, "phone");
+    expect(seen).toEqual([prepared]);
+    await engine.close();
+  });
+
+  it("decodes a PNG data URL into PNG file bytes", () => {
+    const tinyPng =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z0xkAAAAASUVORK5CYII=";
+    const decoded = dataUrlToBytes(`data:image/png;base64,${tinyPng}`);
+    expect(Array.from(decoded.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect(decoded.length).toBeGreaterThan(8);
+    expect(() => dataUrlToBytes("data:text/plain;base64,aGk=")).toThrow(/could not encode/);
+    expect(() => dataUrlToBytes("data:,")).toThrow(/could not encode/);
+    expect(() => dataUrlToBytes("data:image/png;base64,@@@")).toThrow(/could not encode/);
   });
 });
